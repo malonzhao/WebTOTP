@@ -59,6 +59,7 @@
   .btn-secondary { @apply border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700; }
 }
 
+html { scroll-padding-bottom: 10rem; }
 button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 3px;
