@@ -7,7 +7,7 @@
 
 ## 2. Go Module and Configuration
 
-- [ ] 2.1 Create the Go module in `apps/api` with a module path matching the repository URL, the directory layout from design decision 2, and the three approved dependencies with `go.sum`. Verify `go build ./...` and `go vet ./...` pass.
+- [x] 2.1 Create the Go module in `apps/api` with a module path matching the repository URL, the directory layout from design decision 2, and the three approved dependencies with `go.sum`. Verify `go build ./...` and `go vet ./...` pass.
 - [ ] 2.2 Implement `internal/config`: `.env` loading with `${NAME}` expansion and environment precedence, variable parsing, the `JWT_EXPIRES_IN` duration parser, and startup validation. Verify with unit tests for the 32-byte key rule including a multibyte key, missing `JWT_SECRET`, the refresh-secret fallback warning, each duration unit and a bare number, an invalid duration, and both `.env` scenarios in the `server-runtime` spec.
 
 ## 3. Storage
