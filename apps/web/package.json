@@ -27,7 +27,6 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
-    "@types/jest": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",
@@ -38,13 +37,9 @@
     "eslint": "catalog:",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.21",
-    "jest": "catalog:",
     "postcss": "^8.5.6",
     "prettier": "catalog:",
     "tailwindcss": "^3.4.17",
-    "ts-jest": "catalog:",
-    "ts-loader": "catalog:",
-    "ts-node": "catalog:",
     "typescript": "catalog:",
     "vite": "^7.1.7"
   }

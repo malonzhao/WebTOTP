@@ -1,10 +1,7 @@
 package i18n
 
 import (
-	"bytes"
-	"errors"
 	"io/fs"
-	"os"
 	"testing"
 )
 
@@ -154,26 +151,6 @@ func TestEmbeddedLocalesCoverSupportedLanguages(t *testing.T) {
 	for _, lang := range Supported {
 		if _, err := fs.Stat(localeFiles, "locales/"+lang+".json"); err != nil {
 			t.Errorf("missing embedded locale %s: %v", lang, err)
-		}
-	}
-}
-
-func TestEmbeddedLocalesMatchNodeSources(t *testing.T) {
-	for _, lang := range Supported {
-		name := lang + ".json"
-		source, err := os.ReadFile("../../src/i18n/locales/" + name)
-		if errors.Is(err, fs.ErrNotExist) {
-			t.Skipf("Node source locale %s no longer exists", name)
-		}
-		if err != nil {
-			t.Fatalf("read source %s: %v", name, err)
-		}
-		embedded, err := localeFiles.ReadFile("locales/" + name)
-		if err != nil {
-			t.Fatalf("read embedded %s: %v", name, err)
-		}
-		if !bytes.Equal(source, embedded) {
-			t.Errorf("embedded %s differs from the Node source", name)
 		}
 	}
 }

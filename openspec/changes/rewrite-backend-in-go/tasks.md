@@ -42,7 +42,7 @@
 ## 7. Removal of the Node Backend and Workspace Scripts
 
 - [ ] 7.1 Delete the Node backend sources, tests, Prisma files, generated-client references, and Node configuration from `apps/api`; replace `apps/api/package.json` with the script forwarder; make the root `build` script sequential; remove root and catalog dev dependencies that a search confirms only the Node backend used; refresh `pnpm-lock.yaml`. Verify `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm test`, and `pnpm build` pass at the root and run the Go checks, and that a search finds no NestJS or Prisma reference outside `openspec/changes/archive`.
-- [ ] 7.2 Update `.gitignore` files for the executable output and the bundle directory, and rewrite `apps/api/.env.example` for the Go server (no `NODE_ENV`, `DATABASE_URL` described without Prisma, optional `PORT` and `WEB_DIR`). Verify `git status` is clean after a full build and that `go vet ./...` passes in a checkout where the web app has not been built.
+- [x] 7.2 Update `.gitignore` files for the executable output and the bundle directory, and rewrite `apps/api/.env.example` for the Go server (no `NODE_ENV`, `DATABASE_URL` described without Prisma, optional `PORT` and `WEB_DIR`). Verify `git status` is clean after a full build and that `go vet ./...` passes in a checkout where the web app has not been built.
 
 ## 8. Container, Pipelines, and Documentation
 

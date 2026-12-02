@@ -4,7 +4,7 @@
   "description": "A web application for managing TOTP (Time-based One-time Password).",
   "scripts": {
     "dev": "pnpm -r --parallel dev",
-    "build": "pnpm -r --parallel build",
+    "build": "pnpm -F @webtotp/web build && pnpm -F @webtotp/api build",
     "test": "pnpm -r --parallel test",
     "lint": "pnpm -r --parallel lint"
   },
@@ -23,20 +23,11 @@
   },
   "packageManager": "pnpm@10.21.0",
   "devDependencies": {
-    "@types/jest": "catalog:",
     "@types/node": "catalog:",
-    "@types/passport-jwt": "^4.0.1",
     "@typescript-eslint/eslint-plugin": "catalog:",
     "@typescript-eslint/parser": "catalog:",
     "eslint": "catalog:",
-    "eslint-config-prettier": "catalog:",
-    "eslint-plugin-prettier": "catalog:",
-    "jest": "catalog:",
     "prettier": "catalog:",
-    "ts-jest": "catalog:",
-    "ts-loader": "catalog:",
-    "ts-node": "catalog:",
-    "tsconfig-paths": "catalog:",
     "typescript": "catalog:"
   }
 }
