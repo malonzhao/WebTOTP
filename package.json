@@ -1,7 +1,7 @@
 {
   "name": "webtotp",
   "version": "1.1.0",
-  "description": "A web application for one-time password.",
+  "description": "A web application for managing TOTP (Time-based One-time Password).",
   "scripts": {
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r --parallel build",
@@ -9,6 +9,7 @@
     "lint": "pnpm -r --parallel lint"
   },
   "keywords": [
+    "TOTP",
     "One-Time",
     "Web",
     "OTP",
