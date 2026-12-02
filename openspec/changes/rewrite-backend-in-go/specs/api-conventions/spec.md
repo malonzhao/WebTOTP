@@ -43,8 +43,12 @@ The system SHALL respond with status 400 when a request body is not valid JSON, 
 - **WHEN** a client requests a list with `page=abc` or `limit=0`
 - **THEN** the response status is 400
 
+#### Scenario: Pagination value with a numeric prefix
+- **WHEN** a client requests a list with `page=1.5` or `page=2abc`, which earlier releases read as 1 and 2
+- **THEN** the response status is 400
+
 ### Requirement: Requests that succeeded in earlier releases keep succeeding
-The system SHALL NOT reject, on grounds of value format, any request that earlier releases accepted. In particular, the system SHALL NOT enforce username character rules, password strength rules, or non-empty string values beyond the presence and JSON type of required fields.
+The system SHALL NOT reject, on grounds of value format, any request that earlier releases accepted. In particular, the system SHALL NOT enforce username character rules, password strength rules, or non-empty string values beyond the presence and JSON type of required fields. Pagination values are governed by the malformed-request requirement above.
 
 #### Scenario: Password that does not meet a strength rule
 - **WHEN** an authenticated user changes their password to a value without digits or special characters, with a matching confirmation and the correct current password

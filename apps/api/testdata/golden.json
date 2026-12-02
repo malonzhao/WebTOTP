@@ -1,0 +1,3188 @@
+{
+  "config": {
+    "encryptionKey": "0123456789abcdef0123456789abcdef",
+    "jwtSecret": "golden-jwt-secret",
+    "jwtRefreshSecret": "golden-refresh-secret"
+  },
+  "ciphertexts": [
+    {
+      "plaintext": "JBSWY3DPEHPK3PXP",
+      "ciphertext": "f20bb84719bddc640dc6f090:09c0065f038422c76f50df0ceb1e7acc:2e2c9a21045604e95f1187d222628caf"
+    },
+    {
+      "plaintext": "jbswy3dpehpk3pxp",
+      "ciphertext": "7a535ac3a5b378e01e11f74e:3bbf82c30dcb1de0770f6915a13e178a:f42df7920ca7e7240677209b1181b9ed"
+    },
+    {
+      "plaintext": "JBSW Y3DP EHPK 3PXP",
+      "ciphertext": "1b117ccc48cac8b8b773056a:0bbcc4e3e876966a6b1c7fb267460cda80635e:204669be310d8e5baf57b7a7b65d5d23"
+    },
+    {
+      "plaintext": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "ciphertext": "eaf656fa99fafe1bccdb045f:eb8e11e9c2022862383c9a9dd5fcede48720221f63e77c8379cfa33aaf9bcf47:b666054303b91da550f712d389f92825"
+    },
+    {
+      "plaintext": "",
+      "ciphertext": "6f3d2b8a57888faac776dc59::6f28134c35209a1458e384409c149eec"
+    },
+    {
+      "plaintext": "A",
+      "ciphertext": "cbe1619cb986a7c90362aefc:22:6bcef7f256e11e07ea8ecd04e36195f9"
+    },
+    {
+      "plaintext": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "ciphertext": "7bba2cc191a5e7c933914e02:d60eebce0f167420208f5644934cea139c38b8916aaa5e33e1440b5e76dd4ce0:9683c3867542720d1df0e464f097bd15"
+    },
+    {
+      "plaintext": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+      "ciphertext": "8ce72dd1f1cd0ff4f0d5b4ab:55e7ada5d4667deab9c7d4bba4e521bb43654792bba73b9d08ef011c001541a31b7c6f34acc2e0935887274eea4288f4d1c1849f6a26010b4ce99a7d900e707fb7f1f761c2690105d72ae41b61bfbae0739c8bee24aa97df82690357269594eea1e27b4a82baba315998c0da685baa87c193b0a8d1d2ce537a8ead2a5245945d2e80ee1303d203fd07d36120306d31b55d0a472aaf1ee04abb2baf69c3289d57896f03650691051d0adb9ea0ecbecf8a191f7e58b5cc6719816df5f04654ecaff9c90cd839a224577ab089e73a266993969f98e69260e422801b833ff2aaa7f1:34899a94fe80e3dfe3cf28fd22a307f9"
+    },
+    {
+      "plaintext": "密钥-ключ-🔑",
+      "ciphertext": "ffa7a746ede4512a85e7a54f:0617bfd429ba384600a515f8fc68cb31cc88dfd0:6bd647a484da796aeddc093903e9bba2"
+    },
+    {
+      "plaintext": "colon:separated:value",
+      "ciphertext": "d5311934f9f2d22ba1559175:4d77e9e901460f423a9d6e005062dc001113bcea9f:fc38cdd7f9410fef0c2c8a2e53cdc4d1"
+    },
+    {
+      "plaintext": "quote\"backslash\\newline\ntab\t",
+      "ciphertext": "21e6bbc86075d49be04f8487:5b33b725a567626ab8a832beb289cd064b353afe975ae09211402bd6:ab7d593af2ee7816aeea3163f3521407"
+    }
+  ],
+  "totp": [
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 59000,
+      "code": "996554"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 1111111109000,
+      "code": "071271"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 1234567890000,
+      "code": "742275"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 1700000000000,
+      "code": "324550"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 1700000009999,
+      "code": "324550"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 1700000010000,
+      "code": "367665"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 2000000000000,
+      "code": "890699"
+    },
+    {
+      "label": "reference-upper",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "timeMs": 20000000000000,
+      "code": "752434"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 59000,
+      "code": "996554"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 1111111109000,
+      "code": "071271"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 1234567890000,
+      "code": "742275"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 1700000000000,
+      "code": "324550"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 1700000009999,
+      "code": "324550"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 1700000010000,
+      "code": "367665"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 2000000000000,
+      "code": "890699"
+    },
+    {
+      "label": "reference-lower",
+      "secret": "jbswy3dpehpk3pxp",
+      "timeMs": 20000000000000,
+      "code": "752434"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 59000,
+      "code": "996554"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 1111111109000,
+      "code": "071271"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 1234567890000,
+      "code": "742275"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 1700000000000,
+      "code": "324550"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 1700000009999,
+      "code": "324550"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 1700000010000,
+      "code": "367665"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 2000000000000,
+      "code": "890699"
+    },
+    {
+      "label": "mixed-case",
+      "secret": "JbSwY3DpEhPk3PxP",
+      "timeMs": 20000000000000,
+      "code": "752434"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 59000,
+      "code": "387645"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 1111111109000,
+      "code": "650829"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 1234567890000,
+      "code": "567849"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 1700000000000,
+      "code": "619733"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 1700000009999,
+      "code": "619733"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 1700000010000,
+      "code": "729711"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 2000000000000,
+      "code": "238367"
+    },
+    {
+      "label": "unpadded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "timeMs": 20000000000000,
+      "code": "522219"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 59000,
+      "code": "387645"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 1111111109000,
+      "code": "650829"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 1234567890000,
+      "code": "567849"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 1700000000000,
+      "code": "619733"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 1700000009999,
+      "code": "619733"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 1700000010000,
+      "code": "729711"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 2000000000000,
+      "code": "238367"
+    },
+    {
+      "label": "padded-26",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "timeMs": 20000000000000,
+      "code": "522219"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 59000,
+      "code": "996554"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 1111111109000,
+      "code": "071271"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 1234567890000,
+      "code": "742275"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 1700000000000,
+      "code": "324550"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 1700000009999,
+      "code": "324550"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 1700000010000,
+      "code": "367665"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 2000000000000,
+      "code": "890699"
+    },
+    {
+      "label": "padding-in-middle",
+      "secret": "JBSWY3DP==EHPK3PXP",
+      "timeMs": 20000000000000,
+      "code": "752434"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 59000,
+      "code": "054007"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 1111111109000,
+      "code": "496598"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 1234567890000,
+      "code": "497639"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 1700000000000,
+      "code": "582125"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 1700000009999,
+      "code": "582125"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 1700000010000,
+      "code": "095490"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 2000000000000,
+      "code": "237625"
+    },
+    {
+      "label": "digit-one",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "timeMs": 20000000000000,
+      "code": "203906"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 59000,
+      "code": "054007"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 1111111109000,
+      "code": "496598"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 1234567890000,
+      "code": "497639"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 1700000000000,
+      "code": "582125"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 1700000009999,
+      "code": "582125"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 1700000010000,
+      "code": "095490"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 2000000000000,
+      "code": "237625"
+    },
+    {
+      "label": "letter-i",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "timeMs": 20000000000000,
+      "code": "203906"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 59000,
+      "code": "311770"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 1111111109000,
+      "code": "640963"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 1234567890000,
+      "code": "702414"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 1700000000000,
+      "code": "003462"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 1700000009999,
+      "code": "003462"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 1700000010000,
+      "code": "634093"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 2000000000000,
+      "code": "300992"
+    },
+    {
+      "label": "digit-zero",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "timeMs": 20000000000000,
+      "code": "798706"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 59000,
+      "code": "311770"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 1111111109000,
+      "code": "640963"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 1234567890000,
+      "code": "702414"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 1700000000000,
+      "code": "003462"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 1700000009999,
+      "code": "003462"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 1700000010000,
+      "code": "634093"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 2000000000000,
+      "code": "300992"
+    },
+    {
+      "label": "letter-o",
+      "secret": "JBSWY3DPEHPK3PXO",
+      "timeMs": 20000000000000,
+      "code": "798706"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 59000,
+      "code": "285780"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 1111111109000,
+      "code": "884204"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 1234567890000,
+      "code": "918796"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 1700000000000,
+      "code": "035672"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 1700000009999,
+      "code": "035672"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 1700000010000,
+      "code": "063212"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 2000000000000,
+      "code": "211156"
+    },
+    {
+      "label": "spaced",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "timeMs": 20000000000000,
+      "code": "267039"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 59000,
+      "code": "285780"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 1111111109000,
+      "code": "884204"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 1234567890000,
+      "code": "918796"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 1700000000000,
+      "code": "035672"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 1700000009999,
+      "code": "035672"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 1700000010000,
+      "code": "063212"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 2000000000000,
+      "code": "211156"
+    },
+    {
+      "label": "spaced-lower",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "timeMs": 20000000000000,
+      "code": "267039"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 59000,
+      "code": "996554"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 1111111109000,
+      "code": "071271"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 1234567890000,
+      "code": "742275"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 1700000000000,
+      "code": "324550"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 1700000009999,
+      "code": "324550"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 1700000010000,
+      "code": "367665"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 2000000000000,
+      "code": "890699"
+    },
+    {
+      "label": "trailing-newline",
+      "secret": "JBSWY3DPEHPK3PXP\n",
+      "timeMs": 20000000000000,
+      "code": "752434"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 59000,
+      "code": "958787"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 1111111109000,
+      "code": "853198"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 1234567890000,
+      "code": "141085"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 1700000000000,
+      "code": "566983"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 1700000009999,
+      "code": "566983"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 1700000010000,
+      "code": "140303"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 2000000000000,
+      "code": "530652"
+    },
+    {
+      "label": "illegal-8",
+      "secret": "JBSWY3DPEHPK3PX8",
+      "timeMs": 20000000000000,
+      "code": "511577"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 59000,
+      "code": "958787"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 1111111109000,
+      "code": "853198"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 1234567890000,
+      "code": "141085"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 1700000000000,
+      "code": "566983"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 1700000009999,
+      "code": "566983"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 1700000010000,
+      "code": "140303"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 2000000000000,
+      "code": "530652"
+    },
+    {
+      "label": "illegal-9",
+      "secret": "JBSWY3DPEHPK3PX9",
+      "timeMs": 20000000000000,
+      "code": "511577"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 59000,
+      "code": "285780"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 1111111109000,
+      "code": "884204"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 1234567890000,
+      "code": "918796"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 1700000000000,
+      "code": "035672"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 1700000009999,
+      "code": "035672"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 1700000010000,
+      "code": "063212"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 2000000000000,
+      "code": "211156"
+    },
+    {
+      "label": "illegal-dash",
+      "secret": "JBSW-Y3DP-EHPK-3PXP",
+      "timeMs": 20000000000000,
+      "code": "267039"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 59000,
+      "code": "958787"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 1111111109000,
+      "code": "853198"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 1234567890000,
+      "code": "141085"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 1700000000000,
+      "code": "566983"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 1700000009999,
+      "code": "566983"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 1700000010000,
+      "code": "140303"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 2000000000000,
+      "code": "530652"
+    },
+    {
+      "label": "illegal-bang",
+      "secret": "JBSWY3DPEHPK3PX!",
+      "timeMs": 20000000000000,
+      "code": "511577"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 59000,
+      "code": "621235"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 1111111109000,
+      "code": "424411"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 1234567890000,
+      "code": "213891"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 1700000000000,
+      "code": "484981"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 1700000009999,
+      "code": "484981"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 1700000010000,
+      "code": "325212"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 2000000000000,
+      "code": "732360"
+    },
+    {
+      "label": "illegal-underscore",
+      "secret": "JBSWY3DP_EHPK3PXP",
+      "timeMs": 20000000000000,
+      "code": "039274"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 59000,
+      "code": "812658"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 1111111109000,
+      "code": "743009"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 1234567890000,
+      "code": "712049"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 1700000000000,
+      "code": "501315"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 1700000009999,
+      "code": "501315"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 1700000010000,
+      "code": "647021"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 2000000000000,
+      "code": "543824"
+    },
+    {
+      "label": "empty",
+      "secret": "",
+      "timeMs": 20000000000000,
+      "code": "373122"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 59000,
+      "code": "287082"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 1111111109000,
+      "code": "081804"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 1234567890000,
+      "code": "005924"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 1700000000000,
+      "code": "921300"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 1700000009999,
+      "code": "921300"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 1700000010000,
+      "code": "732303"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 2000000000000,
+      "code": "279037"
+    },
+    {
+      "label": "rfc6238-sha1-seed",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeMs": 20000000000000,
+      "code": "353130"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 59000,
+      "code": "812658"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 1111111109000,
+      "code": "743009"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 1234567890000,
+      "code": "712049"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 1700000000000,
+      "code": "501315"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 1700000009999,
+      "code": "501315"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 1700000010000,
+      "code": "647021"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 2000000000000,
+      "code": "543824"
+    },
+    {
+      "label": "prefix-1-ABCDEFGHI",
+      "secret": "A",
+      "timeMs": 20000000000000,
+      "code": "373122"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 59000,
+      "code": "239630"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 1111111109000,
+      "code": "097556"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 1234567890000,
+      "code": "112569"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 1700000000000,
+      "code": "585042"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 1700000009999,
+      "code": "585042"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 1700000010000,
+      "code": "199081"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 2000000000000,
+      "code": "404169"
+    },
+    {
+      "label": "prefix-2-ABCDEFGHI",
+      "secret": "AB",
+      "timeMs": 20000000000000,
+      "code": "464934"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 59000,
+      "code": "300079"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 1111111109000,
+      "code": "931464"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 1234567890000,
+      "code": "906150"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 1700000000000,
+      "code": "830023"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 1700000009999,
+      "code": "830023"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 1700000010000,
+      "code": "958175"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 2000000000000,
+      "code": "437111"
+    },
+    {
+      "label": "prefix-3-ABCDEFGHI",
+      "secret": "ABC",
+      "timeMs": 20000000000000,
+      "code": "639919"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 59000,
+      "code": "955159"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 1111111109000,
+      "code": "876402"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 1234567890000,
+      "code": "908563"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 1700000000000,
+      "code": "496897"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 1700000009999,
+      "code": "496897"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 1700000010000,
+      "code": "013032"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 2000000000000,
+      "code": "883566"
+    },
+    {
+      "label": "prefix-4-ABCDEFGHI",
+      "secret": "ABCD",
+      "timeMs": 20000000000000,
+      "code": "415208"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 59000,
+      "code": "543770"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 1111111109000,
+      "code": "507971"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 1234567890000,
+      "code": "088375"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 1700000000000,
+      "code": "718003"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 1700000009999,
+      "code": "718003"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 1700000010000,
+      "code": "068660"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 2000000000000,
+      "code": "931338"
+    },
+    {
+      "label": "prefix-5-ABCDEFGHI",
+      "secret": "ABCDE",
+      "timeMs": 20000000000000,
+      "code": "556682"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 59000,
+      "code": "431679"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 1111111109000,
+      "code": "481181"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 1234567890000,
+      "code": "012725"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 1700000000000,
+      "code": "052577"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 1700000009999,
+      "code": "052577"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 1700000010000,
+      "code": "073640"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 2000000000000,
+      "code": "007714"
+    },
+    {
+      "label": "prefix-6-ABCDEFGHI",
+      "secret": "ABCDEF",
+      "timeMs": 20000000000000,
+      "code": "743334"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 59000,
+      "code": "317711"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 1111111109000,
+      "code": "587269"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 1234567890000,
+      "code": "791580"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 1700000000000,
+      "code": "783819"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 1700000009999,
+      "code": "783819"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 1700000010000,
+      "code": "967518"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 2000000000000,
+      "code": "954746"
+    },
+    {
+      "label": "prefix-7-ABCDEFGHI",
+      "secret": "ABCDEFG",
+      "timeMs": 20000000000000,
+      "code": "697759"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 59000,
+      "code": "233946"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 1111111109000,
+      "code": "995860"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 1234567890000,
+      "code": "723946"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 1700000000000,
+      "code": "271630"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 1700000009999,
+      "code": "271630"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 1700000010000,
+      "code": "367226"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 2000000000000,
+      "code": "256501"
+    },
+    {
+      "label": "prefix-8-ABCDEFGHI",
+      "secret": "ABCDEFGH",
+      "timeMs": 20000000000000,
+      "code": "811325"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 59000,
+      "code": "220526"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 1111111109000,
+      "code": "017150"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 1234567890000,
+      "code": "046007"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 1700000000000,
+      "code": "805616"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 1700000009999,
+      "code": "805616"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 1700000010000,
+      "code": "823115"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 2000000000000,
+      "code": "256871"
+    },
+    {
+      "label": "prefix-9-ABCDEFGHI",
+      "secret": "ABCDEFGHI",
+      "timeMs": 20000000000000,
+      "code": "549226"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 59000,
+      "code": "094642"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 1111111109000,
+      "code": "328986"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 1234567890000,
+      "code": "534059"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 1700000000000,
+      "code": "513175"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 1700000009999,
+      "code": "513175"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 1700000010000,
+      "code": "058282"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 2000000000000,
+      "code": "402169"
+    },
+    {
+      "label": "prefix-1-JBSWY3DPE",
+      "secret": "J",
+      "timeMs": 20000000000000,
+      "code": "463948"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 59000,
+      "code": "266242"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 1111111109000,
+      "code": "007884"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 1234567890000,
+      "code": "705337"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 1700000000000,
+      "code": "633771"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 1700000009999,
+      "code": "633771"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 1700000010000,
+      "code": "367389"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 2000000000000,
+      "code": "785157"
+    },
+    {
+      "label": "prefix-2-JBSWY3DPE",
+      "secret": "JB",
+      "timeMs": 20000000000000,
+      "code": "089833"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 59000,
+      "code": "434618"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 1111111109000,
+      "code": "177701"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 1234567890000,
+      "code": "976949"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 1700000000000,
+      "code": "754629"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 1700000009999,
+      "code": "754629"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 1700000010000,
+      "code": "904087"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 2000000000000,
+      "code": "656994"
+    },
+    {
+      "label": "prefix-3-JBSWY3DPE",
+      "secret": "JBS",
+      "timeMs": 20000000000000,
+      "code": "423145"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 59000,
+      "code": "863855"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 1111111109000,
+      "code": "152929"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 1234567890000,
+      "code": "378699"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 1700000000000,
+      "code": "773708"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 1700000009999,
+      "code": "773708"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 1700000010000,
+      "code": "724211"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 2000000000000,
+      "code": "388586"
+    },
+    {
+      "label": "prefix-4-JBSWY3DPE",
+      "secret": "JBSW",
+      "timeMs": 20000000000000,
+      "code": "191765"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 59000,
+      "code": "955620"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 1111111109000,
+      "code": "496863"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 1234567890000,
+      "code": "043665"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 1700000000000,
+      "code": "022636"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 1700000009999,
+      "code": "022636"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 1700000010000,
+      "code": "634649"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 2000000000000,
+      "code": "324675"
+    },
+    {
+      "label": "prefix-5-JBSWY3DPE",
+      "secret": "JBSWY",
+      "timeMs": 20000000000000,
+      "code": "025497"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 59000,
+      "code": "061600"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 1111111109000,
+      "code": "968431"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 1234567890000,
+      "code": "738914"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 1700000000000,
+      "code": "260651"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 1700000009999,
+      "code": "260651"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 1700000010000,
+      "code": "182379"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 2000000000000,
+      "code": "265832"
+    },
+    {
+      "label": "prefix-6-JBSWY3DPE",
+      "secret": "JBSWY3",
+      "timeMs": 20000000000000,
+      "code": "879159"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 59000,
+      "code": "120820"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 1111111109000,
+      "code": "584800"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 1234567890000,
+      "code": "482475"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 1700000000000,
+      "code": "875299"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 1700000009999,
+      "code": "875299"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 1700000010000,
+      "code": "392757"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 2000000000000,
+      "code": "942511"
+    },
+    {
+      "label": "prefix-7-JBSWY3DPE",
+      "secret": "JBSWY3D",
+      "timeMs": 20000000000000,
+      "code": "042556"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 59000,
+      "code": "409098"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 1111111109000,
+      "code": "618649"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 1234567890000,
+      "code": "317958"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 1700000000000,
+      "code": "229775"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 1700000009999,
+      "code": "229775"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 1700000010000,
+      "code": "872239"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 2000000000000,
+      "code": "491232"
+    },
+    {
+      "label": "prefix-8-JBSWY3DPE",
+      "secret": "JBSWY3DP",
+      "timeMs": 20000000000000,
+      "code": "607509"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 59000,
+      "code": "396889"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 1111111109000,
+      "code": "859959"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 1234567890000,
+      "code": "878280"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 1700000000000,
+      "code": "225183"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 1700000009999,
+      "code": "225183"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 1700000010000,
+      "code": "320209"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 2000000000000,
+      "code": "259058"
+    },
+    {
+      "label": "prefix-9-JBSWY3DPE",
+      "secret": "JBSWY3DPE",
+      "timeMs": 20000000000000,
+      "code": "113892"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 59000,
+      "code": "188460"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 1111111109000,
+      "code": "241438"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 1234567890000,
+      "code": "750937"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 1700000000000,
+      "code": "557750"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 1700000009999,
+      "code": "557750"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 1700000010000,
+      "code": "445096"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 2000000000000,
+      "code": "002733"
+    },
+    {
+      "label": "bytes-10",
+      "secret": "BMYFK6U7YTUQ4M2Y",
+      "timeMs": 20000000000000,
+      "code": "539268"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 59000,
+      "code": "003575"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 1111111109000,
+      "code": "268959"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 1234567890000,
+      "code": "052334"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 1700000000000,
+      "code": "732373"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 1700000009999,
+      "code": "732373"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 1700000010000,
+      "code": "334808"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 2000000000000,
+      "code": "087857"
+    },
+    {
+      "label": "bytes-16",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGY",
+      "timeMs": 20000000000000,
+      "code": "210136"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 59000,
+      "code": "682185"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 1111111109000,
+      "code": "977369"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 1234567890000,
+      "code": "152811"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 1700000000000,
+      "code": "694652"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 1700000009999,
+      "code": "694652"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 1700000010000,
+      "code": "133805"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 2000000000000,
+      "code": "300803"
+    },
+    {
+      "label": "bytes-20",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK",
+      "timeMs": 20000000000000,
+      "code": "341038"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 59000,
+      "code": "656374"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 1111111109000,
+      "code": "314155"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 1234567890000,
+      "code": "272769"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 1700000000000,
+      "code": "438983"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 1700000009999,
+      "code": "438983"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 1700000010000,
+      "code": "703316"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 2000000000000,
+      "code": "765456"
+    },
+    {
+      "label": "bytes-32",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDA",
+      "timeMs": 20000000000000,
+      "code": "048424"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 59000,
+      "code": "985760"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 1111111109000,
+      "code": "268918"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 1234567890000,
+      "code": "671524"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 1700000000000,
+      "code": "762809"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 1700000009999,
+      "code": "762809"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 1700000010000,
+      "code": "516698"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 2000000000000,
+      "code": "673119"
+    },
+    {
+      "label": "bytes-64",
+      "secret": "BMYFK6U7YTUQ4M2YPWRMP3ARGZNYBJOK54KDSXUDVDG7EFZ4MGDKXUHVDI7WJCNO2P4B2QTHRSY5N6ZAIVVI7NGZ7YRUQ3MSW7OACJQ",
+      "timeMs": 20000000000000,
+      "code": "391029"
+    }
+  ],
+  "bcrypt": [
+    {
+      "label": "admin123",
+      "password": "admin123",
+      "hash": "$2b$10$Bw3LPknb4Ik.cAH2W7ksCOwRZd4x2dNEKyZ/atraQ0B5Gu2vK4jAa"
+    },
+    {
+      "label": "short-6",
+      "password": "short1",
+      "hash": "$2b$10$X73WQrWi2uUPiAa6DC1QFOWamu8VBH/Hww/n4TjdYwzp9Tk8m/0I2"
+    },
+    {
+      "label": "empty",
+      "password": "",
+      "hash": "$2b$10$97uOcL9YmyaQipi7MrDE9ea4GeVrY48oAF0h3xShVQvalTyw8Zd0q"
+    },
+    {
+      "label": "only-letters",
+      "password": "onlyletters",
+      "hash": "$2b$10$8ghasLgrWh3sJ73g4BLbOuPJGP6TnBWdcMiCwjFl8Cqj9Z.UJSTc."
+    },
+    {
+      "label": "multibyte",
+      "password": "pässwörd-密码-🔑",
+      "hash": "$2b$10$pP53eyeZNrp4aU1vIGR9MutounB2Tc.TjG0jxTziaP1PDuGogOlU2"
+    },
+    {
+      "label": "ascii-72-bytes",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgh",
+      "hash": "$2b$10$XEqJLSO8LEnfSGOddUaC7.Jc592KsfWsLuNVIRTt.BXAAPnI8Gwam"
+    },
+    {
+      "label": "ascii-73-bytes",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghX",
+      "hash": "$2b$10$af3aqa8K9oEbB5XBmXjHlOzG9Y5.aH5FxDjJtktjj02nH.hHNZISa"
+    },
+    {
+      "label": "ascii-100-bytes",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "hash": "$2b$10$ad/jgtYlEF3eNAO3PHfUxuTYWu4ksJq0HLxYNHpWjLP0cFoK6kG1C"
+    },
+    {
+      "label": "multibyte-crossing-72",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgé",
+      "hash": "$2b$10$gQWlKeuJjMVAwR/BXdbUTevf7YeVMvAPVBFmIuBk6dGwWRnqPeJ.W"
+    }
+  ],
+  "bcryptCompare": [
+    {
+      "label": "admin123/correct",
+      "password": "admin123",
+      "hash": "$2b$10$Bw3LPknb4Ik.cAH2W7ksCOwRZd4x2dNEKyZ/atraQ0B5Gu2vK4jAa",
+      "matches": true
+    },
+    {
+      "label": "admin123/wrong",
+      "password": "wrong-admin123",
+      "hash": "$2b$10$Bw3LPknb4Ik.cAH2W7ksCOwRZd4x2dNEKyZ/atraQ0B5Gu2vK4jAa",
+      "matches": false
+    },
+    {
+      "label": "short-6/correct",
+      "password": "short1",
+      "hash": "$2b$10$X73WQrWi2uUPiAa6DC1QFOWamu8VBH/Hww/n4TjdYwzp9Tk8m/0I2",
+      "matches": true
+    },
+    {
+      "label": "short-6/wrong",
+      "password": "wrong-short1",
+      "hash": "$2b$10$X73WQrWi2uUPiAa6DC1QFOWamu8VBH/Hww/n4TjdYwzp9Tk8m/0I2",
+      "matches": false
+    },
+    {
+      "label": "empty/correct",
+      "password": "",
+      "hash": "$2b$10$97uOcL9YmyaQipi7MrDE9ea4GeVrY48oAF0h3xShVQvalTyw8Zd0q",
+      "matches": true
+    },
+    {
+      "label": "empty/wrong",
+      "password": "wrong-",
+      "hash": "$2b$10$97uOcL9YmyaQipi7MrDE9ea4GeVrY48oAF0h3xShVQvalTyw8Zd0q",
+      "matches": false
+    },
+    {
+      "label": "only-letters/correct",
+      "password": "onlyletters",
+      "hash": "$2b$10$8ghasLgrWh3sJ73g4BLbOuPJGP6TnBWdcMiCwjFl8Cqj9Z.UJSTc.",
+      "matches": true
+    },
+    {
+      "label": "only-letters/wrong",
+      "password": "wrong-onlyletters",
+      "hash": "$2b$10$8ghasLgrWh3sJ73g4BLbOuPJGP6TnBWdcMiCwjFl8Cqj9Z.UJSTc.",
+      "matches": false
+    },
+    {
+      "label": "multibyte/correct",
+      "password": "pässwörd-密码-🔑",
+      "hash": "$2b$10$pP53eyeZNrp4aU1vIGR9MutounB2Tc.TjG0jxTziaP1PDuGogOlU2",
+      "matches": true
+    },
+    {
+      "label": "multibyte/wrong",
+      "password": "wrong-pässwörd-密码-🔑",
+      "hash": "$2b$10$pP53eyeZNrp4aU1vIGR9MutounB2Tc.TjG0jxTziaP1PDuGogOlU2",
+      "matches": false
+    },
+    {
+      "label": "ascii-72-bytes/correct",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgh",
+      "hash": "$2b$10$XEqJLSO8LEnfSGOddUaC7.Jc592KsfWsLuNVIRTt.BXAAPnI8Gwam",
+      "matches": true
+    },
+    {
+      "label": "ascii-72-bytes/wrong",
+      "password": "wrong-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgh",
+      "hash": "$2b$10$XEqJLSO8LEnfSGOddUaC7.Jc592KsfWsLuNVIRTt.BXAAPnI8Gwam",
+      "matches": false
+    },
+    {
+      "label": "ascii-73-bytes/correct",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghX",
+      "hash": "$2b$10$af3aqa8K9oEbB5XBmXjHlOzG9Y5.aH5FxDjJtktjj02nH.hHNZISa",
+      "matches": true
+    },
+    {
+      "label": "ascii-73-bytes/wrong",
+      "password": "wrong-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghX",
+      "hash": "$2b$10$af3aqa8K9oEbB5XBmXjHlOzG9Y5.aH5FxDjJtktjj02nH.hHNZISa",
+      "matches": false
+    },
+    {
+      "label": "ascii-100-bytes/correct",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "hash": "$2b$10$ad/jgtYlEF3eNAO3PHfUxuTYWu4ksJq0HLxYNHpWjLP0cFoK6kG1C",
+      "matches": true
+    },
+    {
+      "label": "ascii-100-bytes/wrong",
+      "password": "wrong-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghZZZZZZZZZZZZZZZZZZZZZZZZZZZZ",
+      "hash": "$2b$10$ad/jgtYlEF3eNAO3PHfUxuTYWu4ksJq0HLxYNHpWjLP0cFoK6kG1C",
+      "matches": false
+    },
+    {
+      "label": "multibyte-crossing-72/correct",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgé",
+      "hash": "$2b$10$gQWlKeuJjMVAwR/BXdbUTevf7YeVMvAPVBFmIuBk6dGwWRnqPeJ.W",
+      "matches": true
+    },
+    {
+      "label": "multibyte-crossing-72/wrong",
+      "password": "wrong-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgé",
+      "hash": "$2b$10$gQWlKeuJjMVAwR/BXdbUTevf7YeVMvAPVBFmIuBk6dGwWRnqPeJ.W",
+      "matches": false
+    },
+    {
+      "label": "ascii-72-bytes/suffix-after-72",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgh-wrong",
+      "hash": "$2b$10$XEqJLSO8LEnfSGOddUaC7.Jc592KsfWsLuNVIRTt.BXAAPnI8Gwam",
+      "matches": true
+    },
+    {
+      "label": "ascii-73-bytes/first-72-bytes",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgh",
+      "hash": "$2b$10$af3aqa8K9oEbB5XBmXjHlOzG9Y5.aH5FxDjJtktjj02nH.hHNZISa",
+      "matches": true
+    },
+    {
+      "label": "ascii-100-bytes/first-72-bytes",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgh",
+      "hash": "$2b$10$ad/jgtYlEF3eNAO3PHfUxuTYWu4ksJq0HLxYNHpWjLP0cFoK6kG1C",
+      "matches": true
+    },
+    {
+      "label": "ascii-100-bytes/first-73-bytes",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghZ",
+      "hash": "$2b$10$ad/jgtYlEF3eNAO3PHfUxuTYWu4ksJq0HLxYNHpWjLP0cFoK6kG1C",
+      "matches": true
+    },
+    {
+      "label": "ascii-72-bytes/73-byte-password",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefghX",
+      "hash": "$2b$10$XEqJLSO8LEnfSGOddUaC7.Jc592KsfWsLuNVIRTt.BXAAPnI8Gwam",
+      "matches": true
+    },
+    {
+      "label": "ascii-72-bytes/71-byte-prefix",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefg",
+      "hash": "$2b$10$XEqJLSO8LEnfSGOddUaC7.Jc592KsfWsLuNVIRTt.BXAAPnI8Gwam",
+      "matches": false
+    },
+    {
+      "label": "empty/empty",
+      "password": "",
+      "hash": "$2b$10$97uOcL9YmyaQipi7MrDE9ea4GeVrY48oAF0h3xShVQvalTyw8Zd0q",
+      "matches": true
+    },
+    {
+      "label": "empty/non-empty",
+      "password": "x",
+      "hash": "$2b$10$97uOcL9YmyaQipi7MrDE9ea4GeVrY48oAF0h3xShVQvalTyw8Zd0q",
+      "matches": false
+    },
+    {
+      "label": "multibyte-crossing-72/same-first-byte",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefgè",
+      "hash": "$2b$10$gQWlKeuJjMVAwR/BXdbUTevf7YeVMvAPVBFmIuBk6dGwWRnqPeJ.W",
+      "matches": true
+    },
+    {
+      "label": "multibyte-crossing-72/71-byte-prefix",
+      "password": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-_abcdefg",
+      "hash": "$2b$10$gQWlKeuJjMVAwR/BXdbUTevf7YeVMvAPVBFmIuBk6dGwWRnqPeJ.W",
+      "matches": false
+    },
+    {
+      "label": "admin123/2a-prefix",
+      "password": "admin123",
+      "hash": "$2a$10$Bw3LPknb4Ik.cAH2W7ksCOwRZd4x2dNEKyZ/atraQ0B5Gu2vK4jAa",
+      "matches": true
+    },
+    {
+      "label": "admin123/2y-prefix",
+      "password": "admin123",
+      "hash": "$2y$10$Bw3LPknb4Ik.cAH2W7ksCOwRZd4x2dNEKyZ/atraQ0B5Gu2vK4jAa",
+      "matches": false
+    },
+    {
+      "label": "admin123/case-differs",
+      "password": "Admin123",
+      "hash": "$2b$10$Bw3LPknb4Ik.cAH2W7ksCOwRZd4x2dNEKyZ/atraQ0B5Gu2vK4jAa",
+      "matches": false
+    }
+  ],
+  "durations": [
+    {
+      "input": "1800s",
+      "seconds": 1800
+    },
+    {
+      "input": "30m",
+      "seconds": 1800
+    },
+    {
+      "input": "2h",
+      "seconds": 7200
+    },
+    {
+      "input": "7d",
+      "seconds": 604800
+    },
+    {
+      "input": "1w",
+      "seconds": 604800
+    },
+    {
+      "input": "1y",
+      "seconds": 31557600
+    },
+    {
+      "input": "500ms",
+      "seconds": 0
+    },
+    {
+      "input": "1500ms",
+      "seconds": 1
+    },
+    {
+      "input": "1800",
+      "seconds": 1
+    },
+    {
+      "input": "0",
+      "seconds": 0
+    },
+    {
+      "input": "1.5h",
+      "seconds": 5400
+    },
+    {
+      "input": "30 minutes",
+      "seconds": 1800
+    },
+    {
+      "input": "2 days",
+      "seconds": 172800
+    },
+    {
+      "input": "1H",
+      "seconds": 3600
+    },
+    {
+      "input": "10 S",
+      "seconds": 10
+    },
+    {
+      "input": "-1h",
+      "seconds": -3600
+    },
+    {
+      "input": "abc",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": "10x",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": "1 0s",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": "s",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": " 30m",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": "30m ",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": ".5h",
+      "seconds": 1800
+    },
+    {
+      "input": "1.5",
+      "seconds": 0
+    },
+    {
+      "input": "1000",
+      "seconds": 1
+    },
+    {
+      "input": "1 week",
+      "seconds": 604800
+    },
+    {
+      "input": "2hrs",
+      "seconds": 7200
+    },
+    {
+      "input": "10sec",
+      "seconds": 10
+    },
+    {
+      "input": "1m30s",
+      "error": "\"expiresIn\" should be a number of seconds or string representing a timespan eg: \"1d\", \"20h\", 60"
+    },
+    {
+      "input": "36500d",
+      "seconds": 3153600000
+    }
+  ],
+  "tokens": [
+    {
+      "label": "admin-access-far-future",
+      "kind": "access",
+      "secret": "golden-jwt-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.WdaGPOf_uaK8V3W2SUbWN2ZrNcCe1fBApoZB9MHX_pY",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "admin-refresh-far-future",
+      "kind": "refresh",
+      "secret": "golden-refresh-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.kDjnznidyL8u9fDCXHCQS-DEY9hOkb0gqhY6Tye_BLw",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "alice-access-far-future",
+      "kind": "access",
+      "secret": "golden-jwt-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6bXowMDAweTNkb282enJ6ZTRiIiwidXNlcm5hbWUiOiJhbGljZSIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.RFH0CU28iUz4zBVoq_4lg-W6LYBshQzuEtfNq8GYRng",
+      "payload": {
+        "sub": "cmx69azmz0000y3doo6zrze4b",
+        "username": "alice",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "alice-refresh-far-future",
+      "kind": "refresh",
+      "secret": "golden-refresh-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6bXowMDAweTNkb282enJ6ZTRiIiwidXNlcm5hbWUiOiJhbGljZSIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.FlrLUj0wDNjO4JiOSh4c0L1ezp7drx4gy6gseSAspyQ",
+      "payload": {
+        "sub": "cmx69azmz0000y3doo6zrze4b",
+        "username": "alice",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "carol-access-far-future",
+      "kind": "access",
+      "secret": "golden-jwt-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6cXYwMDAyeTNkb3F6a3FxMnJ3IiwidXNlcm5hbWUiOiJjYXJvbCIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.Vhj3SGaL5dvoLWrHMmV4eSniUVW2_JzGOk0KgMIYeZw",
+      "payload": {
+        "sub": "cmx69azqv0002y3doqzkqq2rw",
+        "username": "carol",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": false
+    },
+    {
+      "label": "carol-refresh-far-future",
+      "kind": "refresh",
+      "secret": "golden-refresh-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6cXYwMDAyeTNkb3F6a3FxMnJ3IiwidXNlcm5hbWUiOiJjYXJvbCIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.nbLumt9qc93HBJ6GI63NoVHGLP5pmUWVEvZYpmh1bvI",
+      "payload": {
+        "sub": "cmx69azqv0002y3doqzkqq2rw",
+        "username": "carol",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "admin-access-expired",
+      "kind": "access",
+      "secret": "golden-jwt-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTYwMDAwMDAwMCwiZXhwIjoxNjAwMDAxODAwfQ.3RSzSUEtqr2uT-nbMrwjmYYfZsbBzaDDd1y3x6UAZ8U",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1600000000,
+        "exp": 1600001800
+      },
+      "acceptedByNode": false
+    },
+    {
+      "label": "admin-refresh-expired",
+      "kind": "refresh",
+      "secret": "golden-refresh-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTYwMDAwMDAwMCwiZXhwIjoxNjAwMDAxODAwfQ.uzW9eXTRW5G0o_COlnzAj7wBLbuq6_QEjdxAoEupaJs",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1600000000,
+        "exp": 1600001800
+      },
+      "acceptedByNode": false
+    },
+    {
+      "label": "admin-access-other-secret",
+      "kind": "access",
+      "secret": "other-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.Qpm2YI_eMZoIvlfvTYVN09tqYlNH3Gx6yriB1eU2iH8",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": false
+    },
+    {
+      "label": "admin-refresh-other-secret",
+      "kind": "refresh",
+      "secret": "other-secret",
+      "algorithm": "HS256",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.Qpm2YI_eMZoIvlfvTYVN09tqYlNH3Gx6yriB1eU2iH8",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": false
+    },
+    {
+      "label": "admin-access-hs384",
+      "kind": "access",
+      "secret": "golden-jwt-secret",
+      "algorithm": "HS384",
+      "token": "eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.gctZyaGECW4tYfGDeJZEnp1_oPiiqg67Pf_WbBDc0U5-RDKKRl-MmYBq2kSptq2q",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "admin-refresh-hs384",
+      "kind": "refresh",
+      "secret": "golden-refresh-secret",
+      "algorithm": "HS384",
+      "token": "eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.E55PIjskbjrEbhURX4yhlw1Nf8bioNi-tz2dNnatPeXlLylG2vur_sB1luxMiQAG",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "admin-access-hs512",
+      "kind": "access",
+      "secret": "golden-jwt-secret",
+      "algorithm": "HS512",
+      "token": "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ._vVGdJWd6HHpR3OXqH-IxExLXLQ39f8p5eMqdFUnoREVadVZfyZV0GqUJxlQSVPv9tW5aVN8yPgv-SW8AtbP5w",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "admin-refresh-hs512",
+      "kind": "refresh",
+      "secret": "golden-refresh-secret",
+      "algorithm": "HS512",
+      "token": "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.IzuGhMWJBfrydeB7EYs50gqw5vJY8BDaymrLOvlueLgnbqg2iNDH50svddIWbfYz03wxMOKI_llBvPw2HRiS4w",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": true
+    },
+    {
+      "label": "admin-access-none",
+      "kind": "access",
+      "secret": "",
+      "algorithm": "none",
+      "token": "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": false
+    },
+    {
+      "label": "admin-refresh-none",
+      "kind": "refresh",
+      "secret": "",
+      "algorithm": "none",
+      "token": "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJjbXg2OWF6ZG0wMDAweTNlOWZxcjR1NHRiIiwidXNlcm5hbWUiOiJhZG1pbiIsImlhdCI6MTc5NjIyMzg1NSwiZXhwIjo0OTQ5ODIzODU1fQ.",
+      "payload": {
+        "sub": "cmx69azdm0000y3e9fqr4u4tb",
+        "username": "admin",
+        "iat": 1796223855,
+        "exp": 4949823855
+      },
+      "acceptedByNode": false
+    }
+  ],
+  "legacyUsers": [
+    {
+      "id": "cmx69azdm0000y3e9fqr4u4tb",
+      "username": "admin",
+      "password": "admin123",
+      "isActive": true
+    },
+    {
+      "id": "cmx69azmz0000y3doo6zrze4b",
+      "username": "alice",
+      "password": "alice-pass-1",
+      "isActive": true
+    },
+    {
+      "id": "cmx69azp00001y3dozzer7kmj",
+      "username": "bob",
+      "password": "short1",
+      "isActive": true
+    },
+    {
+      "id": "cmx69azqv0002y3doqzkqq2rw",
+      "username": "carol",
+      "password": "carol-pass-1",
+      "isActive": false
+    }
+  ],
+  "legacyBindings": [
+    {
+      "id": "cmx69b0gg0008y3ecq44de3dc",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69azdq0002y3e9o9acz906",
+      "platformName": "GitHub",
+      "accountName": "octocat",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "367665"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "890699"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0gq0009y3ecuvlw43m8",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69azdq0001y3e9urr2zcib",
+      "platformName": "Google",
+      "accountName": "git-user",
+      "secret": "jbswy3dpehpk3pxp",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "367665"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "890699"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0h2000ay3ecupvgfusy",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0a90001y3eca32ysyt8",
+      "platformName": "AWS",
+      "accountName": "GITHUB-UPPER",
+      "secret": "JBSW Y3DP EHPK 3PXP",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "035672"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "035672"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "063212"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "211156"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0hf000by3ecnnoyr252",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69azdq0003y3e9aqbj6dlg",
+      "platformName": "Microsoft",
+      "accountName": "my%name",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH======",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "619733"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "619733"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "729711"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "238367"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0hr000cy3ecr6q2ctpe",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69azdq0004y3e933jmvmme",
+      "platformName": "Facebook",
+      "accountName": "my_name",
+      "secret": "JBSWY3DPEHPK3PX1",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "582125"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "582125"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "095490"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "237625"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0i2000dy3ecjtjtym4e",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0ak0002y3ecebrr7l00",
+      "platformName": "Discord",
+      "accountName": "myXname",
+      "secret": "JBSWY3DPEHPK3PX0",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "003462"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "003462"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "634093"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "300992"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0if000ey3ecr8nojfam",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0cd0007y3ecsvdq5n5n",
+      "platformName": "Slack",
+      "accountName": "sales%2026",
+      "secret": "JBSWY3DPE",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "225183"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "225183"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "320209"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "259058"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0ir000fy3ecfbku40nq",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0ba0004y3ec7tg0g078",
+      "platformName": "Cloudflare",
+      "accountName": "plain",
+      "secret": "",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "501315"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "501315"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "647021"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "543824"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0j2000gy3ecwo9d53o2",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0bn0005y3ectze28nnw",
+      "platformName": "50%_off",
+      "accountName": "plain",
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "921300"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "921300"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "732303"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "279037"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0je000hy3ec4swoad79",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0bz0006y3ecw483seyt",
+      "platformName": "snake_case",
+      "accountName": "plain",
+      "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEH",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "619733"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "619733"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "729711"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "238367"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0jq000iy3eccpngiuo8",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0ax0003y3ec78mbw1za",
+      "platformName": "Bitbucket",
+      "accountName": "octocat",
+      "secret": "jbsw y3dp ehpk 3pxp",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "035672"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "035672"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "063212"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "211156"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0k2000jy3ecww9tttpt",
+      "username": "admin",
+      "userId": "cmx69azdm0000y3e9fqr4u4tb",
+      "platformId": "cmx69b0a00000y3eclabj7e1l",
+      "platformName": "GitLab",
+      "accountName": "Gitlab-Admin",
+      "secret": "JBSWY3DPEHPK3PXI",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "582125"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "582125"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "095490"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "237625"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0kg000ky3ecbgsjtx3y",
+      "username": "alice",
+      "userId": "cmx69azmz0000y3doo6zrze4b",
+      "platformId": "cmx69azdq0002y3e9o9acz906",
+      "platformName": "GitHub",
+      "accountName": "octocat",
+      "secret": "GEZDGNBVGY3TQOJQ",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "017492"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "017492"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "907147"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "068722"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0kt000ly3ec1l63l8ju",
+      "username": "alice",
+      "userId": "cmx69azmz0000y3doo6zrze4b",
+      "platformId": "cmx69b0ax0003y3ec78mbw1za",
+      "platformName": "Bitbucket",
+      "accountName": "alice-bb",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "367665"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "890699"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0l6000my3ec8hnwrgn7",
+      "username": "alice",
+      "userId": "cmx69azmz0000y3doo6zrze4b",
+      "platformId": "cmx69b0cd0007y3ecsvdq5n5n",
+      "platformName": "Slack",
+      "accountName": "alice",
+      "secret": "MFRGGZDFMZTWQ2LK",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "882247"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "882247"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "220541"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "443123"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b0lk000ny3ecm9ilw3o5",
+      "username": "carol",
+      "userId": "cmx69azqv0002y3doqzkqq2rw",
+      "platformId": "cmx69azdq0002y3e9o9acz906",
+      "platformName": "GitHub",
+      "accountName": "carol",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "decryptable": true,
+      "codes": [
+        {
+          "timeMs": 1700000000000,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000009999,
+          "code": "324550"
+        },
+        {
+          "timeMs": 1700000010000,
+          "code": "367665"
+        },
+        {
+          "timeMs": 2000000000000,
+          "code": "890699"
+        }
+      ]
+    },
+    {
+      "id": "cmx69b14a0000y3ee689405u1",
+      "username": "bob",
+      "userId": "cmx69azp00001y3dozzer7kmj",
+      "platformId": "cmx69azdq0001y3e9urr2zcib",
+      "platformName": "Google",
+      "accountName": "bob",
+      "secret": "JBSWY3DPEHPK3PXP",
+      "decryptable": false
+    }
+  ]
+}

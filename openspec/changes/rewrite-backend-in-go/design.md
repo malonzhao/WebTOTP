@@ -75,10 +75,14 @@ Handlers decode JSON into structs with pointer fields so that an absent field an
 
 | Request | Before | After |
 |---|---|---|
-| Required field absent or wrongly typed (login, password, username, platform, binding) | 500 | 400 |
+| Required field absent or wrongly typed (login, password, username, platform, binding), including a body that is absent, is not a JSON object, or is not sent as `application/json` | 500; 401 for a login with an unknown username and no password; 409 for a binding without `accountName` when the user already has a binding on that platform | 400 |
 | Binding creation with an unknown `platformId` | 500 | 404 |
-| Non-integer or non-positive `page` or `limit` | 500 on bindings, empty 200 on platforms | 400 |
+| `page` or `limit` that is not a positive decimal integer | Bindings: 500 for a non-numeric or non-positive `page` and a non-numeric `limit`, 200 with an empty or partial page for `limit` of 0 or less. Platforms: 200 with an empty or partial list. Values with a numeric prefix, such as `1.5` or `2abc`, were read as that prefix | 400 |
+| Platform rename with an unknown extra field | 500 | 200, the extra field is ignored as platform creation always did |
+| Refresh or logout without a request body | 500 | 401 and 200, the same as a missing token |
 | Invalid `JWT_EXPIRES_IN` | 500 at first login | startup failure |
+
+The Before column is what `contract.json` and `golden.json` record. A platform rename with an empty object stays a 200 that leaves `updatedAt` unchanged, as recorded.
 
 Empty strings in required fields remain accepted, because earlier releases accepted them. Refresh and logout with a missing token keep their 401 and 200 responses.
 
@@ -90,7 +94,8 @@ Empty strings in required fields remain accepted, because earlier releases accep
 - Queries are hand-written with quoted camelCase column names. Each repository method is one statement or one transaction.
 - Timestamps are written as `UnixMilli()` integers by the application, never by column defaults. They are read through a scanner type that accepts an integer, a text value in SQLite or RFC 3339 form, or a driver-converted time. How the driver presents integers in `DATETIME`-declared columns is confirmed by the first store test against `legacy.db`.
 - Every update statement sets `updatedAt`, including refresh-token writes, as Prisma did.
-- `LIKE` search mirrors what `contract.json` records for `%` and `_`.
+- `LIKE` search mirrors what `contract.json` records for `%` and `_`: both act as wildcards, and matching ignores ASCII case.
+- Lists order by `createdAt` descending with `rowid` as the tie-breaker (ascending for platforms, as recorded for the seeded platforms that share one timestamp; descending for bindings).
 
 Alternatives considered: `mattn/go-sqlite3` needs CGO and a libc-matched runtime layer; GORM's naming and time conventions conflict with the existing columns; sqlc adds a code-generation step for about 15 queries.
 
@@ -113,7 +118,7 @@ New ids come from a small generator that follows the cuid layout Prisma used: `c
 ### 8. Credentials and tokens
 
 - Passwords: `golang.org/x/crypto/bcrypt` at cost 10. It verifies the stored `$2b$` hashes and writes `$2a$` hashes, which the previous release's bcrypt verifies.
-- Tokens: `github.com/golang-jwt/jwt/v5`, accepting HS256 only. Claims are `sub`, `username`, `iat`, and `exp`.
+- Tokens: `github.com/golang-jwt/jwt/v5`, accepting HS256 only. Claims are `sub`, `username`, `iat`, and `exp`. Earlier releases also accepted HS384 and HS512 tokens through a library default but never issued them; those are now rejected.
 - `JWT_EXPIRES_IN` uses a parser compatible with the earlier library: a number with `ms`, `s`, `m`, `h`, `d`, `w`, or `y`, and a bare number meaning milliseconds.
 - Protected routes load the user on every request and use the stored username, as before.
 - An absent `JWT_REFRESH_SECRET` keeps the fallback `default-refresh-secret` with a startup warning, because failing would break deployments that never set it.
