@@ -53,7 +53,7 @@ jobs:
           node-version: 22.x
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm -F @webotp/api prisma:generate
+      - run: pnpm -F @webtotp/api prisma:generate
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
@@ -102,8 +102,8 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64
           push: false
-          cache-from: type=gha,scope=webotp-ci-amd64
-          cache-to: type=gha,mode=max,scope=webotp-ci-amd64
+          cache-from: type=gha,scope=webtotp-ci-amd64
+          cache-to: type=gha,mode=max,scope=webtotp-ci-amd64
 
   # Stable required check even when some categories are intentionally skipped.
   validate:

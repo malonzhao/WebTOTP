@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "WebOTP",
+    "appName": "WebTOTP",
     "loading": "Loading...",
     "save": "Save",
     "cancel": "Cancel",
@@ -106,7 +106,7 @@
     "clearSearch": "Clear search",
     "loadMore": "Load more accounts",
     "secretHint": "Paste the Base32 setup key from the platform’s two-factor authentication settings (for example, JBSWY3DPEHPK3PXP). Spaces are removed automatically.",
-    "deleteWarning": "This removes the account and its saved key from WebOTP. Codes will no longer be available here. Make sure you have another authenticator or recovery method before deleting."
+    "deleteWarning": "This removes the account and its saved key from WebTOTP. Codes will no longer be available here. Make sure you have another authenticator or recovery method before deleting."
   },
   "platforms": {
     "platformManagement": "Platform Management",

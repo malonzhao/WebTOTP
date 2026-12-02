@@ -16,7 +16,7 @@ permissions:
 
 # Serialize publication, including manual retries of older tags.
 concurrency:
-  group: webotp-release
+  group: webtotp-release
   cancel-in-progress: false
 
 jobs:
@@ -51,10 +51,10 @@ jobs:
           [[ "$TAG" == "v$version" ]] || { echo 'Tag does not match package.json'; exit 1; }
           git merge-base --is-ancestor HEAD origin/main || { echo 'Release commit must belong to main'; exit 1; }
           image_owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          echo "IMAGE=ghcr.io/${image_owner}/webotp" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${image_owner}/webtotp" >> "$GITHUB_ENV"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "name=ghcr.io/${image_owner}/webotp" >> "$GITHUB_OUTPUT"
+          echo "name=ghcr.io/${image_owner}/webtotp" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3

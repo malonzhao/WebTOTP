@@ -1,4 +1,4 @@
-import type { AuthTokens } from '@webotp/shared/types';
+import type { AuthTokens } from '@webtotp/shared/types';
 import { useAuthStore } from './auth.store';
 
 export function registerAuthEvents(): () => void {

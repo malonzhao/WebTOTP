@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
-import { AuthTokens } from '@webotp/shared/types';
+import { AuthTokens } from '@webtotp/shared/types';
 
 class ApiClient {
   private client: AxiosInstance;

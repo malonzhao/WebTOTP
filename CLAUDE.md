@@ -1,4 +1,4 @@
-# WebOTP agent rules
+# WebTOTP agent rules
 
 These repository-wide rules apply to all agents and sessions working in this project.
 

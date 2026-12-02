@@ -1,11 +1,11 @@
 services:
-  webotp:
-    container_name: webotp
-    image: "ghcr.io/malonzhao/webotp:latest"
+  webtotp:
+    container_name: webtotp
+    image: "ghcr.io/malonzhao/webtotp:latest"
     environment:
       - ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz123456
-      - JWT_SECRET=webotp_secret_key
-      - JWT_REFRESH_SECRET=webotp_refresh_secret_key
+      - JWT_SECRET=webtotp_secret_key
+      - JWT_REFRESH_SECRET=webtotp_refresh_secret_key
     ports:
       - "8080:8080"
     volumes:

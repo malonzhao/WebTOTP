@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { Platform } from '@webotp/shared/types';
+import { Platform } from '@webtotp/shared/types';
 
 export interface CreatePlatformDto {
   name: string;

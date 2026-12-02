@@ -9,6 +9,6 @@ module.exports = {
   coverageDirectory: './coverage',
   testEnvironment: 'node',
   moduleNameMapper: {
-    '^@webotp/shared/(.*)$': '<rootDir>/../../packages/shared/$1',
+    '^@webtotp/shared/(.*)$': '<rootDir>/../../packages/shared/$1',
   },
 };
