@@ -2,5 +2,6 @@
 .vscode
 .DS_Store
 .env
+.validation
 node_modules/
 dist/
