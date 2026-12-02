@@ -11,9 +11,9 @@ COPY packages/shared/package.json packages/shared/package.json
 RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm -F @webotp/api prisma:generate
+RUN pnpm -F @webtotp/api prisma:generate
 RUN pnpm build
-RUN pnpm deploy --filter @webotp/api --prod --legacy dist
+RUN pnpm deploy --filter @webtotp/api --prod --legacy dist
 
 # Final image with nginx and supervisor
 FROM node:22-alpine

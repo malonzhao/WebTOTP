@@ -64,8 +64,8 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ inputs.sha }}
             org.opencontainers.image.version=${{ inputs.tag }}
-          cache-from: type=gha,scope=webotp-release-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=webotp-release-${{ matrix.arch }}
+          cache-from: type=gha,scope=webtotp-release-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=webtotp-release-${{ matrix.arch }}
       - name: Export digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

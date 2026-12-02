@@ -24,7 +24,7 @@
     /* Path Mapping */
     "baseUrl": ".",
     "paths": {
-      "@webotp/shared/*": ["../../packages/shared/*"]
+      "@webtotp/shared/*": ["../../packages/shared/*"]
     }
   },
   "include": ["src"],

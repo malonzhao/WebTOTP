@@ -1,8 +1,8 @@
-# WebOTP
+# WebTOTP
 
 [English](README.md) | 简体中文
 
-一个用于管理 OTP（一次性密码）的 Web 应用。
+一个用于管理 TOTP（基于时间的一次性密码）的 Web 应用。
 
 - **账号管理**：按认证平台组织和管理账号。
 - **用户认证**：支持基于 JWT 的登录认证。
@@ -10,9 +10,9 @@
 - **响应式界面**：适配不同屏幕尺寸，支持主题切换。
 
 <p align="center">
-  <a href="https://github.com/malonzhao/WebOTP/stargazers"><img src="https://img.shields.io/github/stars/malonzhao/WebOTP" alt="GitHub Star 数"></a>
-  <a href="https://github.com/malonzhao/WebOTP/forks"><img src="https://img.shields.io/github/forks/malonzhao/WebOTP" alt="GitHub Fork 数"></a>
-  <a href="https://github.com/malonzhao/WebOTP/issues"><img src="https://img.shields.io/github/issues/malonzhao/WebOTP" alt="GitHub 开放 Issue 数"></a>
+  <a href="https://github.com/malonzhao/WebTOTP/stargazers"><img src="https://img.shields.io/github/stars/malonzhao/WebTOTP" alt="GitHub Star 数"></a>
+  <a href="https://github.com/malonzhao/WebTOTP/forks"><img src="https://img.shields.io/github/forks/malonzhao/WebTOTP" alt="GitHub Fork 数"></a>
+  <a href="https://github.com/malonzhao/WebTOTP/issues"><img src="https://img.shields.io/github/issues/malonzhao/WebTOTP" alt="GitHub 开放 Issue 数"></a>
 </p>
 
 ![应用截图](assets/screenshot.png)
@@ -27,16 +27,18 @@ cd docker && docker compose -f docker-compose.yaml up -d
 
 ```bash
 # 也可以使用 Docker 运行：
-docker run -d --name webotp \
+docker run -d --name webtotp \
   -e ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz123456 \
-  -e JWT_SECRET=webotp_secret_key \
-  -e JWT_REFRESH_SECRET=webotp_refresh_secret_key \
+  -e JWT_SECRET=webtotp_secret_key \
+  -e JWT_REFRESH_SECRET=webtotp_refresh_secret_key \
   -p 8080:8080 \
   -v $(pwd)/data:/root/.otp \
-  ghcr.io/malonzhao/webotp:latest
+  ghcr.io/malonzhao/webtotp:latest
 ```
 
 打开浏览器并访问 http://localhost:8080 即可使用应用。
+
+> 从旧镜像升级（`ghcr.io/malonzhao/webotp`，v1.0.4 之前为 `web-otp`）：先拉取 `ghcr.io/malonzhao/webtotp`，再停止并删除旧容器，然后沿用同一数据目录和原有的 `ENCRYPTION_KEY`、`JWT_SECRET`、`JWT_REFRESH_SECRET` 值启动新镜像。
 
 **其他环境变量**
 ```dotenv
@@ -46,11 +48,11 @@ ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz123456
 
 # 用于签署 JWT 访问令牌的密钥
 # 生产环境必须使用唯一值，长度应为 32+ 个字符
-JWT_SECRET=webotp_secret_key
+JWT_SECRET=webtotp_secret_key
 
 # 用于签署 JWT 刷新令牌的密钥
 # 为确保安全，必须与 JWT_SECRET 不同
-JWT_REFRESH_SECRET=webotp_refresh_secret_key
+JWT_REFRESH_SECRET=webtotp_refresh_secret_key
 
 # 访问令牌的过期时间，单位为秒
 # 3600s = 1 小时，请根据安全要求调整
@@ -68,9 +70,9 @@ DATABASE_URL=file:${HOME}/.otp/otp.db
 pnpm install
 cp apps/api/.env.example apps/api/.env
 # 编辑 apps/api/.env 后，再运行其余命令。
-pnpm -F @webotp/api prisma:generate
-pnpm -F @webotp/api db:migrate
-pnpm -F @webotp/api db:seed
+pnpm -F @webtotp/api prisma:generate
+pnpm -F @webtotp/api db:migrate
+pnpm -F @webtotp/api db:seed
 pnpm dev
 ```
 
@@ -82,10 +84,10 @@ pnpm dev
 
 ```bash
 # 后端测试
-pnpm --filter @webotp/api test
+pnpm --filter @webtotp/api test
 
 # 前端测试
-pnpm --filter @webotp/web test
+pnpm --filter @webtotp/web test
 ```
 
 ## 🤝 贡献

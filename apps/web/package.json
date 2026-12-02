@@ -1,9 +1,9 @@
 {
-  "name": "@webotp/web",
+  "name": "@webtotp/web",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Frontend for WebOTP",
+  "description": "Frontend for WebTOTP",
   "license": "MIT",
   "author": "Malon",
   "scripts": {

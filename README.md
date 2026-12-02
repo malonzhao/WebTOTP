@@ -1,8 +1,8 @@
-# WebOTP
+# WebTOTP
 
 English | [简体中文](README.zh-CN.md)
 
-A web application for managing OTP (One-Time Password).
+A web application for managing TOTP (Time-based One-time Password).
 
 - **Account management**: Organize accounts by authentication platform.
 - **User authentication**: Sign in with JWT-based authentication.
@@ -10,9 +10,9 @@ A web application for managing OTP (One-Time Password).
 - **Responsive interface**: Manage accounts across screen sizes with theme support.
 
 <p align="center">
-  <a href="https://github.com/malonzhao/WebOTP/stargazers"><img src="https://img.shields.io/github/stars/malonzhao/WebOTP" alt="GitHub stars"></a>
-  <a href="https://github.com/malonzhao/WebOTP/forks"><img src="https://img.shields.io/github/forks/malonzhao/WebOTP" alt="GitHub forks"></a>
-  <a href="https://github.com/malonzhao/WebOTP/issues"><img src="https://img.shields.io/github/issues/malonzhao/WebOTP" alt="GitHub open issues"></a>
+  <a href="https://github.com/malonzhao/WebTOTP/stargazers"><img src="https://img.shields.io/github/stars/malonzhao/WebTOTP" alt="GitHub stars"></a>
+  <a href="https://github.com/malonzhao/WebTOTP/forks"><img src="https://img.shields.io/github/forks/malonzhao/WebTOTP" alt="GitHub forks"></a>
+  <a href="https://github.com/malonzhao/WebTOTP/issues"><img src="https://img.shields.io/github/issues/malonzhao/WebTOTP" alt="GitHub open issues"></a>
 </p>
 
 ![screenshot](assets/screenshot.png)
@@ -27,16 +27,18 @@ cd docker && docker compose -f docker-compose.yaml up -d
 
 ```bash
 # Alternative Run with Docker:
-docker run -d --name webotp \
+docker run -d --name webtotp \
   -e ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz123456 \
-  -e JWT_SECRET=webotp_secret_key \
-  -e JWT_REFRESH_SECRET=webotp_refresh_secret_key \
+  -e JWT_SECRET=webtotp_secret_key \
+  -e JWT_REFRESH_SECRET=webtotp_refresh_secret_key \
   -p 8080:8080 \
   -v $(pwd)/data:/root/.otp \
-  ghcr.io/malonzhao/webotp:latest
+  ghcr.io/malonzhao/webtotp:latest
 ```
 
 Open a browser and visit http://localhost:8080 to use the application.
+
+> Upgrading from an earlier image (`ghcr.io/malonzhao/webotp`, or `web-otp` before v1.0.4): pull `ghcr.io/malonzhao/webtotp` first, then stop and remove the old container and start the new image with the same data directory and your existing `ENCRYPTION_KEY`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` values.
 
 **Additional Environment Variables**
 ```dotenv
@@ -46,11 +48,11 @@ ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz123456
 
 # Secret key used for signing JWT access tokens
 # Unique value required in production - should be 32+ characters
-JWT_SECRET=webotp_secret_key
+JWT_SECRET=webtotp_secret_key
 
 # Secret key for signing JWT refresh tokens
 # Must be different from JWT_SECRET for security
-JWT_REFRESH_SECRET=webotp_refresh_secret_key
+JWT_REFRESH_SECRET=webtotp_refresh_secret_key
 
 # Access token expiration time in seconds
 # 3600s = 1 hour, adjust based on security requirements
@@ -68,9 +70,9 @@ Use Node.js 22.x and pnpm 10.21.0. Run the following commands from the repositor
 pnpm install
 cp apps/api/.env.example apps/api/.env
 # Edit apps/api/.env before running the remaining commands.
-pnpm -F @webotp/api prisma:generate
-pnpm -F @webotp/api db:migrate
-pnpm -F @webotp/api db:seed
+pnpm -F @webtotp/api prisma:generate
+pnpm -F @webtotp/api db:migrate
+pnpm -F @webtotp/api db:seed
 pnpm dev
 ```
 
@@ -82,10 +84,10 @@ Run tests for specific applications:
 
 ```bash
 # Backend tests
-pnpm --filter @webotp/api test
+pnpm --filter @webtotp/api test
 
 # Frontend tests
-pnpm --filter @webotp/web test
+pnpm --filter @webtotp/web test
 ```
 
 ## 🤝 Contributing

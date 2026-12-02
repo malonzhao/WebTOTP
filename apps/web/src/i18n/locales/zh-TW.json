@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "WebOTP",
+    "appName": "WebTOTP",
     "loading": "載入中...",
     "save": "儲存",
     "cancel": "取消",
@@ -104,7 +104,7 @@
     "clearSearch": "清除搜尋",
     "loadMore": "載入更多帳戶",
     "secretHint": "貼上平台兩步驟驗證設定提供的 Base32 金鑰，例如 JBSWY3DPEHPK3PXP。空格會自動移除。",
-    "deleteWarning": "此操作將從 WebOTP 移除該帳戶及儲存的金鑰，此處將無法再提供驗證碼。刪除前請確認有其他驗證器或復原方式。"
+    "deleteWarning": "此操作將從 WebTOTP 移除該帳戶及儲存的金鑰，此處將無法再提供驗證碼。刪除前請確認有其他驗證器或復原方式。"
   },
   "platforms": {
     "platformManagement": "平台管理",
