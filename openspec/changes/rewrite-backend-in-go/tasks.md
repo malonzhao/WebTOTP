@@ -47,7 +47,7 @@
 ## 8. Container, Pipelines, and Documentation
 
 - [ ] 8.1 Rewrite `docker/Dockerfile` as the three stages in design decision 13, delete `docker/nginx.conf`, `docker/supervisord.conf`, and `docker/entrypoint.sh`, and update `.dockerignore`. Verify a local build succeeds, the documented `docker run` command serves the web page and a seeded login on port 8080, the container runs a single process, and `docker compose -f docker/docker-compose.yaml config` shows the unchanged ports, volume, and variables.
-- [ ] 8.2 Update `ci.yml` (Go setup from `apps/api/go.mod`, no Prisma step, image smoke check of the web page and a seeded login) and `classify-changes.cjs` with its test (`go.mod` and `go.sum` as image-affecting). Verify `node --test .github/scripts/*.test.cjs` passes and `actionlint` accepts all workflow files.
+- [x] 8.2 Update `ci.yml` (Go setup from `apps/api/go.mod`, no Prisma step, image smoke check of the web page and a seeded login) and `classify-changes.cjs` with its test (`go.mod` and `go.sum` as image-affecting). Verify `node --test .github/scripts/*.test.cjs` passes and `actionlint` accepts all workflow files.
 - [ ] 8.3 Update `README.md` and `README.zh-CN.md`: Go prerequisite, development and test commands, environment variable wording, and an upgrade note stating that no steps are needed, that rollback to the previous image works for upgraded databases only, and that the image has no shell. Verify the documented development commands run as written and that both languages state the same facts.
 
 ## 9. Integration Acceptance
