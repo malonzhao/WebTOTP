@@ -51,5 +51,29 @@ Decisions taken from these findings, recorded in design decision 4 and the `api-
 - `page=1.5` and `page=2abc`, which the Node code read as 1 and 2, return 400 like every other value that is not a positive integer.
 - Refresh and logout without any request body return 401 and 200 instead of 500.
 - A platform rename with an unknown extra field returns 200 and ignores the field, instead of 500.
-- A body that is not sent as `application/json` counts as absent, as it did before, and now yields 400 where a required field is missing.
+- Only a body sent as `application/json` is read, as the `api-conventions` spec defines the API as JSON. Other content types count as an absent body and yield 400 where a required field is missing. The Node server also parsed `application/x-www-form-urlencoded` bodies, so a form-encoded request that succeeded there is now rejected; see the limitations under 5.6.
 - HS384 and HS512 tokens, accepted by the Node library default but never issued, are rejected.
+
+## 5.6 Contract replay
+
+`go test ./internal/httpapi/ -run TestContractReplay` sends the 187 recorded exchanges to the Go API on a copy of `legacy.db` with the recording's key and secrets and a clock started at the recording time. It compares status, headers (ignoring `date`, `etag`, `content-length`, `connection`, `keep-alive`, `transfer-encoding`, and rejecting headers the recording does not have), and bodies by key set, JSON type, and value, except for values that differ per run such as new ids, timestamps, tokens, and ciphertexts.
+
+Result: 143 exchanges are identical to the recording and 44 differ. Every difference is declared by name in the test, which fails on an undeclared difference and on a declared one that no longer differs.
+
+| Origin | Exchanges | Node | Go |
+| --- | --- | --- | --- |
+| Decision 4 row 1, required field absent or wrongly typed | 21 | 500 (401 once, 409 once) | 400 |
+| Decision 4 row 2, unknown `platformId` | 1 | 500 | 404 |
+| Decision 4 row 3, `page` or `limit` not a positive integer | 16 | 500 or 200 | 400 |
+| Decision 4 row 4, rename with an extra field | 1, plus 1 later read that shows the new name | 500 | 200 |
+| Decision 4 row 5, refresh or logout without a body | 2 | 500 | 401, 200 |
+| Text of the invalid-JSON message | 2 | 400 | 400 |
+
+Differences from the Node server that the recording does not exercise:
+
+- Form-encoded request bodies are not read (see above).
+- A protected route checks the bearer token before it reads the body. Without a valid token, an invalid or oversized JSON body returns 401 where Node returned 400 or 413. Routes that take no body ignore one.
+- Route paths are case-sensitive; Express matched them without regard to case.
+- HS384 and HS512 tokens are rejected (design decision 8).
+- A database failure during refresh returns 500 instead of 401, and a unique-constraint race returns 409 instead of 500.
+- `ETag` is not sent on API responses.

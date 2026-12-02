@@ -26,12 +26,12 @@
 
 ## 5. HTTP API
 
-- [ ] 5.1 Implement routing, middleware, typed errors, error rendering, and the JSON decoding helper that reports absent and wrongly typed fields in `internal/httpapi`. Verify with tests that an unknown `/api` path returns the JSON 404, invalid JSON returns 400, a panicking handler returns the generic 500 without details, and security and CORS headers equal those recorded in `contract.json`.
-- [ ] 5.2 Implement login, refresh, logout, and bearer authentication. Verify with handler tests for every scenario in the `user-auth` spec, including a superseded refresh token, a disabled user, and a token issued before a username change.
-- [ ] 5.3 Implement the profile, password, and username routes. Verify with handler tests for every scenario in the `user-account` spec and the two scenarios of "Requests that succeeded in earlier releases keep succeeding".
-- [ ] 5.4 Implement the platform routes. Verify with handler tests for every scenario in the `platform-catalog` spec.
-- [ ] 5.5 Implement the binding and code-generation routes with an injectable clock. Verify with handler tests for every scenario in the `totp-bindings` spec, including batch input validation and all batch codes sharing one instant.
-- [ ] 5.6 Add a contract replay test that sends the `contract.json` request list to the Go API on a copy of `legacy.db` and compares status, body keys and value types, and headers. Verify it passes with differences limited to the rows of the table in design decision 4, each asserted explicitly.
+- [x] 5.1 Implement routing, middleware, typed errors, error rendering, and the JSON decoding helper that reports absent and wrongly typed fields in `internal/httpapi`. Verify with tests that an unknown `/api` path returns the JSON 404, invalid JSON returns 400, a panicking handler returns the generic 500 without details, and security and CORS headers equal those recorded in `contract.json`.
+- [x] 5.2 Implement login, refresh, logout, and bearer authentication. Verify with handler tests for every scenario in the `user-auth` spec, including a superseded refresh token, a disabled user, and a token issued before a username change.
+- [x] 5.3 Implement the profile, password, and username routes. Verify with handler tests for every scenario in the `user-account` spec and the two scenarios of "Requests that succeeded in earlier releases keep succeeding".
+- [x] 5.4 Implement the platform routes. Verify with handler tests for every scenario in the `platform-catalog` spec.
+- [x] 5.5 Implement the binding and code-generation routes with an injectable clock. Verify with handler tests for every scenario in the `totp-bindings` spec, including batch input validation and all batch codes sharing one instant.
+- [x] 5.6 Add a contract replay test that sends the `contract.json` request list to the Go API on a copy of `legacy.db` and compares status, body keys and value types, and headers. Verify it passes with differences limited to the rows of the table in design decision 4, each asserted explicitly.
 
 ## 6. Web Delivery and Process Lifecycle
 

@@ -75,7 +75,7 @@ Handlers decode JSON into structs with pointer fields so that an absent field an
 
 | Request | Before | After |
 |---|---|---|
-| Required field absent or wrongly typed (login, password, username, platform, binding), including a body that is absent, is not a JSON object, or is not sent as `application/json` | 500; 401 for a login with an unknown username and no password; 409 for a binding without `accountName` when the user already has a binding on that platform | 400 |
+| Required field absent or wrongly typed (login, password, username, platform, binding), including a body that is absent, is not a JSON object, or is not sent as `application/json` | 500; 401 for a login with an unknown username and no password; 409 for a binding without `accountName` when the user already has a binding on that platform. A form-encoded body was parsed by the Node server and could succeed | 400 |
 | Binding creation with an unknown `platformId` | 500 | 404 |
 | `page` or `limit` that is not a positive decimal integer | Bindings: 500 for a non-numeric or non-positive `page` and a non-numeric `limit`, 200 with an empty or partial page for `limit` of 0 or less. Platforms: 200 with an empty or partial list. Values with a numeric prefix, such as `1.5` or `2abc`, were read as that prefix | 400 |
 | Platform rename with an unknown extra field | 500 | 200, the extra field is ignored as platform creation always did |

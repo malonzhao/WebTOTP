@@ -1,0 +1,165 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
+)
+
+// fallbackInternalBody 是响应体无法序列化时直接写出的 500 响应体。
+var fallbackInternalBody = []byte(`{"statusCode":500,"message":"Internal server error"}`)
+
+// writeJSON 以 JSON.stringify 的风格（不转义 HTML 字符、无末尾换行）写出状态码与响应体。
+func (s *server) writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
+	body, err := encodeJSON(v)
+	if err != nil {
+		s.logger.Error("encode response body", "method", r.Method, "path", r.URL.Path, "error", err)
+		status, body = http.StatusInternalServerError, fallbackInternalBody
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	if _, err := w.Write(body); err != nil {
+		s.logger.Debug("write response body", "method", r.Method, "path", r.URL.Path, "error", err)
+	}
+}
+
+// writeEmpty 写出没有响应体的状态码。
+func writeEmpty(w http.ResponseWriter, status int) {
+	w.WriteHeader(status)
+}
+
+// encodeJSON 序列化 v，不转义 <、>、&，并去掉编码器追加的换行。
+func encodeJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, fmt.Errorf("encode json: %w", err)
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// jsTime 是按 JavaScript Date.prototype.toISOString 格式序列化的时间。
+type jsTime time.Time
+
+// MarshalJSON 输出带毫秒、以 Z 结尾的 UTC 时间字符串，年份超出 0–9999 时使用带符号的 6 位年份。
+func (t jsTime) MarshalJSON() ([]byte, error) {
+	u := time.Time(t).UTC()
+	b := make([]byte, 0, 32)
+	b = append(b, '"')
+	switch y := u.Year(); {
+	case y < 0:
+		b = fmt.Appendf(b, "-%06d", -y)
+	case y > 9999:
+		b = fmt.Appendf(b, "+%06d", y)
+	default:
+		b = fmt.Appendf(b, "%04d", y)
+	}
+	b = u.AppendFormat(b, "-01-02T15:04:05.000Z")
+	return append(b, '"'), nil
+}
+
+// tokensView 是登录与刷新的响应体。
+type tokensView struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+}
+
+// messageView 是只含提示消息的响应体。
+type messageView struct {
+	Message string `json:"message"`
+}
+
+// profileView 是个人资料的响应体，不含密码哈希与刷新令牌。
+type profileView struct {
+	ID        string `json:"id"`
+	Username  string `json:"username"`
+	IsActive  bool   `json:"isActive"`
+	CreatedAt jsTime `json:"createdAt"`
+	UpdatedAt jsTime `json:"updatedAt"`
+}
+
+// platformView 是平台的响应体。
+type platformView struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt jsTime `json:"createdAt"`
+	UpdatedAt jsTime `json:"updatedAt"`
+}
+
+// platformListView 是平台列表的响应体。
+type platformListView struct {
+	Platforms []platformView `json:"platforms"`
+	Total     int            `json:"total"`
+}
+
+// bindingView 是带平台的绑定响应体。
+type bindingView struct {
+	ID              string       `json:"id"`
+	UserID          string       `json:"userId"`
+	PlatformID      string       `json:"platformId"`
+	AccountName     string       `json:"accountName"`
+	EncryptedSecret string       `json:"encryptedSecret"`
+	CreatedAt       jsTime       `json:"createdAt"`
+	UpdatedAt       jsTime       `json:"updatedAt"`
+	Platform        platformView `json:"platform"`
+}
+
+// bindingListView 是绑定列表的响应体。
+type bindingListView struct {
+	Data    []bindingView `json:"data"`
+	Total   int           `json:"total"`
+	HasMore bool          `json:"hasMore"`
+}
+
+// codeView 是单个验证码的响应体。
+type codeView struct {
+	Token      string `json:"token"`
+	ExpiresIn  int64  `json:"expiresIn"`
+	ServerTime int64  `json:"serverTime"`
+	ExpiresAt  int64  `json:"expiresAt"`
+}
+
+// batchItemView 是批量验证码中的一项。
+type batchItemView struct {
+	ID    string `json:"id"`
+	Token string `json:"token"`
+}
+
+// batchView 是批量验证码的响应体。
+type batchView struct {
+	Items      []batchItemView `json:"items"`
+	ServerTime int64           `json:"serverTime"`
+	ExpiresAt  int64           `json:"expiresAt"`
+}
+
+// newProfileView 把用户转换为个人资料响应体。
+func newProfileView(u store.User) profileView {
+	return profileView{ID: u.ID, Username: u.Username, IsActive: u.IsActive, CreatedAt: jsTime(u.CreatedAt), UpdatedAt: jsTime(u.UpdatedAt)}
+}
+
+// newPlatformView 把平台转换为响应体。
+func newPlatformView(p store.Platform) platformView {
+	return platformView{ID: p.ID, Name: p.Name, CreatedAt: jsTime(p.CreatedAt), UpdatedAt: jsTime(p.UpdatedAt)}
+}
+
+// newBindingView 把绑定转换为响应体。
+func newBindingView(b store.Binding) bindingView {
+	return bindingView{
+		ID:              b.ID,
+		UserID:          b.UserID,
+		PlatformID:      b.PlatformID,
+		AccountName:     b.AccountName,
+		EncryptedSecret: b.EncryptedSecret,
+		CreatedAt:       jsTime(b.CreatedAt),
+		UpdatedAt:       jsTime(b.UpdatedAt),
+		Platform:        newPlatformView(b.Platform),
+	}
+}
