@@ -19,10 +19,10 @@
 
 ## 4. Cryptography, TOTP, and Localization
 
-- [ ] 4.1 Implement `internal/secretbox`. Verify with tests that every golden ciphertext decrypts to its plaintext, new ciphertexts match the three-part lowercase hexadecimal format with a 12-byte nonce and round-trip, and a modified tag or a different key fails.
-- [ ] 4.2 Implement `internal/totp` with the tolerant Base32 decoder ported from the earlier behavior. Verify that every TOTP vector in `golden.json` matches, including the lowercase, unpadded, padded, `0`/`1`, spaced, and odd-length cases.
-- [ ] 4.3 Implement `internal/auth`: bcrypt verification and hashing at cost 10, and HS256 token issue and verification. Verify with tests that golden hashes verify, golden tokens are accepted, tokens with another secret, an expired time, or a non-HS256 algorithm are rejected, and the access token lifetime follows the configuration.
-- [ ] 4.4 Move the three locale files into `internal/i18n`, embed them, and implement language negotiation. Verify with tests for the three `Accept-Language` scenarios in the `api-conventions` spec, quality-value ordering, and fallback to the key's English text.
+- [x] 4.1 Implement `internal/secretbox`. Verify with tests that every golden ciphertext decrypts to its plaintext, new ciphertexts match the three-part lowercase hexadecimal format with a 12-byte nonce and round-trip, and a modified tag or a different key fails.
+- [x] 4.2 Implement `internal/totp` with the tolerant Base32 decoder ported from the earlier behavior. Verify that every TOTP vector in `golden.json` matches, including the lowercase, unpadded, padded, `0`/`1`, spaced, and odd-length cases.
+- [x] 4.3 Implement `internal/auth`: bcrypt verification and hashing at cost 10, and HS256 token issue and verification. Verify with tests that golden hashes verify, golden tokens are accepted, tokens with another secret, an expired time, or a non-HS256 algorithm are rejected, and the access token lifetime follows the configuration.
+- [x] 4.4 Move the three locale files into `internal/i18n`, embed them, and implement language negotiation. Verify with tests for the three `Accept-Language` scenarios in the `api-conventions` spec, quality-value ordering, and fallback to the key's English text.
 
 ## 5. HTTP API
 
