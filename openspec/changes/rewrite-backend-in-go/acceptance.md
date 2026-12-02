@@ -77,3 +77,9 @@ Differences from the Node server that the recording does not exercise:
 - HS384 and HS512 tokens are rejected (design decision 8).
 - A database failure during refresh returns 500 instead of 401, and a unique-constraint race returns 409 instead of 500.
 - `ETag` is not sent on API responses.
+
+## 6.2–6.3 Executable and web delivery
+
+- `go test ./cmd/webtotp/ -race` builds the executable and runs it as a child process: seeded login on a free port, `SIGTERM` and `SIGINT` exiting with status 0 and leaving no `-wal` or `-shm` file, and a non-zero exit naming the cause for a 31-byte key, a missing `JWT_SECRET`, an invalid `JWT_EXPIRES_IN`, an override directory without `index.html`, an unknown flag, and an unwritable database location. It also covers the default database under `$HOME`, the directory override, a build without a bundle, the refresh-secret fallback warning, and `.env` in the working directory.
+- Manual run on macOS: `pnpm -F @webtotp/web build`, `node apps/api/scripts/sync-web-bundle.mjs`, and `CGO_ENABLED=0 go build ./cmd/webtotp` gave an executable that, started in an empty directory, answered `/` with `index.html` and `Cache-Control: no-cache`, a hashed asset with the immutable policy, and a client-side route with `index.html`.
+- A login sent to the Vite dev server reached the Go API and returned 200 with both tokens. The run set `VITE_API_PROXY_TARGET` to the test port because another process on this machine holds port 8080; the default proxy target `http://localhost:8080` was not exercised.

@@ -36,8 +36,8 @@
 ## 6. Web Delivery and Process Lifecycle
 
 - [x] 6.1 Implement `internal/webui` with the committed placeholder, the embedded bundle, the file-or-`index.html` handler, cache policies, the directory override, and the absent-bundle behavior. Verify with tests over in-memory file systems for the scenarios of the four web requirements in the `server-runtime` spec, including `HEAD` requests and `/api` paths never receiving `index.html`.
-- [ ] 6.2 Implement `cmd/webtotp`: flags, wiring, the listening port, and graceful shutdown. Verify with a test that starts the built executable on a free port with a temporary data directory, signs in as the seeded admin, sends `SIGTERM`, and observes exit status 0 with no `-wal` or `-shm` files; and that a 31-byte key, a missing `JWT_SECRET`, and an override directory without `index.html` each exit non-zero naming the cause.
-- [ ] 6.3 Add the bundle sync script and change the Vite dev proxy to target port 8080 without rewriting the path. Verify that building the web app, syncing, and building the executable yields a binary that serves the app from an empty working directory, and that a login request sent through the Vite dev server reaches the Go API.
+- [x] 6.2 Implement `cmd/webtotp`: flags, wiring, the listening port, and graceful shutdown. Verify with a test that starts the built executable on a free port with a temporary data directory, signs in as the seeded admin, sends `SIGTERM`, and observes exit status 0 with no `-wal` or `-shm` files; and that a 31-byte key, a missing `JWT_SECRET`, and an override directory without `index.html` each exit non-zero naming the cause.
+- [x] 6.3 Add the bundle sync script and change the Vite dev proxy to target port 8080 without rewriting the path. Verify that building the web app, syncing, and building the executable yields a binary that serves the app from an empty working directory, and that a login request sent through the Vite dev server reaches the Go API.
 
 ## 7. Removal of the Node Backend and Workspace Scripts
 
