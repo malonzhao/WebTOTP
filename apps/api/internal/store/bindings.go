@@ -1,0 +1,121 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// bindingSelect 是读取带平台的 Binding 时的 SELECT 与 FROM 子句。
+const bindingSelect = `SELECT b."id", b."userId", b."platformId", b."accountName", b."encryptedSecret", b."createdAt", b."updatedAt",
+	p."id", p."name", p."createdAt", p."updatedAt"
+FROM "user_platforms" AS b JOIN "platforms" AS p ON p."id" = b."platformId"`
+
+// bindingSearchFilter 是按账号名或平台名做子串匹配的条件，% 与 _ 保持通配符语义，ASCII 字母不区分大小写。
+const bindingSearchFilter = ` AND (b."accountName" LIKE ? OR p."name" LIKE ?)`
+
+// scanBinding 按 bindingSelect 的列顺序读取一个 Binding。
+func scanBinding(row rowScanner) (Binding, error) {
+	var (
+		b                                    Binding
+		created, updated, pCreated, pUpdated Timestamp
+	)
+	if err := row.Scan(&b.ID, &b.UserID, &b.PlatformID, &b.AccountName, &b.EncryptedSecret, &created, &updated,
+		&b.Platform.ID, &b.Platform.Name, &pCreated, &pUpdated); err != nil {
+		return Binding{}, err
+	}
+	b.CreatedAt = created.Time
+	b.UpdatedAt = updated.Time
+	b.Platform.CreatedAt = pCreated.Time
+	b.Platform.UpdatedAt = pUpdated.Time
+	return b, nil
+}
+
+// ListBindings 返回某用户按创建时间从新到旧（并列时后插入者在前）的一页绑定及过滤后的总数，search 非空时只保留账号名或平台名包含它的绑定。
+func (db *DB) ListBindings(ctx context.Context, userID, search string, limit, offset int) ([]Binding, int, error) {
+	where := ` WHERE b."userId" = ?`
+	args := []any{userID}
+	if search != "" {
+		pattern := "%" + search + "%"
+		where += bindingSearchFilter
+		args = append(args, pattern, pattern)
+	}
+	var (
+		bindings = []Binding{}
+		total    int
+	)
+	err := db.inTx(ctx, func(tx *sql.Tx) error {
+		pageArgs := append(append([]any{}, args...), limit, offset)
+		rows, err := tx.QueryContext(ctx,
+			bindingSelect+where+` ORDER BY b."createdAt" DESC, b.rowid DESC LIMIT ? OFFSET ?`,
+			pageArgs...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			b, err := scanBinding(rows)
+			if err != nil {
+				return err
+			}
+			bindings = append(bindings, b)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM "user_platforms" AS b JOIN "platforms" AS p ON p."id" = b."platformId"`+where,
+			args...).Scan(&total)
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("list bindings of user %q: %w", userID, err)
+	}
+	return bindings, total, nil
+}
+
+// BindingByID 按 id 查询带平台的绑定，不存在时返回 ErrNotFound。
+func (db *DB) BindingByID(ctx context.Context, id string) (Binding, error) {
+	b, err := scanBinding(db.sql.QueryRowContext(ctx, bindingSelect+` WHERE b."id" = ?`, id))
+	if err != nil {
+		return Binding{}, wrapRowError(err, "find binding by id %q", id)
+	}
+	return b, nil
+}
+
+// BindingByAccount 按用户、平台与账号名查询带平台的绑定，不存在时返回 ErrNotFound。
+func (db *DB) BindingByAccount(ctx context.Context, userID, platformID, accountName string) (Binding, error) {
+	b, err := scanBinding(db.sql.QueryRowContext(ctx,
+		bindingSelect+` WHERE b."userId" = ? AND b."platformId" = ? AND b."accountName" = ?`,
+		userID, platformID, accountName))
+	if err != nil {
+		return Binding{}, wrapRowError(err, "find binding of user %q on platform %q", userID, platformID)
+	}
+	return b, nil
+}
+
+// CreateBinding 创建绑定并返回带平台的完整记录，三元组重复时返回 ErrConflict，用户或平台不存在时返回 ErrNotFound。
+func (db *DB) CreateBinding(ctx context.Context, nb NewBinding) (Binding, error) {
+	var b Binding
+	err := db.inTx(ctx, func(tx *sql.Tx) error {
+		id := db.newID()
+		now := db.now().UnixMilli()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO "user_platforms" ("id", "userId", "platformId", "accountName", "encryptedSecret", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			id, nb.UserID, nb.PlatformID, nb.AccountName, nb.EncryptedSecret, now, now); err != nil {
+			return err
+		}
+		var err error
+		b, err = scanBinding(tx.QueryRowContext(ctx, bindingSelect+` WHERE b."id" = ?`, id))
+		return err
+	})
+	if err != nil {
+		return Binding{}, wrapRowError(err, "create binding of user %q on platform %q", nb.UserID, nb.PlatformID)
+	}
+	return b, nil
+}
+
+// DeleteBinding 删除绑定，不存在时返回 ErrNotFound。
+func (db *DB) DeleteBinding(ctx context.Context, id string) error {
+	res, err := db.sql.ExecContext(ctx, `DELETE FROM "user_platforms" WHERE "id" = ?`, id)
+	return checkAffected(res, err, "delete binding %q", id)
+}
