@@ -1,40 +1,32 @@
-# Single build stage for unified build
-FROM node:22-alpine AS builder
+# Web 阶段：构建前端静态产物。
+FROM node:22-alpine AS web
 ENV CI=true
 WORKDIR /repo
-
-# Cache dependency installation independently of application source.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY packages/shared/package.json packages/shared/package.json
 RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 RUN pnpm install --frozen-lockfile
-COPY . .
-RUN pnpm -F @webtotp/api prisma:generate
-RUN pnpm build
-RUN pnpm deploy --filter @webtotp/api --prod --legacy dist
+COPY packages/shared packages/shared
+COPY apps/web apps/web
+RUN pnpm -F @webtotp/web build
 
-# Final image with nginx and supervisor
-FROM node:22-alpine
-RUN apk update && apk add --no-cache nginx supervisor
-RUN rm -rf /var/cache/apk/* /tmp/*
-WORKDIR /app
+# 构建阶段：编译内嵌前端产物的单个可执行文件。
+FROM golang:1.27-alpine AS build
+ARG GOPROXY=https://proxy.golang.org,direct
+WORKDIR /src
+COPY apps/api/go.mod apps/api/go.sum ./
+RUN go mod download
+COPY apps/api ./
+COPY --from=web /repo/apps/web/dist/ internal/webui/bundle/
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/webtotp ./cmd/webtotp
 
-# Copy built artifacts from builder stage
-COPY --from=builder /repo/dist ./
-COPY --from=builder /repo/apps/web/dist /usr/share/nginx/html
-
-# Copy config files
-COPY docker/nginx.conf /etc/nginx/http.d/default.conf
-COPY docker/supervisord.conf /etc/supervisord.conf
-COPY docker/entrypoint.sh ./
-
-ENV NODE_ENV=production
+# 运行阶段：以 root 运行可执行文件的最小镜像。
+FROM gcr.io/distroless/static-debian12
+COPY --from=build /out/webtotp /usr/local/bin/webtotp
 ENV HOME=/root
-ENV DATABASE_URL=file:${HOME}/.otp/otp.db
+ENV DATABASE_URL=file:/root/.otp/otp.db
 ENV JWT_EXPIRES_IN=1800s
-
-EXPOSE 80
-
-ENTRYPOINT ["/app/entrypoint.sh"]
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/webtotp"]

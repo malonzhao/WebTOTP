@@ -92,3 +92,13 @@ Differences from the Node server that the recording does not exercise:
 - At the root: `pnpm install --frozen-lockfile`, `pnpm lint` (`go vet`, a `gofmt -l` check, and the web ESLint run), `pnpm test` (nine Go packages and 18 web tests), and `pnpm build` (web bundle, sync, `apps/api/dist/webtotp`) pass. An unformatted Go file makes `pnpm lint` fail and names the file.
 - After the build, `git status` lists no build output. With only the placeholder in the bundle directory, `go vet ./...` and `go build ./...` pass.
 - `pnpm-lock.yaml` has no `@nestjs/`, `prisma`, `bcrypt`, or `jest` entry. Outside `openspec`, the remaining mentions are the `_prisma_migrations` table name in store tests and three comments in `internal/httpapi` that name the header-parsing rule kept from `passport-jwt`.
+
+## 8.1 Container image
+
+- `docker build -f docker/Dockerfile -t webtotp:local .` succeeds on linux/amd64 with the default `GOPROXY`. The image is 23.6 MB, runs `/usr/local/bin/webtotp` as root, exposes 8080, and sets `HOME`, `DATABASE_URL=file:/root/.otp/otp.db`, and `JWT_EXPIRES_IN=1800s`.
+- The documented `docker run` command, with the host port changed to 18080 because port 8080 is taken on this machine, serves `/` as HTML, a hashed asset with the immutable cache policy, a client-side route as `index.html`, a seeded login, four platforms, and a JSON 404 for `/api/nope`. Publishing on host port 8080 was not exercised locally; the CI image job does so.
+- `docker top` shows one process. `docker stop` returns in under a second with exit status 0 and leaves only `otp.db` in the data directory. The container also starts without a volume.
+- `docker compose -f docker/docker-compose.yaml config` shows the unchanged port mapping, volume, and three variables; the file is not modified.
+- The smoke script of the CI image job, extracted from `ci.yml` and run against the local image with only the host port changed, passes.
+- The publication workflow builds each architecture on a native runner, so the Dockerfile does not cross-compile. Only the amd64 image was built locally.
+- With the Dockerfile rewritten, a search outside `openspec` finds no NestJS or Prisma reference other than the `_prisma_migrations` table name in store tests, which completes the check of task 7.1.
