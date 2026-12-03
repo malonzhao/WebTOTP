@@ -283,6 +283,12 @@ A reviewer with a fresh context checked `ff72187..d303ef6` against the proposal,
 
 Fresh clone at `2f23460`: `make -n` without a target prints the build steps; `make deps lint test build` exits 0 with 9 Go packages `ok`, web 18 of 18, and a clean `git status`; after `rm -rf internal/webui/bundle`, `make bundle` exits 0 and recreates the directory with `index.html` and `assets` (the tracked `.gitkeep` is restored by `git checkout`); a bare `make` builds `bin/webtotp` and does not run `npm --prefix web ci`.
 
+## 6.3 Pull request
+
+After the user authorized pushing and a `VERSION` of `1.2.0`, the branch was pushed and PR #12 opened against `main` (base `ff72187`, unchanged since 1.1). Its description records the tested heads and acceptance results, the direct-dependency version table, the manual cleanup for existing checkouts, and the release check as unverified until the next release.
+
+PR CI on head `7feda8d3a76bca4cbe64776714d3d720286b17eb` (run 47120521742): `scope`, `application` (52 s), `workflows`, `docs`, and `image` (1 min 36 s) all ran instead of being skipped, and `validate` passed. The `application` log shows `make deps` (`npm --prefix web ci` added 299 packages on Node 22, then `go mod download`), `make lint` (only the baseline warning), `make test` (9 Go packages `ok`, then `npm --prefix web test`), and `make build`. PR #12 was squash-merged at this head as `b100165`, whose tree is identical to `7feda8d`; this record and the 6.3 checkbox were added after the merge.
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.

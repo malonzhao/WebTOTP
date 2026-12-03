@@ -69,7 +69,7 @@
   - theme and language switching, and keyboard navigation
 
   Record the observations and any differences from the baseline.
-- [ ] 6.3 Once pushing is authorized, push the branch and open a PR targeting `main`. Record in it:
+- [x] 6.3 Once pushing is authorized, push the branch and open a PR targeting `main`. Record in it:
   - the tested head SHA and the acceptance results
   - the direct-dependency version diff
   - manual cleanup notes for existing checkouts
