@@ -2,6 +2,7 @@
 .vscode
 .DS_Store
 .env
+.playwright-mcp
 .validation
 node_modules/
 dist/
