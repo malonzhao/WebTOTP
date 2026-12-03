@@ -21,8 +21,8 @@
 ## 4. Integration checks and pull request
 
 - [x] 4.1 Run `openspec validate automate-release-on-version-bump --strict`, `node --test .github/scripts/*.test.cjs`, and actionlint 1.7.12 with `-shellcheck=''` on the final local head. Verify that all three pass. Confirm with `git diff --stat main` that `build-images.yml`, `ci.yml`, and `VERSION` are unchanged, and that `publish-release.yml` differs only in the title.
-- [ ] 4.2 After the user confirms the push, push `chore/automate-release-on-version-bump` and open a PR to `main` with `gh`. The PR body gives the background, scope, acceptance evidence from groups 1–4 with tested head SHAs, and remaining limitations: the automatic path is unexercised until the next version bump. Verify that PR CI `validate` passes on the PR head and that no `Release` run was started for the branch.
-- [ ] 4.3 After the user merges the PR, verify that CI passes on the merge commit and that no `Release` run was started for it, because `VERSION` is unchanged.
+- [x] 4.2 After the user confirms the push, push `chore/automate-release-on-version-bump` and open a PR to `main` with `gh`. The PR body gives the background, scope, acceptance evidence from groups 1–4 with tested head SHAs, and remaining limitations: the automatic path is unexercised until the next version bump. Verify that PR CI `validate` passes on the PR head and that no `Release` run was started for the branch.
+- [x] 4.3 After the user merges the PR, verify that CI passes on the merge commit and that no `Release` run was started for it, because `VERSION` is unchanged.
 
 ## Workflow follow-up
 
