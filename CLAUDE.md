@@ -44,32 +44,37 @@ These repository-wide rules apply to all agents and sessions working in this pro
 1. Identify the verified stable remote `main` base, define acceptance criteria, and implement on an allowed requirement branch.
 2. Commit and push that branch, then create a PR targeting `main` with `gh`. Attach the validation and acceptance evidence described above; opening a PR does not authorize bypassing acceptance.
 3. Complete branch-level and, when needed, combined integration acceptance. Merge the exact accepted head only after the pre-merge gates pass, then verify the actual remote merge commit's checks.
-4. For a release, ensure the version update described below has also merged into remote `main` through the same applicable gates. A version-preparation branch only updates release metadata; requirement branches continue to target `main`.
-5. Select the exact remote `main` commit for release and verify its version, applicable checks, and acceptance of the final combination. Resolve blocking regressions before tagging; the publication workflow is an additional check, not a substitute for pre-merge acceptance.
-6. Create the new tag **on GitHub**, pointing at that verified release commit.
-7. Let the existing tag-triggered GitHub Actions workflow validate, build, and publish the release. Wait for completion and verify the GitHub Release and image publication before claiming success.
+4. For a release, the release action is merging a PR that changes the root `VERSION` into `main`. That PR is the requirement PR when the release is decided with it, or a `chore/prepare-v<version>` PR; a version-preparation branch only updates release metadata, and requirement branches continue to target `main`.
+5. Merging a PR that changes `VERSION` publishes that version, so it needs explicit release authorization in addition to the pre-merge gates above. Before merging, verify the version against the remote as described below, the PR's applicable checks, and acceptance of the final combination with current `main`. Resolve blocking regressions before merging; the publication workflow is an additional check, not a substitute for pre-merge acceptance.
+6. The merge push starts `.github/workflows/release.yml`, which validates the merge commit, creates the remote `vX.Y.Z` tag at it, builds the images, and publishes the release. Do not create the tag yourself for a normal release.
+7. Monitor that run until it completes. Before claiming success, verify that the remote tag points at the merge commit, the GitHub Release `vX.Y.Z` exists, the image is published for native AMD64 and ARM64, and `latest` moved when the version is the highest stable one.
 
-An explicit request for the full release process includes the necessary version-preparation PR, its merge after successful checks and applicable acceptance, remote tag creation, and monitoring publication. This authorization does not waive the stable-baseline gates. A request only to inspect rules or workflows does not authorize publication.
+An explicit request for the full release process includes the necessary version-preparation PR, its merge after successful checks and applicable acceptance, and monitoring the publication that the merge starts. This authorization does not waive the stable-baseline gates. A request only to inspect rules or workflows does not authorize publication, and neither does a generic request to merge a PR that changes `VERSION`.
 
 ## Version source and maintenance
 
 - Remote GitHub releases and remote tags are authoritative when selecting a version. Inspect both, including unpublished tags, to avoid collisions. Never select or skip a release number because of a local tag.
 - If the user specifies a version, check that version against the remote. Otherwise choose an appropriate unused version based on the remote release history and change scope; explain the choice before applying it.
 - Do not silently skip from `1.0.4` to `1.0.6` solely because a local `v1.0.5` exists. Verify the remote state first. Do not delete or overwrite a conflicting tag to proceed.
-- The root `VERSION` file is the product release version source. Update it **before merging the release-producing PR**, either in the feature PR when that release is decided or in a separate `chore/prepare-v<version>` PR after collecting multiple changes.
+- The root `VERSION` file is the product release version source, and merging a change to it into `main` publishes that version. Change it only in a PR whose merge should publish that version: either the feature PR when that release is decided or a separate `chore/prepare-v<version>` PR after collecting multiple changes. Do not change it in any other PR.
+- The release workflow refuses a `VERSION` that is not exactly `X.Y.Z` with at most one trailing newline, that is already tagged on another commit, or that is not higher than every existing stable `v*` tag. Choose the version so that it passes these checks; a refused run publishes nothing.
 - When an immediate release is already authorized and the requirement PR is still open, prefer including the root version update in that PR and revalidating its new head. Use a separate version-preparation PR when changes have already merged or several accepted changes are being collected. Do not use that branch to collect unaccepted features or treat a version-only change as proof of product acceptance.
 - Ordinary development commits do not require version bumps. Do not bump the version after tagging or have publication mutate the tagged source.
-- The selected commit's root `VERSION` and remote tag must agree exactly: `VERSION` containing `X.Y.Z` corresponds to `vX.Y.Z`.
+- The release commit's root `VERSION` and remote tag must agree exactly: `VERSION` containing `X.Y.Z` corresponds to `vX.Y.Z`.
 - Keep the `web/package.json` version at `0.0.0` unless its independent versioning or publication is explicitly part of the task. Do not synchronize it with `VERSION`.
 
 ## Remote-only tag creation and publication
 
 - **Never create release tags locally or push tags from the local repository.** Do not use `git tag`, `git push --tags`, or a tag refspec to publish a release.
 - Existing or fetched local tags are not release decision inputs. Do not modify them as part of release preparation.
-- Use the GitHub API through `gh` to create a remote `refs/tags/vX.Y.Z` reference at the verified release SHA, or use a repository-supported remote workflow. Recheck remote tag absence and the selected commit's version before creation.
-- Do not manually create a GitHub Release just to trigger publication. The existing Actions workflow owns image building, GitHub Release creation, release notes, and promotion of `latest`.
-- The current release entry point is `.github/workflows/release.yml`: a remote `v*` tag push starts publication. It requires a stable `vMAJOR.MINOR.PATCH` tag matching the root `VERSION` and a commit contained in remote `main`.
-- The workflow also supports manual dispatch on `main` for an existing remote tag. Use that path for an appropriate retry if necessary; do not move the tag or publish another version merely to retry a failed run.
+- For a normal release, the release workflow creates the remote tag; agents do not create release tags.
+- Creating a remote `refs/tags/vX.Y.Z` reference with `gh api` is only a recovery path, for a merged `VERSION` change that got no tag: no automatic run started, the run was cancelled or failed before its `tag` job and a full re-run cannot succeed, or the `tag` job could not create the tag. Use it only with release authorization, at the verified `main` commit to publish: the merge commit that changed `VERSION`, or, when that commit failed validation because of a defect, the verified `main` commit that fixes it while `VERSION` still names the unpublished version. Before creating it, recheck remote tag absence, that commit's version, and that the version is higher than every existing stable tag.
+- Do not manually create a GitHub Release just to trigger publication. The existing Actions workflow owns tag creation for automatic releases, image building, GitHub Release creation, release notes, and promotion of `latest`.
+- `.github/workflows/release.yml` has three entry points, all of which validate, build, and publish through the same jobs:
+  - A push to `main` that changes `VERSION` checks the version, validates the commit, creates the remote `vX.Y.Z` tag at it, and publishes. A push to `main` that leaves `VERSION` unchanged releases nothing.
+  - A remote `v*` tag push publishes that tag. It requires a stable `vMAJOR.MINOR.PATCH` tag matching the root `VERSION` at a commit contained in remote `main`. This is the path the recovery tag uses.
+  - Manual dispatch on `main` with an existing remote tag is the retry path once the tag exists. It reuses an already published image; do not move the tag or publish another version merely to retry a failed run.
+- Retry a failed automatic run with **Re-run all jobs**, not **Re-run failed jobs**. A full re-run repeats the version checks against the current remote tags and continues past a tag that already points at the same commit; re-running only the failed jobs reuses the earlier checks. When the run failed because of a defect in the release commit, do not re-run it: fix the defect through a normal PR, then use the recovery path above.
 - Before relying on these workflow details, inspect the current workflow files. If the implementation conflicts with the requested process, report and resolve the conflict rather than silently bypassing it.
 
 ## Verification and reporting
