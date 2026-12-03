@@ -88,7 +88,7 @@ Alternatives considered (rejected by the user): tag-only versioning, which remov
 
 `catalog:` entries in `web/package.json` become the catalog's ranges (`@types/node ^22.19.0`, `@typescript-eslint/* ^8.46.3`, `eslint ^9.39.1`, `prettier ^3.6.2`, `typescript ^5.9.3`). `engines.node` (`>=20`) moves from the root manifest into `web/package.json`. The package name changes from `@webtotp/web` to `webtotp-web`, because the `@webtotp` scope only served the workspace. `npm install` in `web/` generates `package-lock.json`, and CI uses `npm ci`. The root devDependencies are dropped because no TypeScript remains at the root.
 
-npm cannot import `pnpm-lock.yaml`, so transitive versions are resolved again within the existing ranges. Pinning direct dependencies to their pnpm-locked versions first was considered. It would reduce drift for direct dependencies only, and it still needs the same regression checks. Fresh resolution plus a recorded diff of resolved direct-dependency versions gives reviewers the same visibility with less ceremony.
+npm cannot import `pnpm-lock.yaml`, so transitive versions are resolved again within the existing ranges. Pinning direct dependencies to their pnpm-locked versions first was considered. It would reduce drift for direct dependencies only, and it still needs the same regression checks. Fresh resolution plus a recorded diff of resolved direct-dependency versions gives reviewers the same visibility with less ceremony. Fresh resolution moves `zustand` from 5.0.8 to 5.1.0, whose default `persist` storage reads `window.localStorage`. The Node test harness therefore defines a `window` global with its `localStorage`, matching the browser, instead of pinning `zustand`.
 
 ### 7. Shared types folded into the web app
 

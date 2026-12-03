@@ -123,13 +123,18 @@ The 8 imports now use `../types` (`src/pages/Dashboard.tsx` and three files in `
 |---|---|
 | `npm --prefix web run build` | Pass. `tsc` reports nothing, and Vite 7.3.8 transforms 680 modules into `dist/index.html` and three assets |
 | `npm --prefix web run lint` | Pass. The same single `react-hooks/exhaustive-deps` warning as the baseline, plus the eslintrc deprecation notice |
-| `npm --prefix web test` | **Fail: 18 tests, 16 pass, 2 fail** (see below) |
+| `npm --prefix web test` | Pass after the harness fix below: 18 tests, 18 pass. Before it: 16 pass, 2 fail |
 | `git grep '@webtotp/shared' web` | Nothing found |
 
-The two failures are `failed refresh clears both token storage and persisted login state without navigation` and `successful refresh retries and synchronizes the persisted tokens`. Both fail with `TypeError: Cannot read properties of null (reading 'state')` because `auth-storage` is never written, and zustand logs `[zustand persist middleware] Unable to update item 'auth-storage', the given storage is currently unavailable.`
+The two failures before the fix were `failed refresh clears both token storage and persisted login state without navigation` and `successful refresh retries and synchronizes the persisted tokens`. Both failed with `TypeError: Cannot read properties of null (reading 'state')` because `auth-storage` was never written, and zustand logged `[zustand persist middleware] Unable to update item 'auth-storage', the given storage is currently unavailable.`
 
-Cause: the regenerated lockfile resolves `zustand` 5.1.0 instead of the pnpm-locked 5.0.8. In 5.1.0, the default `persist` storage is `createJSONStorage(() => window.localStorage)`, while 5.0.8 used `() => localStorage`. `test/auth-harness.cjs` loads the real `zustand` in the Node main context and defines only `global.localStorage`, not `global.window`, so persistence is disabled there. Browsers have `window.localStorage`, so this affects the test harness, not the shipped app. Confirmed both ways: with zustand 5.0.8 installed in a scratch copy of `web/`, all 18 tests pass, and with the 5.1.0 tree plus a preload that sets `globalThis.window = globalThis`, all 18 tests pass. Neither workaround is applied here; fixing this needs a decision outside the task as written.
+Cause: the regenerated lockfile resolves `zustand` 5.1.0 instead of the pnpm-locked 5.0.8. In 5.1.0, the default `persist` storage is `createJSONStorage(() => window.localStorage)` (`web/node_modules/zustand/middleware.js:502`), while 5.0.8 used `() => localStorage`. `test/auth-harness.cjs` loads the real `zustand` in the Node main context and defined only `global.localStorage`, not `global.window`, so persistence was disabled there. Browsers have `window.localStorage`, so this affected the test harness, not the shipped app; the browser regression in 6.2 covers persisted login. Both workarounds were confirmed in scratch copies: zustand 5.0.8 with the old harness passes 18 of 18, and 5.1.0 with a `window` global passes 18 of 18.
+
+Fix: the harness now also sets `global.window = { localStorage: storage }` in `setup()` and deletes it in `cleanup()`, so the real zustand sees the same browser globals it sees in production. Pinning `zustand` to 5.0.8 was rejected because design decision 6 chose fresh resolution over pinning direct dependencies.
 
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.
+- `web/test/auth-harness.cjs` gains a `window` global with `localStorage` (see 3.2). This edit to a test file is outside the tasks as first written and is recorded in task 3.2 and design decision 6.
+- The 2.1 check `git grep 'WebTOTP/apps/api'` necessarily matches this change's own `proposal.md` and `tasks.md`, so it is evaluated excluding this change's documents, as in 6.1. Task 2.1 now says so.
+- `cmd/webtotp` `TestGracefulShutdown` can fail with `bind: address already in use` because `freePort` releases the port before the child binds it (see 2.1). The race predates this change and is left for a separate fix.

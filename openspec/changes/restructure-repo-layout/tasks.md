@@ -1,7 +1,7 @@
 ## 1. Baseline and Moves
 
 - [x] 1.1 Record the base SHA of the verified remote `main` and the `refactor/` branch name. On the base, run `pnpm install --frozen-lockfile && pnpm lint && pnpm test && pnpm build` and record the results, naming any pre-existing failures. Also record the versions that `pnpm-lock.yaml` resolves for each direct dependency of the web app, for the diff in 3.1.
-- [ ] 1.2 Move files with `git mv` into the layout from design decision 1 and commit only the moves:
+- [x] 1.2 Move files with `git mv` into the layout from design decision 1 and commit only the moves:
   - `apps/api/{cmd,internal,testdata,go.mod,go.sum,.env.example}` to the root
   - every tracked file of `apps/web`, dotfiles included, to `web/`
   - `packages/shared/types/index.ts` to `web/src/types/index.ts`
@@ -10,19 +10,19 @@
 
 ## 2. Go Module at the Root
 
-- [ ] 2.1 Change the module path to `github.com/malonzhao/WebTOTP`, rewrite the internal imports in the 12 affected Go files, and add `ignore ./web/node_modules` to `go.mod`. Verify:
+- [x] 2.1 Change the module path to `github.com/malonzhao/WebTOTP`, rewrite the internal imports in the 12 affected Go files, and add `ignore ./web/node_modules` to `go.mod`. Verify:
   - `go build ./...`, `go vet ./...`, and `go test ./...` pass from the root.
-  - `git grep 'WebTOTP/apps/api'` finds nothing.
+  - `git grep 'WebTOTP/apps/api'` finds nothing outside this change's own documents.
   - With a temporary probe `web/node_modules/probe/probe.go` in place, `go list ./...` contains no `node_modules` path. Remove the probe afterwards.
-- [ ] 2.2 Merge `apps/api/.gitignore` into the root `.gitignore` (`/bin`, `/data`, `/internal/webui/bundle/*` with the `!/internal/webui/bundle/.gitkeep` exception, and `*.log`), then delete `apps/api/.gitignore`. Verify with `git check-ignore -v` that `bin/webtotp`, `data/otp.db`, and `internal/webui/bundle/index.html` are ignored and `internal/webui/bundle/.gitkeep` is not.
+- [x] 2.2 Merge `apps/api/.gitignore` into the root `.gitignore` (`/bin`, `/data`, `/internal/webui/bundle/*` with the `!/internal/webui/bundle/.gitkeep` exception, and `*.log`), then delete `apps/api/.gitignore`. Verify with `git check-ignore -v` that `bin/webtotp`, `data/otp.db`, and `internal/webui/bundle/index.html` are ignored and `internal/webui/bundle/.gitkeep` is not.
 
 ## 3. Web App on npm
 
-- [ ] 3.1 In `web/package.json`, replace each `catalog:` entry with the ranges listed in design decision 6 and add `engines.node` `>=20`. Generate `web/package-lock.json` with `npm install` in `web/`. Verify:
+- [x] 3.1 In `web/package.json`, rename the package to `webtotp-web`, replace each `catalog:` entry with the ranges listed in design decision 6, and add `engines.node` `>=20`. Generate `web/package-lock.json` with `npm install` in `web/`. Verify:
   - `rm -rf web/node_modules && npm --prefix web ci` succeeds.
   - No package outside the existing manifest became a direct dependency.
   - The resolved direct-dependency versions are diffed against the record from 1.1 for the PR.
-- [ ] 3.2 Switch the 8 `@webtotp/shared/types` imports to relative imports of `src/types`, and remove `baseUrl` and `paths` from `web/tsconfig.json`. Verify that `npm --prefix web run build` (`tsc` plus Vite), `npm --prefix web run lint`, and `npm --prefix web test` pass, and that `git grep '@webtotp/shared' web` finds nothing.
+- [x] 3.2 Switch the 8 `@webtotp/shared/types` imports to relative imports of `src/types`, and remove `baseUrl` and `paths` from `web/tsconfig.json`. Give `test/auth-harness.cjs` a `window` global with its `localStorage`, because the regenerated zustand reads `window.localStorage` for its default `persist` storage. Verify that `npm --prefix web run build` (`tsc` plus Vite), `npm --prefix web run lint`, and `npm --prefix web test` pass, and that `git grep '@webtotp/shared' web` finds nothing.
 
 ## 4. Makefile, VERSION, and pnpm Removal
 

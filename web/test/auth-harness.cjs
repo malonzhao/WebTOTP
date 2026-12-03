@@ -15,6 +15,7 @@ function setup(adapter, mocks = {}, globals = {}) {
     removeItem: key => values.delete(key),
   };
   global.localStorage = storage;
+  global.window = { localStorage: storage };
   const window = new EventTarget();
   const previousAdapter = axios.defaults.adapter;
   axios.defaults.adapter = adapter;
@@ -49,7 +50,7 @@ function setup(adapter, mocks = {}, globals = {}) {
     ...auth, storage, api,
     loadPlatformsStore: () => load(path.join(src, 'stores/platforms.store.ts')).usePlatformsStore,
     loadStore: () => load(path.join(src, 'stores/user-platforms.store.ts')).useUserPlatformsStore,
-    cleanup() { unregister(); delete global.localStorage; },
+    cleanup() { unregister(); delete global.localStorage; delete global.window; },
   };
 }
 
