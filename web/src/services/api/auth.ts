@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { AuthTokens } from '@webtotp/shared/types';
+import { AuthTokens } from '../../types';
 import { LoginDto } from './dto/auth.dto';
 
 export interface UpdatePasswordDto {

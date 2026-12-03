@@ -8,7 +8,7 @@ import {
   PlusIcon,
   MagnifyingGlassIcon,
 } from "@heroicons/react/24/outline";
-import type { Platform, UserPlatformWithPlatform } from "@webtotp/shared/types";
+import type { Platform, UserPlatformWithPlatform } from "../types";
 import { useUserPlatformsStore } from "../stores/user-platforms.store";
 import { usePlatformsStore } from "../stores/platforms.store";
 import LanguageSwitcher from "../components/common/LanguageSwitcher";

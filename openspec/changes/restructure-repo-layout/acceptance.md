@@ -115,6 +115,21 @@ Resolved direct-dependency versions, pnpm from the 1.1 record and npm from `web/
 
 `npm audit` reports one moderate advisory, GHSA-6jcc-5g8w-32mx for `i18next <26.3.4`. The pnpm-locked 25.5.2 is in the same range, so the advisory predates this change, and the fix is a major upgrade outside this change. The install also prints a deprecation notice for `eslint@9.39.5`.
 
+## 3.2 Shared types inside the web app
+
+The 8 imports now use `../types` (`src/pages/Dashboard.tsx` and three files in `src/stores`) or `../../types` (four files in `src/services/api`), and `web/tsconfig.json` no longer has `baseUrl` or `paths`.
+
+| Check | Result |
+|---|---|
+| `npm --prefix web run build` | Pass. `tsc` reports nothing, and Vite 7.3.8 transforms 680 modules into `dist/index.html` and three assets |
+| `npm --prefix web run lint` | Pass. The same single `react-hooks/exhaustive-deps` warning as the baseline, plus the eslintrc deprecation notice |
+| `npm --prefix web test` | **Fail: 18 tests, 16 pass, 2 fail** (see below) |
+| `git grep '@webtotp/shared' web` | Nothing found |
+
+The two failures are `failed refresh clears both token storage and persisted login state without navigation` and `successful refresh retries and synchronizes the persisted tokens`. Both fail with `TypeError: Cannot read properties of null (reading 'state')` because `auth-storage` is never written, and zustand logs `[zustand persist middleware] Unable to update item 'auth-storage', the given storage is currently unavailable.`
+
+Cause: the regenerated lockfile resolves `zustand` 5.1.0 instead of the pnpm-locked 5.0.8. In 5.1.0, the default `persist` storage is `createJSONStorage(() => window.localStorage)`, while 5.0.8 used `() => localStorage`. `test/auth-harness.cjs` loads the real `zustand` in the Node main context and defines only `global.localStorage`, not `global.window`, so persistence is disabled there. Browsers have `window.localStorage`, so this affects the test harness, not the shipped app. Confirmed both ways: with zustand 5.0.8 installed in a scratch copy of `web/`, all 18 tests pass, and with the 5.1.0 tree plus a preload that sets `globalThis.window = globalThis`, all 18 tests pass. Neither workaround is applied here; fixing this needs a decision outside the task as written.
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.

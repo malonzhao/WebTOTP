@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import { UserPlatformWithPlatform } from '@webtotp/shared/types';
+import { UserPlatformWithPlatform } from '../../types';
 
 export interface CreateUserPlatformDto {
   platformId: string;
