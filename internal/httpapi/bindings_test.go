@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/totp"
+	"github.com/malonzhao/WebTOTP/internal/totp"
 )
 
 // ciphertextPattern 是存储密文 `nonce:ciphertext:tag` 的格式。

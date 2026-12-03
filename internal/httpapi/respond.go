@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
 // fallbackInternalBody 是响应体无法序列化时直接写出的 500 响应体。

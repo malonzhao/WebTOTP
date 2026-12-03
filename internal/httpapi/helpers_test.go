@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/auth"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/i18n"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/secretbox"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/i18n"
+	"github.com/malonzhao/WebTOTP/internal/secretbox"
+	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
 // legacyDBPath 是只读夹具 legacy.db 的位置。

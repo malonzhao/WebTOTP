@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/auth"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
 // login 校验用户名与密码，签发一对新令牌并把刷新令牌存为该用户的当前值。

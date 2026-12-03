@@ -17,10 +17,10 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/auth"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/config"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/webui"
+	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/config"
+	"github.com/malonzhao/WebTOTP/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/webui"
 )
 
 // stop 向子进程发送信号并断言其以状态 0 退出。

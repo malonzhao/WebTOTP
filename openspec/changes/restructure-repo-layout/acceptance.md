@@ -43,6 +43,20 @@ Direct dependencies of the web app as resolved by `pnpm-lock.yaml` (`pnpm list -
 
 The `apps/web` importer in `pnpm-lock.yaml` holds stale catalog resolutions below the catalog's own lower bounds (`@types/node` 22.18.10, `@typescript-eslint/*` 8.46.1, `eslint` 9.37.0), while the root importer resolves the same catalog entries to 22.19.0, 8.46.3, and 9.39.1. Any resolution that honors the ranges, including npm, must move these packages to at least the lower bound.
 
+## 2.1 Go module at the root
+
+The module path is now `github.com/malonzhao/WebTOTP`. The internal imports of the 12 Go files were rewritten (`cmd/webtotp/{run.go,lifecycle_unix_test.go}` and 10 files in `internal/httpapi`), and `go mod edit -ignore=./web/node_modules` added the `ignore` directive. `gofmt -l cmd internal` prints nothing after the rewrite.
+
+| Check | Result |
+|---|---|
+| `go build ./...` | Pass |
+| `go vet ./...` | Pass |
+| `go test ./...` | Pass, 9 packages `ok`. The first run failed once in `cmd/webtotp` `TestGracefulShutdown/terminated` with `bind: address already in use`: `freePort` closes its listener before the child binds the port, so another process can take it. The rerun and `go test -count=3 ./cmd/webtotp` passed. The race predates this change |
+| `git grep 'WebTOTP/apps/api'` | Only this change's `proposal.md` and `tasks.md` describe the old path. `git grep 'WebTOTP/apps/api' -- ':!openspec/changes/restructure-repo-layout'` finds nothing |
+| `go list ./...` with `web/node_modules/probe/probe.go` present | The 9 module packages only, no `node_modules` path. The probe was removed afterwards |
+
+Control: in a scratch copy of `cmd/`, `internal/`, and `go.mod` without the `ignore` line, the same probe appears as `github.com/malonzhao/WebTOTP/web/node_modules/probe`, and restoring the line removes it.
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.

@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/totp"
+	"github.com/malonzhao/WebTOTP/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/totp"
 )
 
 // defaultBindingLimit 是绑定列表默认的每页条数。

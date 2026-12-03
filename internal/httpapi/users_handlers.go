@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/auth"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
 // passwordRejectedMessage 是新密码与确认不一致或与当前密码相同时的消息，沿用早期版本的文本。

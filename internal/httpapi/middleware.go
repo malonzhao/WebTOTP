@@ -9,8 +9,8 @@ import (
 	"runtime/debug"
 	"strings"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/i18n"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/i18n"
+	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
 // securityHeaderValues 是早期版本经 helmet 在每个 API 响应上发送的安全响应头。

@@ -1,4 +1,4 @@
-module github.com/malonzhao/WebTOTP/apps/api
+module github.com/malonzhao/WebTOTP
 
 go 1.27.0
 
@@ -19,3 +19,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+ignore ./web/node_modules

@@ -13,13 +13,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/auth"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/config"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/httpapi"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/i18n"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/secretbox"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/store"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/webui"
+	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/config"
+	"github.com/malonzhao/WebTOTP/internal/httpapi"
+	"github.com/malonzhao/WebTOTP/internal/i18n"
+	"github.com/malonzhao/WebTOTP/internal/secretbox"
+	"github.com/malonzhao/WebTOTP/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/webui"
 )
 
 // exitOK 是正常结束时的退出状态。

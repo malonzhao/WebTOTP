@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/apps/api/internal/auth"
-	"github.com/malonzhao/WebTOTP/apps/api/internal/config"
+	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/config"
 )
 
 // invalidTokenBody 是英文的刷新令牌无效响应体。
