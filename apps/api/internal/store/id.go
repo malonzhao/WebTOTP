@@ -52,7 +52,7 @@ func makeFingerprint(pid int, host string) string {
 	return base36Pad(uint64(pid), 2) + base36Pad(sum, 2)
 }
 
-// hostname 返回主机名，取不到时返回随机串以保证指纹仍有区分度。
+// hostname 返回主机名，取不到时返回一个 36 进制随机串。
 func hostname() string {
 	if h, err := os.Hostname(); err == nil && h != "" {
 		return h

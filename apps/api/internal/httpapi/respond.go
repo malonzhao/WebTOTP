@@ -14,7 +14,7 @@ import (
 // fallbackInternalBody 是响应体无法序列化时直接写出的 500 响应体。
 var fallbackInternalBody = []byte(`{"statusCode":500,"message":"Internal server error"}`)
 
-// writeJSON 以 JSON.stringify 的风格（不转义 HTML 字符、无末尾换行）写出状态码与响应体。
+// writeJSON 以 encoding/json 序列化响应体（不转义 <、>、&，仍转义 U+2028 与 U+2029，无末尾换行）并写出状态码。
 func (s *server) writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 	body, err := encodeJSON(v)
 	if err != nil {

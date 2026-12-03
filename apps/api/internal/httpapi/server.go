@@ -115,7 +115,7 @@ func (s *server) register() {
 	s.routes.Handle(apiPrefix+"/", s.public(routeNotFound))
 }
 
-// dispatch 拒绝非规范路径，去掉一个末尾斜杠后交给路由表。
+// dispatch 拒绝非规范路径，去掉一个末尾斜杠后交给路由表，路由表中没有任何模式匹配时返回 JSON 404。
 func (s *server) dispatch(w http.ResponseWriter, r *http.Request) {
 	escaped := r.URL.EscapedPath()
 	if r.URL.Path == apiPrefix || cleanPath(escaped) != escaped {
@@ -126,6 +126,10 @@ func (s *server) dispatch(w http.ResponseWriter, r *http.Request) {
 		r = r.Clone(r.Context())
 		r.URL.Path = strings.TrimSuffix(r.URL.Path, "/")
 		r.URL.RawPath = strings.TrimSuffix(r.URL.RawPath, "/")
+	}
+	if _, pattern := s.routes.Handler(r); pattern == "" {
+		s.writeError(w, r, routeNotFound(w, r))
+		return
 	}
 	s.routes.ServeHTTP(w, r)
 }

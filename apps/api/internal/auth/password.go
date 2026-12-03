@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -31,12 +32,16 @@ func truncatePassword(password string) []byte {
 	return b
 }
 
-// HashPassword 以 cost 10 计算密码的 bcrypt 哈希，超过 72 字节的部分被忽略。
+// HashPassword 以 cost 10 计算密码的 `$2b$` 格式 bcrypt 哈希，超过 72 字节的部分被忽略。
 func HashPassword(password string) (string, error) {
 	hash, err := bcrypt.GenerateFromPassword(truncatePassword(password), PasswordCost)
 	if err != nil {
 		return "", fmt.Errorf("auth: hash password: %w", err)
 	}
+	if !strings.HasPrefix(string(hash), "$2a$") {
+		return "", errors.New("auth: hash password: unexpected bcrypt version")
+	}
+	hash[2] = 'b'
 	return string(hash), nil
 }
 

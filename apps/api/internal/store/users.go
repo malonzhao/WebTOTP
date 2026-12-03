@@ -42,7 +42,7 @@ func (db *DB) UserByID(ctx context.Context, id string) (User, error) {
 func (db *DB) UserByUsername(ctx context.Context, username string) (User, error) {
 	u, err := scanUser(db.sql.QueryRowContext(ctx, `SELECT `+userColumns+` FROM "users" WHERE "username" = ?`, username))
 	if err != nil {
-		return User{}, wrapRowError(err, "find user by username %q", username)
+		return User{}, wrapRowError(err, "find user by username")
 	}
 	return u, nil
 }
@@ -51,6 +51,21 @@ func (db *DB) UserByUsername(ctx context.Context, username string) (User, error)
 func (db *DB) SetRefreshToken(ctx context.Context, id string, token *string) error {
 	res, err := db.sql.ExecContext(ctx, `UPDATE "users" SET "refreshToken" = ?, "updatedAt" = ? WHERE "id" = ?`, token, db.now().UnixMilli(), id)
 	return checkAffected(res, err, "set refresh token of user %q", id)
+}
+
+// ReplaceRefreshToken 仅当用户当前的 refreshToken 等于 current 时把它换成 next 并更新 updatedAt，返回是否发生了替换。
+func (db *DB) ReplaceRefreshToken(ctx context.Context, id, current, next string) (bool, error) {
+	res, err := db.sql.ExecContext(ctx,
+		`UPDATE "users" SET "refreshToken" = ?, "updatedAt" = ? WHERE "id" = ? AND "refreshToken" = ?`,
+		next, db.now().UnixMilli(), id, current)
+	if err != nil {
+		return false, wrapRowError(err, "replace refresh token of user %q", id)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, wrapRowError(err, "replace refresh token of user %q", id)
+	}
+	return n > 0, nil
 }
 
 // UpdatePassword 更新用户的密码哈希与 updatedAt。

@@ -52,7 +52,15 @@ The system SHALL accept `POST /api/auth/refresh` with a JSON body containing `re
 
 #### Scenario: Valid refresh
 - **WHEN** a client posts the refresh token currently stored for an active user
-- **THEN** the response status is 200 with a new token pair, and the posted refresh token is no longer accepted
+- **THEN** the response status is 200 with a new token pair, and the posted refresh token is no longer accepted once the returned one differs from it
+
+#### Scenario: Concurrent use of one refresh token
+- **WHEN** several requests post the same stored refresh token at once, later than the second in which it was issued
+- **THEN** exactly one response has status 200 and the others have status 401
+
+#### Scenario: Refresh in the second of issuance
+- **WHEN** a client posts a refresh token within the same second in which it was issued
+- **THEN** the response status is 200 and the returned refresh token equals the posted one, as in earlier releases, and stays accepted
 
 #### Scenario: Invalid, expired, superseded, or missing refresh token
 - **WHEN** a client posts a refresh token that is malformed, expired, signed with another secret, different from the stored one, or omits the field

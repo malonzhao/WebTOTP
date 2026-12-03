@@ -50,7 +50,7 @@ var durationUnitMillis = map[string]float64{
 	"y":            365.25 * 24 * 60 * 60 * 1000,
 }
 
-// ParseDuration 按 ms 库的语法解析时长字符串，无单位的数字按毫秒计，结果向负无穷取整到纳秒。
+// ParseDuration 按 ms 库的语法解析时长字符串，无单位的数字按毫秒计，结果向负无穷取整到纳秒，超出 time.Duration 范围时饱和到其上限或下限。
 func ParseDuration(s string) (time.Duration, error) {
 	if len(s) > maxDurationInputLength {
 		return 0, fmt.Errorf("invalid duration: longer than %d characters", maxDurationInputLength)
@@ -72,8 +72,11 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid duration %q: %w", s, err)
 	}
 	nanos := math.Floor(n * unitMillis * float64(time.Millisecond))
-	if nanos >= math.MaxInt64 || nanos < math.MinInt64 {
-		return 0, fmt.Errorf("invalid duration %q: out of range", s)
+	switch {
+	case nanos >= math.MaxInt64:
+		return math.MaxInt64, nil
+	case nanos < math.MinInt64:
+		return math.MinInt64, nil
 	}
 	return time.Duration(nanos), nil
 }

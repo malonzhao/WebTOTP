@@ -67,6 +67,40 @@ func TestAPIConventions_UnknownAPIRoute(t *testing.T) {
 	}
 }
 
+// TestEncodedSlashInFirstSegmentIsJSON404 确认首段含编码斜杠的 /api 路径返回 JSON 404，不交给 Web 处理器也不命中任何路由。
+func TestEncodedSlashInFirstSegmentIsJSON404(t *testing.T) {
+	web := &webSpy{}
+	env := newEnv(t, envOptions{web: web})
+	tok := env.access(adminID, "admin")
+	before := env.snapshotAll()
+	cases := []struct {
+		method, target, message string
+		body                    any
+	}{
+		{"GET", "/api%2Fplatforms", "Cannot GET %2Fplatforms", nil},
+		{"POST", "/api%2Fauth%2Flogin", "Cannot POST %2Fauth%2Flogin", map[string]any{"username": "admin", "password": "admin123"}},
+		{"GET", "/api%2fplatforms?x=1", "Cannot GET %2fplatforms?x=1", nil},
+	}
+	for _, tc := range cases {
+		for _, headers := range [][]string{nil, bearer(tok)} {
+			resp := env.do(tc.method, tc.target, tc.body, headers...)
+			wantError(t, resp, http.StatusNotFound, tc.message)
+			if ct := resp.header.Get("Content-Type"); ct != "application/json; charset=utf-8" {
+				t.Fatalf("%s: Content-Type = %q", tc.target, ct)
+			}
+			if resp.header.Get("X-Frame-Options") != "SAMEORIGIN" {
+				t.Fatalf("%s: 404 lacks API headers: %v", tc.target, resp.header)
+			}
+		}
+	}
+	if len(web.calls) != 0 {
+		t.Fatalf("web handler received API paths: %v", web.calls)
+	}
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("an unmatched request changed stored data")
+	}
+}
+
 // TestMethodMismatchIs404 确认方法不匹配返回 404 而不是 405。
 func TestMethodMismatchIs404(t *testing.T) {
 	env := newEnv(t, envOptions{})
@@ -267,6 +301,67 @@ func TestAPIConventions_UnexpectedFailure(t *testing.T) {
 		if strings.Contains(logs, secret) {
 			t.Fatalf("log contains sensitive value %q: %s", secret, logs)
 		}
+	}
+}
+
+// leakMarker 是测试中填入请求体、不得出现在日志里的特征字符串。
+const leakMarker = "Leak-Marker-7f3a9c"
+
+// TestStoreFailureLogOmitsRequestValues 确认数据库故障时响应为通用 500，日志中不含请求体里的用户名。
+func TestStoreFailureLogOmitsRequestValues(t *testing.T) {
+	t.Run("login with closed database", func(t *testing.T) {
+		env := newEnv(t, envOptions{})
+		if err := env.db.Close(); err != nil {
+			t.Fatalf("close store: %v", err)
+		}
+		resp := env.do("POST", "/api/auth/login", map[string]any{"username": leakMarker, "password": leakMarker + "-pw"})
+		wantGeneric500(t, resp)
+		wantLogWithout(t, env.logs.String(), leakMarker)
+	})
+	t.Run("changeUsername lookup failure", func(t *testing.T) {
+		env := newEnv(t, envOptions{})
+		tok := env.access(adminID, "admin")
+		env.exec(`INSERT INTO "users" ("id", "username", "password", "isActive", "createdAt", "updatedAt") VALUES (?, ?, 'x', 1, 'not-a-time', 'not-a-time')`,
+			"cleakmarker000000000000000", leakMarker)
+		resp := env.do("PATCH", "/api/users/username", map[string]any{"username": leakMarker}, bearer(tok)...)
+		wantGeneric500(t, resp)
+		wantLogWithout(t, env.logs.String(), leakMarker)
+	})
+	t.Run("changeUsername update failure", func(t *testing.T) {
+		env := newEnv(t, envOptions{})
+		tok := env.access(adminID, "admin")
+		env.exec(`CREATE TRIGGER "fail_username_update" BEFORE UPDATE OF "username" ON "users" BEGIN SELECT RAISE(ABORT, 'update rejected by test trigger'); END`)
+		resp := env.do("PATCH", "/api/users/username", map[string]any{"username": leakMarker}, bearer(tok)...)
+		wantGeneric500(t, resp)
+		wantLogWithout(t, env.logs.String(), leakMarker)
+	})
+	t.Run("createPlatform insert failure", func(t *testing.T) {
+		env := newEnv(t, envOptions{})
+		tok := env.access(adminID, "admin")
+		env.exec(`CREATE TRIGGER "fail_platform_insert" BEFORE INSERT ON "platforms" BEGIN SELECT RAISE(ABORT, 'insert rejected by test trigger'); END`)
+		resp := env.do("POST", "/api/platforms", map[string]any{"name": leakMarker}, bearer(tok)...)
+		wantGeneric500(t, resp)
+		wantLogWithout(t, env.logs.String(), leakMarker)
+	})
+}
+
+// wantGeneric500 断言响应是不含细节的通用 500。
+func wantGeneric500(t *testing.T, resp *response) {
+	t.Helper()
+	wantStatus(t, resp, http.StatusInternalServerError)
+	if string(resp.body) != `{"statusCode":500,"message":"Internal server error"}` {
+		t.Fatalf("body = %s", resp.body)
+	}
+}
+
+// wantLogWithout 断言日志记录了请求失败且不含 marker。
+func wantLogWithout(t *testing.T, logs, marker string) {
+	t.Helper()
+	if !strings.Contains(logs, "request failed") {
+		t.Fatalf("failure not logged: %s", logs)
+	}
+	if strings.Contains(strings.ToLower(logs), strings.ToLower(marker)) {
+		t.Fatalf("log contains request value %q: %s", marker, logs)
 	}
 }
 

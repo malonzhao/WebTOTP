@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +215,44 @@ func TestLifetimes(t *testing.T) {
 	claims := decodePayload(t, refresh)
 	if claims.ExpiresAt-claims.IssuedAt != 604800 {
 		t.Errorf("refresh lifetime = %d, want 604800", claims.ExpiresAt-claims.IssuedAt)
+	}
+}
+
+func TestHugeLifetimesSaturate(t *testing.T) {
+	g := loadGolden(t)
+	const iat = 1800000000
+	const saturatedConfig = math.MaxInt64 / int64(time.Second)
+	tk := goldenTokens(g, saturatedConfig, fixedClock(iat))
+	token, err := tk.IssueAccess("user-1", "alice")
+	if err != nil {
+		t.Fatalf("IssueAccess: %v", err)
+	}
+	if claims := decodePayload(t, token); claims.ExpiresAt != iat+saturatedConfig {
+		t.Fatalf("exp = %d, want %d", claims.ExpiresAt, iat+saturatedConfig)
+	}
+	if _, err := tk.VerifyAccess(token); err != nil {
+		t.Fatalf("VerifyAccess: %v", err)
+	}
+	token, err = goldenTokens(g, math.MaxInt64, fixedClock(iat)).IssueAccess("user-1", "alice")
+	if err != nil {
+		t.Fatalf("lifetime max: IssueAccess: %v", err)
+	}
+	if claims := decodePayload(t, token); claims.ExpiresAt != math.MaxInt64 {
+		t.Errorf("lifetime max: exp = %d, want %d", claims.ExpiresAt, int64(math.MaxInt64))
+	}
+	cases := []struct{ a, b, want int64 }{
+		{1, 2, 3},
+		{iat, math.MaxInt64, math.MaxInt64},
+		{math.MaxInt64, 1, math.MaxInt64},
+		{-iat, math.MinInt64, math.MinInt64},
+		{math.MinInt64, -1, math.MinInt64},
+		{iat, math.MinInt64, iat + math.MinInt64},
+		{math.MaxInt64, math.MinInt64, -1},
+	}
+	for _, tc := range cases {
+		if got := saturatingAdd(tc.a, tc.b); got != tc.want {
+			t.Errorf("saturatingAdd(%d, %d) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
 	}
 }
 

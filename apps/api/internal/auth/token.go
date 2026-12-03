@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -97,7 +98,18 @@ func (t *Tokens) VerifyRefresh(token string) (Claims, error) {
 
 // newClaims 组装 exp 为 iat 加有效秒数的声明。
 func newClaims(userID, username string, issuedAt, lifetimeSeconds int64) Claims {
-	return Claims{Subject: userID, Username: username, IssuedAt: issuedAt, ExpiresAt: issuedAt + lifetimeSeconds}
+	return Claims{Subject: userID, Username: username, IssuedAt: issuedAt, ExpiresAt: saturatingAdd(issuedAt, lifetimeSeconds)}
+}
+
+// saturatingAdd 返回 a 与 b 之和，溢出时取 int64 的上限或下限。
+func saturatingAdd(a, b int64) int64 {
+	switch {
+	case b > 0 && a > math.MaxInt64-b:
+		return math.MaxInt64
+	case b < 0 && a < math.MinInt64-b:
+		return math.MinInt64
+	}
+	return a + b
 }
 
 // sign 以 HS256 把声明序列化并签名为紧凑格式的 JWT。

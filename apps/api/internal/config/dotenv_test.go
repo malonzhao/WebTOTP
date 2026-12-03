@@ -18,6 +18,16 @@ func TestParseDotEnv(t *testing.T) {
 		want    map[string]string
 	}{
 		{
+			name:    "backslash before a dollar is removed only in front of a reference",
+			content: `A=pa\$word` + "\n" + `B=pa\\$word` + "\n" + `C=\${HOME}/x` + "\n" + `D=\${unclosed` + "\n" + `E=\$` + "\n",
+			want:    map[string]string{"A": `pa\$word`, "B": `pa\\$word`, "C": "${HOME}/x", "D": `\${unclosed`, "E": `\$`},
+		},
+		{
+			name:    "backtick quotes are removed and references inside them expand",
+			content: "A=`file:/data/otp.db`\nB=`it's \"quoted\" # kept` # comment\nC=`${HOME}/x`\n",
+			want:    map[string]string{"A": "file:/data/otp.db", "B": `it's "quoted" # kept`, "C": "/home/tester/x"},
+		},
+		{
 			name:    "plain assignments",
 			content: "A=1\nB=two words\n",
 			want:    map[string]string{"A": "1", "B": "two words"},
@@ -48,9 +58,29 @@ func TestParseDotEnv(t *testing.T) {
 			want:    map[string]string{"A": "  spaced # not comment ${HOME} \\n", "B": "x"},
 		},
 		{
-			name:    "double quotes with escapes and expansion",
+			name:    "double quotes keep backslashes except newline escapes",
 			content: "A=\"line1\\nline2\\t\\\"q\\\" \\\\ \\$ \\x\"\nB=\"# ${HOME} \" # comment\n",
-			want:    map[string]string{"A": "line1\nline2\t\"q\" \\ $ \\x", "B": "# /home/tester "},
+			want:    map[string]string{"A": "line1\nline2\\t\\\"q\\\" \\\\ \\$ \\x", "B": "# /home/tester "},
+		},
+		{
+			name:    "double-quoted backslash pair is kept",
+			content: `JWT_SECRET="a\\b"` + "\n",
+			want:    map[string]string{"JWT_SECRET": `a\\b`},
+		},
+		{
+			name:    "double-quoted newline and carriage return escapes",
+			content: `A="line\nbreak"` + "\n" + `B="cr\rhere"` + "\n" + `C="a\\nb"` + "\n",
+			want:    map[string]string{"A": "line\nbreak", "B": "cr\rhere", "C": "a\\\nb"},
+		},
+		{
+			name:    "escaped quote inside double quotes",
+			content: `A="quote\"inside"` + "\n" + `B="ends\"" # c` + "\n" + `C="trail\"` + "\n",
+			want:    map[string]string{"A": `quote\"inside`, "B": `ends\"`, "C": `trail\`},
+		},
+		{
+			name:    "escaped dollar does not expand",
+			content: `A=\${HOME}` + "\n" + `B="\${HOME}"` + "\n" + `C='\${HOME}'` + "\n",
+			want:    map[string]string{"A": "${HOME}", "B": "${HOME}", "C": `\${HOME}`},
 		},
 		{
 			name:    "expansion from process environment",
@@ -68,9 +98,34 @@ func TestParseDotEnv(t *testing.T) {
 			want:    map[string]string{"HOME": "/ignored", "A": "/home/tester"},
 		},
 		{
-			name:    "later key is not yet defined",
-			content: "A=${LATER}x\nLATER=1\n",
-			want:    map[string]string{"A": "x", "LATER": "1"},
+			name:    "forward reference to a later key",
+			content: "A=${LATER}x\nLATER=1\nDATABASE_URL=file:${DATA_DIR}/otp.db\nDATA_DIR=/data\n",
+			want:    map[string]string{"A": "1x", "LATER": "1", "DATABASE_URL": "file:/data/otp.db", "DATA_DIR": "/data"},
+		},
+		{
+			name:    "chained references",
+			content: "URL=\"${DIR}/db\"\nDIR=${ROOT}/otp\nROOT=${HOME}/srv\n",
+			want:    map[string]string{"URL": "/home/tester/srv/otp/db", "DIR": "/home/tester/srv/otp", "ROOT": "/home/tester/srv"},
+		},
+		{
+			name:    "cyclic references expand to empty",
+			content: "A=a${B}\nB=b${A}\nSELF=[${SELF}]\nC=${A}\n",
+			want:    map[string]string{"A": "ab", "B": "b", "SELF": "[]", "C": "ab"},
+		},
+		{
+			name:    "process environment wins over a later file definition",
+			content: "A=${SHELL}\nSHELL=/bin/zsh\nB=${SHELL}\n",
+			want:    map[string]string{"A": "/bin/sh", "SHELL": "/bin/zsh", "B": "/bin/sh"},
+		},
+		{
+			name:    "reference uses the last definition",
+			content: "A=${X}\nX=1\nX=2\n",
+			want:    map[string]string{"A": "2", "X": "2"},
+		},
+		{
+			name:    "single-quoted value is referenced literally",
+			content: "A=${LIT}\nLIT='${HOME}'\n",
+			want:    map[string]string{"A": "${HOME}", "LIT": "${HOME}"},
 		},
 		{
 			name:    "undefined and empty references",
@@ -137,6 +192,7 @@ func TestParseDotEnvMalformedLines(t *testing.T) {
 		{"empty reference", "A=1\nB=${}\n", "line 2:"},
 		{"invalid reference name", "A=${HO-ME}\n", "line 1:"},
 		{"export without assignment", "export A\n", "line 1:"},
+		{"unterminated backtick quote", "A=`open\n", "line 1:"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,6 +214,18 @@ func TestParseDotEnvErrorOmitsValue(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "super-secret-value") {
 		t.Fatalf("error %q contains the value", err)
+	}
+}
+
+func TestParseDotEnvErrorOmitsLineText(t *testing.T) {
+	for _, content := range []string{"A=1\nS3cretSecondHalf\n", "S3cretSecondHalf=\"open\n", "S3cretSecondHalf=${open\n"} {
+		_, err := parseDotEnv(content, mapLookup(nil))
+		if err == nil {
+			t.Fatalf("parseDotEnv(%q) succeeded, want error", content)
+		}
+		if strings.Contains(err.Error(), "S3cret") {
+			t.Fatalf("error %q contains text of the line", err)
+		}
 	}
 }
 

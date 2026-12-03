@@ -88,8 +88,8 @@ func TestHashPasswordFormatAndSalt(t *testing.T) {
 		t.Fatalf("HashPassword: %v", err)
 	}
 	for _, h := range []string{first, second} {
-		if !strings.HasPrefix(h, "$2a$10$") || len(h) != 60 {
-			t.Errorf("hash %q is not a $2a$10$ bcrypt hash", h)
+		if !strings.HasPrefix(h, "$2b$10$") || len(h) != 60 {
+			t.Errorf("hash %q is not a $2b$10$ bcrypt hash", h)
 		}
 		if !VerifyPassword(h, "admin123") {
 			t.Errorf("hash %q does not verify its password", h)
@@ -138,6 +138,44 @@ func TestHashPasswordLongInputsTruncateAt72Bytes(t *testing.T) {
 		if !VerifyPassword(prefixHash, password) {
 			t.Errorf("%d bytes: 72-byte prefix hash does not verify the full password", n)
 		}
+	}
+}
+
+func TestHashPasswordLongPasswordMatchesPrefixHash(t *testing.T) {
+	password := strings.Repeat("0123456789", 30)
+	prefix := password[:72]
+	long, err := HashPassword(password)
+	if err != nil {
+		t.Fatalf("HashPassword(300 bytes): %v", err)
+	}
+	short, err := HashPassword(prefix)
+	if err != nil {
+		t.Fatalf("HashPassword(72 bytes): %v", err)
+	}
+	for _, h := range []string{long, short} {
+		if !strings.HasPrefix(h, "$2b$10$") || len(h) != 60 {
+			t.Errorf("hash %q is not a $2b$10$ bcrypt hash", h)
+		}
+	}
+	if !VerifyPassword(long, prefix) {
+		t.Error("300-byte password hash does not verify its first 72 bytes")
+	}
+	if !VerifyPassword(short, password) {
+		t.Error("72-byte prefix hash does not verify the 300-byte password")
+	}
+	if !VerifyPassword(long, password) || !VerifyPassword(short, prefix) {
+		t.Error("hash does not verify its own password")
+	}
+}
+
+func TestVerifyPasswordAcceptsBothVersions(t *testing.T) {
+	h, err := HashPassword("admin123")
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	legacy := "$2a$" + h[4:]
+	if !VerifyPassword(h, "admin123") || !VerifyPassword(legacy, "admin123") {
+		t.Error("$2a$ and $2b$ forms of the same hash do not both verify")
 	}
 }
 

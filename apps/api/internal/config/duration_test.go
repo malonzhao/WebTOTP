@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -132,8 +133,7 @@ func TestParseDurationRejectsInvalid(t *testing.T) {
 		"1_000",
 		"１s",
 		strings.Repeat("1", 101),
-		strings.Repeat("9", 30) + "d",
-		"-" + strings.Repeat("9", 30) + "d",
+		strings.Repeat("9", 98) + "zz",
 	}
 	for _, input := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -141,6 +141,37 @@ func TestParseDurationRejectsInvalid(t *testing.T) {
 				t.Fatalf("ParseDuration(%q) = %v, want error", input, got)
 			}
 		})
+	}
+}
+
+func TestParseDurationSaturates(t *testing.T) {
+	tests := []struct {
+		input string
+		want  time.Duration
+	}{
+		{"1000y", math.MaxInt64},
+		{"293y", math.MaxInt64},
+		{strings.Repeat("9", 30) + "d", math.MaxInt64},
+		{strings.Repeat("9", 98) + "y", math.MaxInt64},
+		{"-1000y", math.MinInt64},
+		{"-" + strings.Repeat("9", 30) + "d", math.MinInt64},
+	}
+	for _, tc := range tests {
+		t.Run(tc.input, func(t *testing.T) {
+			got, err := ParseDuration(tc.input)
+			if err != nil {
+				t.Fatalf("ParseDuration(%q) error: %v", tc.input, err)
+			}
+			if got != tc.want {
+				t.Fatalf("ParseDuration(%q) = %d, want %d", tc.input, got, tc.want)
+			}
+		})
+	}
+	if got := TokenLifetimeSeconds(math.MaxInt64); got != math.MaxInt64/int64(time.Second) {
+		t.Fatalf("TokenLifetimeSeconds(max) = %d", got)
+	}
+	if got := TokenLifetimeSeconds(math.MinInt64); got != math.MinInt64/int64(time.Second)-1 {
+		t.Fatalf("TokenLifetimeSeconds(min) = %d", got)
 	}
 }
 

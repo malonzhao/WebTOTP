@@ -117,9 +117,10 @@ New ids come from a small generator that follows the cuid layout Prisma used: `c
 
 ### 8. Credentials and tokens
 
-- Passwords: `golang.org/x/crypto/bcrypt` at cost 10. It verifies the stored `$2b$` hashes and writes `$2a$` hashes, which the previous release's bcrypt verifies.
+- Passwords: `golang.org/x/crypto/bcrypt` at cost 10 over the first 72 bytes of the password. It verifies the stored `$2b$` hashes and writes hashes with the `$2b$` prefix, as earlier releases did. The library's own `$2a$` prefix is not used because the previous release's bcrypt computes `$2a$` hashes differently for passwords of 255 to 326 bytes, which would fail to verify after a rollback.
 - Tokens: `github.com/golang-jwt/jwt/v5`, accepting HS256 only. Claims are `sub`, `username`, `iat`, and `exp`. Earlier releases also accepted HS384 and HS512 tokens through a library default but never issued them; those are now rejected.
-- `JWT_EXPIRES_IN` uses a parser compatible with the earlier library: a number with `ms`, `s`, `m`, `h`, `d`, `w`, or `y`, and a bare number meaning milliseconds.
+- `JWT_EXPIRES_IN` uses a parser compatible with the earlier library: a number with `ms`, `s`, `m`, `h`, `d`, `w`, or `y`, and a bare number meaning milliseconds. A lifetime beyond about 292 years is capped at that value instead of being rejected.
+- Refresh replaces the stored token with a conditional update on the posted value, so of several concurrent requests with one token only one succeeds. A token's `iat` has one-second resolution and there is no token id, as before: a refresh in the second the token was issued returns the same token.
 - Protected routes load the user on every request and use the stored username, as before.
 - An absent `JWT_REFRESH_SECRET` keeps the fallback `default-refresh-secret` with a startup warning, because failing would break deployments that never set it.
 
@@ -143,7 +144,7 @@ Security headers and CORS headers are applied to `/api` responses only and are c
 
 ### 12. Configuration and logging
 
-`config` reads `.env` from the working directory with a small parser (`KEY=VALUE`, `#` comments, optional quotes, `${NAME}` expansion) without overriding existing variables, then validates everything once and returns a typed struct. Logging uses `log/slog` to standard error; request bodies, tokens, secrets, and key material are never logged.
+`config` reads `.env` from the working directory with a small parser (`KEY=VALUE`, `#` comments, optional quotes, `${NAME}` expansion) without overriding existing variables, then validates everything once and returns a typed struct. Like the dotenv library bundled with the earlier release, it accepts single, double, and backtick quotes, resolves a reference to a variable defined anywhere in the file, turns only `\n` and `\r` into control characters inside double quotes, and removes the backslash of `\${NAME}` while leaving the reference unexpanded. Unlike it, the parser does not expand references inside single quotes, does not read values that span lines, and fails on a line it cannot parse instead of skipping it; such an error names the line number and never the text of the line. Logging uses `log/slog` to standard error; request bodies, tokens, secrets, and key material are never logged.
 
 Alternative considered: a dotenv dependency. Rejected under the standard-library-first decision.
 

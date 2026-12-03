@@ -77,7 +77,7 @@ func (db *DB) ListBindings(ctx context.Context, userID, search string, limit, of
 func (db *DB) BindingByID(ctx context.Context, id string) (Binding, error) {
 	b, err := scanBinding(db.sql.QueryRowContext(ctx, bindingSelect+` WHERE b."id" = ?`, id))
 	if err != nil {
-		return Binding{}, wrapRowError(err, "find binding by id %q", id)
+		return Binding{}, wrapRowError(err, "find binding by id")
 	}
 	return b, nil
 }
@@ -88,7 +88,7 @@ func (db *DB) BindingByAccount(ctx context.Context, userID, platformID, accountN
 		bindingSelect+` WHERE b."userId" = ? AND b."platformId" = ? AND b."accountName" = ?`,
 		userID, platformID, accountName))
 	if err != nil {
-		return Binding{}, wrapRowError(err, "find binding of user %q on platform %q", userID, platformID)
+		return Binding{}, wrapRowError(err, "find binding of user %q by account", userID)
 	}
 	return b, nil
 }
@@ -109,7 +109,7 @@ func (db *DB) CreateBinding(ctx context.Context, nb NewBinding) (Binding, error)
 		return err
 	})
 	if err != nil {
-		return Binding{}, wrapRowError(err, "create binding of user %q on platform %q", nb.UserID, nb.PlatformID)
+		return Binding{}, wrapRowError(err, "create binding of user %q", nb.UserID)
 	}
 	return b, nil
 }
@@ -117,5 +117,5 @@ func (db *DB) CreateBinding(ctx context.Context, nb NewBinding) (Binding, error)
 // DeleteBinding 删除绑定，不存在时返回 ErrNotFound。
 func (db *DB) DeleteBinding(ctx context.Context, id string) error {
 	res, err := db.sql.ExecContext(ctx, `DELETE FROM "user_platforms" WHERE "id" = ?`, id)
-	return checkAffected(res, err, "delete binding %q", id)
+	return checkAffected(res, err, "delete binding")
 }

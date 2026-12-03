@@ -92,7 +92,7 @@ type candidate struct {
 	quality float64
 }
 
-// Negotiate 从 Accept-Language 头中选出受支持的语言，规则与早期版本的中间件一致。
+// Negotiate 从 Accept-Language 头中按 q 值降序（q 值相同保持原序、无法解析的排在最后）选出第一个受支持的语言，都不支持时依次尝试主语言子标签。
 func Negotiate(acceptLanguage string) string {
 	if acceptLanguage == "" {
 		return DefaultLanguage

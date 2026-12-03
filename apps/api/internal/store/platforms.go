@@ -60,7 +60,7 @@ func (db *DB) ListPlatforms(ctx context.Context, limit, offset int) ([]Platform,
 func (db *DB) PlatformByID(ctx context.Context, id string) (Platform, error) {
 	p, err := scanPlatform(db.sql.QueryRowContext(ctx, `SELECT `+platformColumns+` FROM "platforms" WHERE "id" = ?`, id))
 	if err != nil {
-		return Platform{}, wrapRowError(err, "find platform by id %q", id)
+		return Platform{}, wrapRowError(err, "find platform by id")
 	}
 	return p, nil
 }
@@ -69,7 +69,7 @@ func (db *DB) PlatformByID(ctx context.Context, id string) (Platform, error) {
 func (db *DB) PlatformByName(ctx context.Context, name string) (Platform, error) {
 	p, err := scanPlatform(db.sql.QueryRowContext(ctx, `SELECT `+platformColumns+` FROM "platforms" WHERE "name" = ?`, name))
 	if err != nil {
-		return Platform{}, wrapRowError(err, "find platform by name %q", name)
+		return Platform{}, wrapRowError(err, "find platform by name")
 	}
 	return p, nil
 }
@@ -81,7 +81,7 @@ func (db *DB) CreatePlatform(ctx context.Context, name string) (Platform, error)
 		`INSERT INTO "platforms" ("id", "name", "createdAt", "updatedAt") VALUES (?, ?, ?, ?) RETURNING `+platformColumns,
 		db.newID(), name, now, now))
 	if err != nil {
-		return Platform{}, wrapRowError(err, "create platform %q", name)
+		return Platform{}, wrapRowError(err, "create platform")
 	}
 	return p, nil
 }
@@ -92,7 +92,7 @@ func (db *DB) RenamePlatform(ctx context.Context, id, name string) (Platform, er
 		`UPDATE "platforms" SET "name" = ?, "updatedAt" = ? WHERE "id" = ? RETURNING `+platformColumns,
 		name, db.now().UnixMilli(), id))
 	if err != nil {
-		return Platform{}, wrapRowError(err, "rename platform %q", id)
+		return Platform{}, wrapRowError(err, "rename platform")
 	}
 	return p, nil
 }
@@ -100,5 +100,5 @@ func (db *DB) RenamePlatform(ctx context.Context, id, name string) (Platform, er
 // DeletePlatform 删除平台，其绑定由外键级联删除，不存在时返回 ErrNotFound。
 func (db *DB) DeletePlatform(ctx context.Context, id string) error {
 	res, err := db.sql.ExecContext(ctx, `DELETE FROM "platforms" WHERE "id" = ?`, id)
-	return checkAffected(res, err, "delete platform %q", id)
+	return checkAffected(res, err, "delete platform")
 }

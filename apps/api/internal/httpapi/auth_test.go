@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -126,6 +127,22 @@ func TestUserAuth_ConfiguredAccessTokenLifetime(t *testing.T) {
 	}
 }
 
+// TestHugeAccessTokenLifetimeSaturates 确认超出 time.Duration 范围的 JWT_EXPIRES_IN 饱和为约 292 年，签发的访问令牌 exp 为正且可用。
+func TestHugeAccessTokenLifetimeSaturates(t *testing.T) {
+	d, err := config.ParseDuration("1000y")
+	if err != nil {
+		t.Fatalf("parse 1000y: %v", err)
+	}
+	lifetime := config.TokenLifetimeSeconds(d)
+	env := newEnv(t, envOptions{accessLifetime: lifetime})
+	access, _ := env.login("admin", "admin123")
+	c := tokenClaims(t, access)
+	if exp := c["exp"].(float64); exp <= c["iat"].(float64) || exp-c["iat"].(float64) != float64(lifetime) {
+		t.Fatalf("iat = %v, exp = %v, lifetime = %d", c["iat"], exp, lifetime)
+	}
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
+}
+
 // TestUserAuth_TokensIssuedByEarlierRelease 对应场景 “Tokens issued by an earlier release”：golden 中的远期令牌在 legacy.db 副本上被接受。
 func TestUserAuth_TokensIssuedByEarlierRelease(t *testing.T) {
 	env := newEnv(t, envOptions{})
@@ -225,6 +242,68 @@ func TestUserAuth_RefreshDisabledUser(t *testing.T) {
 	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": carolRefresh}), invalidTokenBody)
 	if after := env.snapshotAll(); after != before {
 		t.Fatalf("refresh of a disabled user changed stored data")
+	}
+}
+
+// TestRefreshConcurrentSameTokenRotatesOnce 确认并发提交同一个刷新令牌时只有一个请求成功，库中保存的是成功响应中的令牌。
+func TestRefreshConcurrentSameTokenRotatesOnce(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	_, refresh := env.login("admin", "admin123")
+	env.clock.Advance(1100 * time.Millisecond)
+	const n = 20
+	body := rawBody{"application/json", `{"refreshToken":"` + refresh + `"}`}
+	results := make([]*response, n)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			results[i] = serve(t, env.handler, "POST", "/api/auth/refresh", body)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	var winners []string
+	for i, resp := range results {
+		switch resp.status {
+		case http.StatusOK:
+			winners = append(winners, resp.object(t)["refreshToken"].(string))
+		case http.StatusUnauthorized:
+			if string(resp.body) != invalidTokenBody {
+				t.Errorf("request %d: body = %s", i, resp.body)
+			}
+		default:
+			t.Errorf("request %d: status %d, body %s", i, resp.status, resp.body)
+		}
+	}
+	if len(winners) != 1 {
+		t.Fatalf("successful refreshes = %d, want 1", len(winners))
+	}
+	if winners[0] == refresh {
+		t.Fatalf("refresh token was not rotated")
+	}
+	if stored := env.storedRefreshToken(adminID); stored == nil || *stored != winners[0] {
+		t.Fatalf("stored refresh token = %v, want the one from the successful response", stored)
+	}
+	wantBody(t, env.do("POST", "/api/auth/refresh", body), invalidTokenBody)
+}
+
+// TestRefreshWithinSameSecondReturnsSameToken 固定早期版本的行为：签发后同一秒内刷新得到逐字节相同的刷新令牌，且该令牌仍被接受。
+func TestRefreshWithinSameSecondReturnsSameToken(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	_, refresh := env.login("admin", "admin123")
+	env.clock.Advance(100 * time.Millisecond)
+	for range 2 {
+		resp := env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh})
+		wantStatus(t, resp, http.StatusOK)
+		if got := resp.object(t)["refreshToken"]; got != refresh {
+			t.Fatalf("refresh token = %v, want the submitted one", got)
+		}
+		if stored := env.storedRefreshToken(adminID); stored == nil || *stored != refresh {
+			t.Fatalf("stored refresh token = %v", stored)
+		}
 	}
 }
 

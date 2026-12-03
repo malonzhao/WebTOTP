@@ -34,15 +34,18 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if !user.IsActive || !auth.VerifyPassword(user.PasswordHash, password) {
 		return invalid
 	}
-	tokens, err := s.rotateTokens(r, user)
+	tokens, err := s.issueTokens(user)
 	if err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+	if err := s.store.SetRefreshToken(r.Context(), user.ID, &tokens.RefreshToken); err != nil {
 		return fmt.Errorf("login: %w", err)
 	}
 	s.writeJSON(w, r, http.StatusOK, tokens)
 	return nil
 }
 
-// refresh 用当前存储的刷新令牌换取一对新令牌，任何校验失败都返回 401。
+// refresh 用当前存储的刷新令牌换取一对新令牌，并以条件更新保证同一令牌只被兑换一次，任何校验失败都返回 401。
 func (s *server) refresh(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -67,9 +70,16 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request) error {
 	if !user.IsActive || user.RefreshToken == nil || *user.RefreshToken != token {
 		return invalid
 	}
-	tokens, err := s.rotateTokens(r, user)
+	tokens, err := s.issueTokens(user)
 	if err != nil {
 		return fmt.Errorf("refresh: %w", err)
+	}
+	replaced, err := s.store.ReplaceRefreshToken(r.Context(), user.ID, token, tokens.RefreshToken)
+	if err != nil {
+		return fmt.Errorf("refresh: %w", err)
+	}
+	if !replaced {
+		return invalid
 	}
 	s.writeJSON(w, r, http.StatusOK, tokens)
 	return nil
@@ -93,17 +103,14 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// rotateTokens 为用户签发访问令牌与刷新令牌，并把刷新令牌写入库中替换旧值。
-func (s *server) rotateTokens(r *http.Request, user store.User) (tokensView, error) {
+// issueTokens 为用户签发访问令牌与刷新令牌，不写入数据库。
+func (s *server) issueTokens(user store.User) (tokensView, error) {
 	access, err := s.tokens.IssueAccess(user.ID, user.Username)
 	if err != nil {
 		return tokensView{}, err
 	}
 	refresh, err := s.tokens.IssueRefresh(user.ID, user.Username)
 	if err != nil {
-		return tokensView{}, err
-	}
-	if err := s.store.SetRefreshToken(r.Context(), user.ID, &refresh); err != nil {
 		return tokensView{}, err
 	}
 	return tokensView{AccessToken: access, RefreshToken: refresh}, nil

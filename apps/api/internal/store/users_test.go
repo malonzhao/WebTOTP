@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,5 +126,67 @@ func TestUserUpdatesUnknownAndConflict(t *testing.T) {
 	}
 	if u, err := db.UpdateUsername(ctx, legacyAdminID, "admin"); err != nil || u.Username != "admin" {
 		t.Fatalf("rename to own name: %+v, %v", u, err)
+	}
+}
+
+func TestReplaceRefreshToken(t *testing.T) {
+	clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+	db := openLegacy(t, clock)
+	ctx := context.Background()
+	alice, err := db.UserByID(ctx, legacyAliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice.RefreshToken == nil {
+		t.Fatal("legacy alice has no refresh token")
+	}
+	current := *alice.RefreshToken
+	bob, err := db.UserByUsername(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := snapshotTable(t, db, "users")
+	clock.Advance(time.Minute)
+	for name, tc := range map[string]struct{ id, current string }{
+		"stale token":        {legacyAliceID, current + "x"},
+		"other user":         {legacyAdminID, current},
+		"unknown user":       {"cunknown000000000000000000", current},
+		"null stored, empty": {bob.ID, ""},
+		"null stored, token": {bob.ID, current},
+	} {
+		ok, err := db.ReplaceRefreshToken(ctx, tc.id, tc.current, "next-token")
+		if err != nil || ok {
+			t.Errorf("%s: ReplaceRefreshToken = %v, %v; want false, nil", name, ok, err)
+		}
+	}
+	if after := snapshotTable(t, db, "users"); strings.Join(after, "\n") != strings.Join(before, "\n") {
+		t.Fatalf("a missed replacement changed the users table:\n%v\n%v", before, after)
+	}
+
+	ok, err := db.ReplaceRefreshToken(ctx, legacyAliceID, current, "next-token")
+	if err != nil || !ok {
+		t.Fatalf("ReplaceRefreshToken = %v, %v; want true, nil", ok, err)
+	}
+	u, err := db.UserByID(ctx, legacyAliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.RefreshToken == nil || *u.RefreshToken != "next-token" {
+		t.Fatalf("refresh token = %v", u.RefreshToken)
+	}
+	if !u.UpdatedAt.Equal(clock.Now()) {
+		t.Fatalf("updatedAt = %v, want %v", u.UpdatedAt, clock.Now())
+	}
+	if ok, err := db.ReplaceRefreshToken(ctx, legacyAliceID, current, "again"); err != nil || ok {
+		t.Fatalf("second replacement with the old token = %v, %v; want false, nil", ok, err)
+	}
+
+	clock.Advance(time.Minute)
+	if ok, err := db.ReplaceRefreshToken(ctx, legacyAliceID, "next-token", "next-token"); err != nil || !ok {
+		t.Fatalf("replacement with an identical token = %v, %v; want true, nil", ok, err)
+	}
+	if u, err := db.UserByID(ctx, legacyAliceID); err != nil || !u.UpdatedAt.Equal(clock.Now()) {
+		t.Fatalf("identical replacement: updatedAt = %v, %v", u.UpdatedAt, err)
 	}
 }
