@@ -9,7 +9,7 @@ function classify(files, branch = '', release = false) {
   const workflows = files.some(f => f.startsWith('.github/'));
   const runtime = files.some(f => !(isDoc(f) || f.startsWith('.github/')));
   const image = release || ['build', 'deps'].includes(prefix) || files.some(f =>
-    f.startsWith('docker/') || f === '.dockerignore' || /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc)$/.test(f));
+    f.startsWith('docker/') || f === '.dockerignore' || /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|go\.mod|go\.sum)$/.test(f));
   const full = release || runtime || image || ['feat', 'fix', 'refactor'].includes(prefix) ||
     (branch !== 'main' && !known.includes(prefix));
   return { full, docs, workflows: workflows || image, image };

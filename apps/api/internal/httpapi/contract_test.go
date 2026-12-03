@@ -1,0 +1,564 @@
+package httpapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// replayStep 是重放时每条交互前在 waitBeforeMs 之外额外推进的时钟步长。
+const replayStep = 5 * time.Millisecond
+
+// anyString 是期望响应体中表示“任意字符串”的占位值。
+const anyString = "<any string>"
+
+// contractFile 是 contract.json 的结构。
+type contractFile struct {
+	Meta struct {
+		RecordedAt time.Time `json:"recordedAt"`
+	} `json:"meta"`
+	Exchanges []exchange `json:"exchanges"`
+}
+
+// exchange 是 contract.json 中录制的一次交互。
+type exchange struct {
+	Name         string `json:"name"`
+	WaitBeforeMs int64  `json:"waitBeforeMs"`
+	Request      struct {
+		Method  string            `json:"method"`
+		Path    string            `json:"path"`
+		Headers map[string]string `json:"headers"`
+		Body    json.RawMessage   `json:"body"`
+		RawBody *string           `json:"rawBody"`
+	} `json:"request"`
+	Capture  map[string]string `json:"capture"`
+	Response struct {
+		Status  int               `json:"status"`
+		Headers map[string]string `json:"headers"`
+		RawBody string            `json:"rawBody"`
+	} `json:"response"`
+}
+
+// loadContract 读取并解析 contract.json。
+func loadContract(t *testing.T) contractFile {
+	t.Helper()
+	raw, err := os.ReadFile(contractPath)
+	if err != nil {
+		t.Fatalf("read contract: %v", err)
+	}
+	var cf contractFile
+	if err := json.Unmarshal(raw, &cf); err != nil {
+		t.Fatalf("parse contract: %v", err)
+	}
+	return cf
+}
+
+// find 返回指定名字的交互。
+func (cf contractFile) find(t *testing.T, name string) exchange {
+	t.Helper()
+	for _, ex := range cf.Exchanges {
+		if ex.Name == name {
+			return ex
+		}
+	}
+	t.Fatalf("exchange %q not found", name)
+	return exchange{}
+}
+
+// ignoredHeaders 是比较响应头时忽略的头。
+var ignoredHeaders = map[string]bool{
+	"date": true, "etag": true, "content-length": true, "connection": true, "keep-alive": true, "transfer-encoding": true,
+}
+
+// headerDiffs 列出 got 与录制响应头的差异：录制的头必须存在且值相等，got 不得多出录制里没有的头，skip 中的头两边都不比较。
+func headerDiffs(recorded map[string]string, got http.Header, skip ...string) []string {
+	skipped := map[string]bool{}
+	for _, k := range skip {
+		skipped[k] = true
+	}
+	var diffs []string
+	for k, want := range recorded {
+		if ignoredHeaders[k] || skipped[k] {
+			continue
+		}
+		values := got.Values(k)
+		if len(values) == 0 {
+			diffs = append(diffs, fmt.Sprintf("missing header %s", k))
+			continue
+		}
+		if v := strings.Join(values, ", "); v != want {
+			diffs = append(diffs, fmt.Sprintf("header %s = %q, want %q", k, v, want))
+		}
+	}
+	for k := range got {
+		lk := strings.ToLower(k)
+		if ignoredHeaders[lk] || skipped[lk] {
+			continue
+		}
+		if _, ok := recorded[lk]; !ok {
+			diffs = append(diffs, fmt.Sprintf("unexpected header %s: %q", lk, got.Get(k)))
+		}
+	}
+	sort.Strings(diffs)
+	return diffs
+}
+
+// volatileKeys 是值随运行而变、只比较类型的键。
+var volatileKeys = map[string]bool{
+	"id": true, "createdAt": true, "updatedAt": true, "accessToken": true, "refreshToken": true,
+	"encryptedSecret": true, "token": true, "serverTime": true, "expiresAt": true, "expiresIn": true,
+}
+
+// stableForLegacyRecords 是在原始 legacy.db 记录上不会变化、因此仍要求相等的易变键。
+var stableForLegacyRecords = map[string]bool{"createdAt": true, "encryptedSecret": true}
+
+// bodyComparer 按重放规则递归比较两个 JSON 值。
+type bodyComparer struct {
+	legacyIDs map[string]bool
+}
+
+// diff 列出 got 与 want 的差异：键集合、JSON 类型、数组长度与值都要相同，易变键只比较类型。
+func (c bodyComparer) diff(path string, want, got any) []string {
+	if s, ok := want.(string); ok && s == anyString {
+		if _, ok := got.(string); !ok {
+			return []string{fmt.Sprintf("%s: got %s, want a string", path, kindOf(got))}
+		}
+		return nil
+	}
+	if kindOf(want) != kindOf(got) {
+		return []string{fmt.Sprintf("%s: got %s %v, want %s %v", path, kindOf(got), got, kindOf(want), want)}
+	}
+	switch w := want.(type) {
+	case map[string]any:
+		g := got.(map[string]any)
+		var diffs []string
+		for k := range w {
+			if _, ok := g[k]; !ok {
+				diffs = append(diffs, fmt.Sprintf("%s.%s: missing", path, k))
+			}
+		}
+		for k := range g {
+			if _, ok := w[k]; !ok {
+				diffs = append(diffs, fmt.Sprintf("%s.%s: unexpected key", path, k))
+			}
+		}
+		legacyRecord := false
+		if id, ok := w["id"].(string); ok && c.legacyIDs[id] {
+			legacyRecord = true
+		}
+		keys := make([]string, 0, len(w))
+		for k := range w {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			gv, ok := g[k]
+			if !ok {
+				continue
+			}
+			wv := w[k]
+			if volatileKeys[k] {
+				strict := false
+				if s, ok := wv.(string); ok && k == "id" && c.legacyIDs[s] {
+					strict = true
+				}
+				if legacyRecord && stableForLegacyRecords[k] {
+					strict = true
+				}
+				if !strict {
+					if kindOf(wv) != kindOf(gv) {
+						diffs = append(diffs, fmt.Sprintf("%s.%s: got %s, want %s", path, k, kindOf(gv), kindOf(wv)))
+					}
+					continue
+				}
+			}
+			diffs = append(diffs, c.diff(path+"."+k, wv, gv)...)
+		}
+		return diffs
+	case []any:
+		g := got.([]any)
+		if len(w) != len(g) {
+			return []string{fmt.Sprintf("%s: got %d elements, want %d", path, len(g), len(w))}
+		}
+		var diffs []string
+		for i := range w {
+			diffs = append(diffs, c.diff(path+"."+strconv.Itoa(i), w[i], g[i])...)
+		}
+		return diffs
+	default:
+		if want != got {
+			return []string{fmt.Sprintf("%s: got %v, want %v", path, got, want)}
+		}
+		return nil
+	}
+}
+
+// kindOf 返回 JSON 值的类型名。
+func kindOf(v any) string {
+	switch v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return "boolean"
+	case float64:
+		return "number"
+	case string:
+		return "string"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	default:
+		return fmt.Sprintf("%T", v)
+	}
+}
+
+// bodyDiffs 比较两段响应体文本：都为空视为相同，否则都必须是 JSON 并按 bodyComparer 比较。
+func (c bodyComparer) bodyDiffs(want, got string) []string {
+	if want == "" || got == "" {
+		if want != got {
+			return []string{fmt.Sprintf("body: got %q, want %q", truncate(got), truncate(want))}
+		}
+		return nil
+	}
+	var w, g any
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		return []string{fmt.Sprintf("body: expected body is not JSON: %v", err)}
+	}
+	if err := json.Unmarshal([]byte(got), &g); err != nil {
+		return []string{fmt.Sprintf("body: response is not JSON: %v: %q", err, truncate(got))}
+	}
+	return c.diff("body", w, g)
+}
+
+// truncate 截短过长的文本以便输出。
+func truncate(s string) string {
+	if len(s) > 300 {
+		return s[:300] + "..."
+	}
+	return s
+}
+
+// templatePattern 匹配录制文件中的 {{name}} 占位符。
+var templatePattern = regexp.MustCompile(`\{\{([A-Za-z0-9_]+)\}\}`)
+
+// expand 用已捕获的变量展开占位符，jsonEscape 为真时按 JSON 字符串内容转义变量值。
+func expand(t *testing.T, s string, vars map[string]string, jsonEscape bool) string {
+	t.Helper()
+	return templatePattern.ReplaceAllStringFunc(s, func(m string) string {
+		name := templatePattern.FindStringSubmatch(m)[1]
+		v, ok := vars[name]
+		if !ok {
+			t.Fatalf("template variable %q has not been captured", name)
+		}
+		if jsonEscape {
+			b, _ := json.Marshal(v)
+			return string(b[1 : len(b)-1])
+		}
+		return v
+	})
+}
+
+// capturePath 按点路径从解析后的响应体中取出字符串值。
+func capturePath(body any, path string) (string, bool) {
+	cur := body
+	for _, part := range strings.Split(path, ".") {
+		switch node := cur.(type) {
+		case map[string]any:
+			cur = node[part]
+		case []any:
+			i, err := strconv.Atoi(part)
+			if err != nil || i < 0 || i >= len(node) {
+				return "", false
+			}
+			cur = node[i]
+		default:
+			return "", false
+		}
+	}
+	s, ok := cur.(string)
+	return s, ok
+}
+
+// expectedDiff 是一条交互的预期差异：Go 的状态码与响应体，以及它的归属。
+type expectedDiff struct {
+	status int
+	body   string
+	origin string
+}
+
+// 预期差异的归属说明。
+const (
+	row1      = "decision 4 row 1 (required field absent or wrongly typed; absent, non-object, or non-JSON body)"
+	row2      = "decision 4 row 2 (binding with an unknown platformId)"
+	row3      = "decision 4 row 3 (page or limit not a positive decimal integer)"
+	row4      = "decision 4 row 4 (platform rename with an unknown extra field)"
+	row5      = "decision 4 row 5 (refresh or logout without a request body)"
+	jsonText  = "invalid JSON 400 text"
+	fromRow4  = "consequence of decision 4 row 4 at platform-rename-extra-field: the rename succeeded"
+	emptyBody = ""
+)
+
+// validationBody 返回 message 为字符串数组的 400 响应体文本。
+func validationBody(messages ...string) string {
+	b, _ := encodeJSON(errorBody{Message: messages, Error: "Bad Request", StatusCode: 400})
+	return string(b)
+}
+
+// invalidJSONBody 是非法 JSON 时的期望响应体，message 文本不要求与 V8 相同。
+var invalidJSONBody = `{"message":"` + anyString + `","error":"Bad Request","statusCode":400}`
+
+// pageBody 与 limitBody 是分页参数不合法时的期望响应体。
+var (
+	pageBody  = validationBody("page must be a positive integer")
+	limitBody = validationBody("limit must be a positive integer")
+)
+
+// expectedDiffs 是重放中允许且必须出现的全部差异，键为交互名。
+var expectedDiffs = map[string]expectedDiff{
+	"login-invalid-json":                  {400, invalidJSONBody, jsonText},
+	"login-json-scalar":                   {400, invalidJSONBody, jsonText + " (body-parser strict mode rejects a top-level scalar)"},
+	"login-json-array":                    {400, validationBody("Username must be a string", "Password must be a string"), row1},
+	"login-no-body":                       {400, validationBody("Username must be a string", "Password must be a string"), row1},
+	"login-text-plain":                    {400, validationBody("Username must be a string", "Password must be a string"), row1},
+	"login-missing-password":              {400, validationBody("Password must be a string"), row1},
+	"login-missing-username":              {400, validationBody("Username must be a string"), row1},
+	"login-numeric-username":              {400, validationBody("Username must be a string"), row1},
+	"login-unknown-user-missing-password": {400, validationBody("Password must be a string"), row1},
+	"login-empty-object":                  {400, validationBody("Username must be a string", "Password must be a string"), row1},
+	"login-null-password":                 {400, validationBody("Password must be a string"), row1},
+	"refresh-no-body":                     {401, `{"message":"Invalid token","error":"Unauthorized","statusCode":401}`, row5},
+	"logout-no-body":                      {200, emptyBody, row5},
+	"password-empty-object": {400, validationBody(
+		"Current password must be a string", "New password must be a string", "Confirm password must be a string"), row1},
+	"password-numeric-current":             {400, validationBody("Current password must be a string"), row1},
+	"username-missing-field":               {400, validationBody("Username must be a string"), row1},
+	"username-numeric":                     {400, validationBody("Username must be a string"), row1},
+	"platforms-list-page-abc":              {400, pageBody, row3},
+	"platforms-list-limit-0":               {400, limitBody, row3},
+	"platforms-list-page-negative":         {400, pageBody, row3},
+	"platforms-list-page-fraction":         {400, pageBody, row3},
+	"platforms-list-page-trailing-letters": {400, pageBody, row3},
+	"platforms-list-page-empty":            {400, pageBody, row3},
+	"platforms-list-page-0":                {400, pageBody, row3},
+	"platforms-list-limit-abc":             {400, limitBody, row3},
+	"platform-create-missing-name":         {400, validationBody("Platform name must be a string"), row1},
+	"platform-create-numeric-name":         {400, validationBody("Platform name must be a string"), row1},
+	"platform-rename-numeric":              {400, validationBody("Platform name must be a string"), row1},
+	"platform-rename-null":                 {400, validationBody("Platform name must be a string"), row1},
+	"platform-rename-extra-field": {200,
+		`{"id":"{{newPlatformId}}","name":"Notion Extra","createdAt":"","updatedAt":""}`, row4},
+	"platform-get-after-extra-field-rename": {200,
+		`{"id":"{{newPlatformId}}","name":"Notion Extra","createdAt":"","updatedAt":""}`, fromRow4},
+	"bindings-list-page-abc":              {400, pageBody, row3},
+	"bindings-list-limit-0":               {400, limitBody, row3},
+	"bindings-list-limit-negative":        {400, limitBody, row3},
+	"bindings-list-page-fraction":         {400, pageBody, row3},
+	"bindings-list-page-0":                {400, pageBody, row3},
+	"bindings-list-page-negative":         {400, pageBody, row3},
+	"bindings-list-limit-abc":             {400, limitBody, row3},
+	"bindings-list-page-trailing-letters": {400, pageBody, row3},
+	"binding-create-unknown-platform":     {404, `{"message":"Platform not found","error":"Not Found","statusCode":404}`, row2},
+	"binding-create-missing-platform-id":  {400, validationBody("Platform ID must be a string"), row1},
+	"binding-create-missing-account-name": {400, validationBody("Account name must be a string"), row1},
+	"binding-create-missing-secret":       {400, validationBody("OTP secret must be a string"), row1},
+	"binding-create-numeric-secret":       {400, validationBody("OTP secret must be a string"), row1},
+}
+
+// legacyIDs 返回库中现有的全部用户、平台与绑定 id。
+func (e *testEnv) legacyIDs() map[string]bool {
+	e.t.Helper()
+	ids := map[string]bool{}
+	for _, table := range []string{"users", "platforms", "user_platforms"} {
+		rows, err := e.raw.Query(`SELECT "id" FROM "` + table + `"`)
+		if err != nil {
+			e.t.Fatalf("read ids of %s: %v", table, err)
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				e.t.Fatalf("read ids of %s: %v", table, err)
+			}
+			ids[id] = true
+		}
+		if err := rows.Close(); err != nil {
+			e.t.Fatalf("read ids of %s: %v", table, err)
+		}
+	}
+	return ids
+}
+
+// replayResult 是重放一条交互得到的 Go 响应。
+type replayResult struct {
+	status int
+	header http.Header
+	body   string
+}
+
+// send 按录制内容构造并发送请求。
+func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars map[string]string) replayResult {
+	t.Helper()
+	var body io.Reader
+	switch {
+	case ex.Request.RawBody != nil:
+		body = strings.NewReader(expand(t, *ex.Request.RawBody, vars, false))
+	case ex.Request.Body != nil:
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, ex.Request.Body); err != nil {
+			t.Fatalf("%s: compact body: %v", ex.Name, err)
+		}
+		body = strings.NewReader(expand(t, compact.String(), vars, true))
+	}
+	req, err := http.NewRequest(ex.Request.Method, baseURL+expand(t, ex.Request.Path, vars, false), body)
+	if err != nil {
+		t.Fatalf("%s: build request: %v", ex.Name, err)
+	}
+	for k, v := range ex.Request.Headers {
+		req.Header.Set(k, expand(t, v, vars, false))
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s: send request: %v", ex.Name, err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s: read response: %v", ex.Name, err)
+	}
+	return replayResult{status: resp.StatusCode, header: resp.Header, body: string(data)}
+}
+
+// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs 中声明的。
+func TestContractReplay(t *testing.T) {
+	cf := loadContract(t)
+	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
+	cmp := bodyComparer{legacyIDs: env.legacyIDs()}
+	srv := httptest.NewServer(env.handler)
+	defer srv.Close()
+	client := srv.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	vars := map[string]string{}
+	seen := map[string]bool{}
+	var summary []string
+	exact := 0
+	for _, ex := range cf.Exchanges {
+		seen[ex.Name] = true
+		env.clock.Advance(time.Duration(ex.WaitBeforeMs)*time.Millisecond + replayStep)
+		got := send(t, client, srv.URL, ex, vars)
+
+		var actual []string
+		if got.status != ex.Response.Status {
+			actual = append(actual, fmt.Sprintf("status = %d, want %d", got.status, ex.Response.Status))
+		}
+		actual = append(actual, cmp.bodyDiffs(ex.Response.RawBody, got.body)...)
+		actual = append(actual, headerDiffs(ex.Response.Headers, got.header)...)
+
+		if want, declared := expectedDiffs[ex.Name]; declared {
+			if len(actual) == 0 {
+				t.Errorf("%s: declared as an expected difference (%s) but matches the recording", ex.Name, want.origin)
+			}
+			var problems []string
+			if got.status != want.status {
+				problems = append(problems, fmt.Sprintf("status = %d, want %d", got.status, want.status))
+			}
+			problems = append(problems, cmp.bodyDiffs(expand(t, want.body, vars, true), got.body)...)
+			problems = append(problems, headerDiffs(ex.Response.Headers, got.header, "content-type")...)
+			ct := got.header.Get("Content-Type")
+			switch {
+			case want.body == emptyBody && ct != "":
+				problems = append(problems, fmt.Sprintf("unexpected content-type %q on an empty body", ct))
+			case want.body != emptyBody && ct != "application/json; charset=utf-8":
+				problems = append(problems, fmt.Sprintf("content-type = %q", ct))
+			}
+			for _, p := range problems {
+				t.Errorf("%s: expected difference not as declared: %s", ex.Name, p)
+			}
+			summary = append(summary, fmt.Sprintf("%-40s Node %d -> Go %d  %s", ex.Name, ex.Response.Status, got.status, want.origin))
+		} else {
+			for _, d := range actual {
+				t.Errorf("%s: undeclared difference: %s", ex.Name, d)
+			}
+			if len(actual) == 0 {
+				exact++
+			}
+		}
+
+		if len(ex.Capture) > 0 {
+			var parsed any
+			if err := json.Unmarshal([]byte(got.body), &parsed); err != nil {
+				t.Fatalf("%s: cannot capture from non-JSON body %q", ex.Name, truncate(got.body))
+			}
+			for name, path := range ex.Capture {
+				v, ok := capturePath(parsed, path)
+				if !ok {
+					t.Fatalf("%s: capture %s from %s failed", ex.Name, name, path)
+				}
+				vars[name] = v
+			}
+		}
+	}
+	for name := range expectedDiffs {
+		if !seen[name] {
+			t.Errorf("expected difference declared for unknown exchange %q", name)
+		}
+	}
+	t.Logf("replayed %d exchanges: %d identical to the recording, %d declared differences", len(cf.Exchanges), exact, len(summary))
+	for _, line := range summary {
+		t.Log(line)
+	}
+}
+
+// TestContractComparer 确认重放的比较规则能发现键、类型、值、长度与响应头的差异。
+func TestContractComparer(t *testing.T) {
+	cmp := bodyComparer{legacyIDs: map[string]bool{"legacy-1": true}}
+	cases := []struct {
+		name      string
+		want, got string
+		diffs     int
+	}{
+		{"identical", `{"a":1,"b":[true,null]}`, `{"b":[true,null],"a":1}`, 0},
+		{"missing key", `{"a":1,"b":2}`, `{"a":1}`, 1},
+		{"extra key", `{"a":1}`, `{"a":1,"b":2}`, 1},
+		{"type", `{"a":"1"}`, `{"a":1}`, 1},
+		{"value", `{"a":"x"}`, `{"a":"y"}`, 1},
+		{"array length", `{"a":[1,2]}`, `{"a":[1]}`, 1},
+		{"volatile new id", `{"id":"new-1","createdAt":"t1"}`, `{"id":"new-2","createdAt":"t2"}`, 0},
+		{"volatile type", `{"token":"123456"}`, `{"token":123456}`, 1},
+		{"legacy id kept", `{"id":"legacy-1"}`, `{"id":"legacy-2"}`, 1},
+		{"legacy createdAt kept", `{"id":"legacy-1","createdAt":"t1","updatedAt":"u1"}`, `{"id":"legacy-1","createdAt":"t2","updatedAt":"u2"}`, 1},
+		{"any string", `{"message":"` + anyString + `"}`, `{"message":"whatever"}`, 0},
+		{"any string type", `{"message":"` + anyString + `"}`, `{"message":["x"]}`, 1},
+		{"empty bodies", ``, ``, 0},
+		{"empty vs JSON", ``, `{}`, 1},
+	}
+	for _, tc := range cases {
+		if got := cmp.bodyDiffs(tc.want, tc.got); len(got) != tc.diffs {
+			t.Errorf("%s: diffs = %v, want %d", tc.name, got, tc.diffs)
+		}
+	}
+	recorded := map[string]string{"x-a": "1", "date": "d", "content-type": "json"}
+	got := http.Header{"X-A": {"1"}, "Date": {"other"}, "Content-Type": {"json"}}
+	if d := headerDiffs(recorded, got); len(d) != 0 {
+		t.Errorf("headerDiffs on equal headers = %v", d)
+	}
+	got.Set("X-Extra", "1")
+	got.Set("X-A", "2")
+	if d := headerDiffs(recorded, got); len(d) != 2 {
+		t.Errorf("headerDiffs = %v, want a value and an extra-header difference", d)
+	}
+	got.Del("X-A")
+	if d := headerDiffs(recorded, got, "x-extra"); len(d) != 1 {
+		t.Errorf("headerDiffs = %v, want only the missing header", d)
+	}
+}

@@ -52,8 +52,11 @@ jobs:
         with:
           node-version: 22.x
           cache: pnpm
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
       - run: pnpm install --frozen-lockfile
-      - run: pnpm -F @webtotp/api prisma:generate
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
@@ -102,8 +105,60 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64
           push: false
+          load: true
+          tags: webtotp:ci
           cache-from: type=gha,scope=webtotp-ci-amd64
           cache-to: type=gha,mode=max,scope=webtotp-ci-amd64
+      - name: Smoke test the image
+        timeout-minutes: 5
+        env:
+          IMAGE: webtotp:ci
+        run: |
+          set -euo pipefail
+          name=webtotp-smoke
+          base=http://127.0.0.1:8080
+          body=$(mktemp)
+          finish() {
+            local status=$?
+            if (( status != 0 )); then
+              echo "--- docker logs $name ---"
+              docker logs "$name" || true
+            fi
+            docker rm -f "$name" > /dev/null 2>&1 || true
+            rm -f "$body"
+            exit "$status"
+          }
+          fail() { echo "::error::$1"; exit 1; }
+          trap finish EXIT
+
+          docker run -d --name "$name" -p 127.0.0.1:8080:8080 \
+            -e ENCRYPTION_KEY=ci-smoke-test-encryption-key-032 \
+            -e JWT_SECRET=ci-smoke-access-secret \
+            -e JWT_REFRESH_SECRET=ci-smoke-refresh-secret \
+            "$IMAGE" > /dev/null
+
+          deadline=$((SECONDS + 60))
+          until curl -fs -o /dev/null --max-time 2 "$base/"; do
+            [[ "$(docker inspect -f '{{.State.Running}}' "$name")" == true ]] || fail 'Container stopped before becoming ready'
+            (( SECONDS < deadline )) || fail 'Server not ready within 60 seconds'
+            sleep 1
+          done
+
+          result=$(curl -sS -o "$body" -w '%{http_code} %{content_type}' --max-time 10 "$base/") || fail 'GET / request failed'
+          [[ "$result" == '200 text/html'* ]] || fail "GET / returned '$result'"
+          grep -qi '<!doctype html' "$body" || fail 'GET / did not return an HTML document'
+
+          result=$(curl -sS -o "$body" -w '%{http_code} %{content_type}' --max-time 10 \
+            -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' \
+            "$base/api/auth/login") || fail 'Login request failed'
+          [[ "$result" == '200 application/json'* ]] || fail "Login returned '$result'"
+          jq -e '.accessToken | type == "string" and length > 0' "$body" > /dev/null || fail 'Login response has no accessToken'
+
+          result=$(curl -sS -o "$body" -w '%{http_code} %{content_type}' --max-time 10 "$base/api/nope") || fail 'GET /api/nope request failed'
+          [[ "$result" == '404 application/json'* ]] || fail "GET /api/nope returned '$result'"
+          jq -e 'type == "object"' "$body" > /dev/null || fail 'GET /api/nope did not return a JSON object'
+
+          echo 'Smoke test passed'
 
   # Stable required check even when some categories are intentionally skipped.
   validate:
