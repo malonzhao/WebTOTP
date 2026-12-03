@@ -132,6 +132,50 @@ Cause: the regenerated lockfile resolves `zustand` 5.1.0 instead of the pnpm-loc
 
 Fix: the harness now also sets `global.window = { localStorage: storage }` in `setup()` and deletes it in `cleanup()`, so the real zustand sees the same browser globals it sees in production. Pinning `zustand` to 5.0.8 was rejected because design decision 6 chose fresh resolution over pinning direct dependencies.
 
+## 4.1 Makefile, VERSION, and pnpm removal
+
+`VERSION` contains `1.1.0` and a trailing newline. The root `Makefile` declares `deps`, `dev`, `dev-api`, `dev-web`, `build`, `bundle`, `test`, `lint`, and `clean` as `.PHONY` and uses no feature newer than GNU Make 3.81. `build` runs `npm --prefix web run build`, then `$(MAKE) bundle`, then `CGO_ENABLED=0 go build -o bin/webtotp ./cmd/webtotp`, so the steps stay ordered even under `-j`. `bundle` only copies an existing `web/dist` and does not build the web app. `build` does not depend on `deps`. Deleted: `apps/api/package.json`, `apps/api/scripts/sync-web-bundle.mjs`, the root `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, and `packages/shared/{index.ts,package.json}`.
+
+Fresh clone at `0c08699`: `git clone --branch refactor/restructure-repo-layout /Users/malon/Projects/WebTOTP /tmp/webtotp-restructure/clone`, then `make deps lint test build` in the clone.
+
+| Step | Result |
+|---|---|
+| `npm --prefix web ci` | `added 300 packages` |
+| `go mod download` | Pass |
+| `go vet ./...` and the `gofmt -l cmd internal` check | Pass |
+| `npm --prefix web run lint` | Pass, with the baseline `react-hooks/exhaustive-deps` warning |
+| `go test ./...` | 9 packages `ok` |
+| `npm --prefix web test` | 18 tests, 18 pass |
+| `npm --prefix web run build`, `make bundle`, `go build` | Pass, `bin/webtotp` produced (18193520 bytes) |
+| Overall | `make` exit 0; `apps/` and `packages/` do not exist; `git status --short` is empty |
+
+`make lint` fails closed on formatting: with a temporary `internal/totp/zz_fmtprobe.go` containing `var  x=1`, it printed `gofmt -l reports unformatted files:` and `internal/totp/zz_fmtprobe.go` and exited with `make: *** [lint] Error 1`. The probe was removed.
+
+## 4.2 Build outputs
+
+| Check | Result |
+|---|---|
+| `make build`, then `git status --short` | Exit 0; no output. `internal/webui/bundle/` holds `.gitkeep`, `index.html`, and `assets/`, all but `.gitkeep` ignored |
+| `bin/webtotp` from a temporary working directory, port 18091, temporary `DATABASE_URL`, and the CI smoke-test secrets | `GET /` → `200 text/html; charset=utf-8` starting with `<!DOCTYPE html>`. `POST /api/auth/login` as `admin` / `admin123` → `200 application/json; charset=utf-8` with a non-empty string `accessToken`. `GET /api/nope` → `404 application/json; charset=utf-8`, body `{"message":"Cannot GET /nope","error":"Not Found","statusCode":404}`. Log: `msg="server started" address=[::]:18091 ... web=embedded` |
+| `make clean` | Removes `bin` and `web/dist`; the bundle directory holds only `.gitkeep`; `git status --short` is empty |
+| `go build -o /tmp/webtotp-restructure/nobundle/webtotp ./cmd/webtotp` after `make clean`, run the same way on port 18092 | Build passes. `GET /` → `404 text/plain; charset=utf-8`. Login → `200 application/json` with an `accessToken`. `GET /api/nope` → `404 application/json` JSON object. Log: `level=WARN msg="no web app is available: the executable contains no web bundle and no web directory was given; serving the API only"` and `web=none` |
+| `make bundle` without `web/dist` | Exit 2: `No web build found at web/dist/index.html. Build the web app first: npm --prefix web run build` and `make: *** [bundle] Error 1` |
+| `make bundle` with `web/dist/assets/x.js` but no `web/dist/index.html` | Same message and exit 2; the bundle directory was left untouched |
+
+## 4.3 `make dev`
+
+A root `.env` was created from `.env.example` with `DATABASE_URL=file:/tmp/webtotp-restructure/dev/data/otp.db` and deleted after the checks. `make dev` ran in its own process group (`perl -e 'setpgrp; exec @ARGV' make dev`), and Ctrl-C was reproduced with `kill -INT -<pgid>`, which signals the whole group as a terminal does.
+
+| Check | Result |
+|---|---|
+| Processes | `make dev` → `make -j2 dev-api dev-web` → `go run ./cmd/webtotp` (the built `webtotp`) and `npm run dev` (`vite`), all in one process group |
+| Ports | `lsof` showed `webtotp` listening on `*:8080` and `node` on `*:5173`. The backend logged `msg="server started" address=[::]:8080 database=/tmp/webtotp-restructure/dev/data/otp.db web=none` |
+| `GET http://localhost:5173/` | `200 text/html` with `<title>WebTOTP</title>` and `/@vite/client` |
+| `POST http://localhost:5173/api/auth/login` (curl) | `200 application/json; charset=utf-8` with an `accessToken` |
+| Browser login at `http://localhost:5173/` (Playwright) as `admin` / `admin123` | The dashboard ("Your accounts", "Add your first account") appeared. Requests: `POST http://localhost:5173/api/auth/login => 200`, then `GET /api/platforms?page=1&limit=10 => 200` and `GET /api/user-platforms?page=1&limit=20&search= => 200` |
+| `kill -INT -<pgid>` | The backend logged `shutting down` and `server stopped`; make reported `make[1]: *** [dev-api] Error 1` (the exit status that `go run` reports for an interrupted program), `make[1]: *** [dev-web] Interrupt: 2`, and `make: *** [dev] Interrupt: 2`. No process remained in the group, and `lsof -nP -iTCP:5173 -iTCP:8080 -sTCP:LISTEN` found nothing |
+| `PORT=8081` in `.env`, `VITE_API_PROXY_TARGET=http://localhost:8081 make dev` | `webtotp` on `*:8081` (`address=[::]:8081`), `node` on `*:5173`, nothing on 8080. `POST http://localhost:5173/api/auth/login` → `200 application/json` with an `accessToken`. After `kill -INT -<pgid>`, no process remained and none of 5173, 8080, or 8081 was listening |
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.
