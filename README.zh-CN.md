@@ -40,6 +40,8 @@ docker run -d --name webtotp \
 
 > 从旧镜像升级（`ghcr.io/malonzhao/webotp`，v1.0.4 之前为 `web-otp`）：先拉取 `ghcr.io/malonzhao/webtotp`，再停止并删除旧容器，然后沿用同一数据目录和原有的 `ENCRYPTION_KEY`、`JWT_SECRET`、`JWT_REFRESH_SECRET` 值启动新镜像。
 
+> 从 v1.1.0 或更早版本升级：v1.1.0 之后的版本以单个 Go 服务器取代 Node.js 服务器和 nginx。无需额外步骤，拉取新镜像后沿用同一数据目录和环境变量启动即可。由 v1.1.0 或更早版本创建的数据库在升级后仍可被 v1.1.0 镜像使用，包括升级后新增的数据，因此可以切换回去。由更新版本首次创建的数据库不能用于 v1.1.0 或更早版本。镜像不含 shell，因此带 shell 的 `docker exec` 和 shell 形式的命令覆盖不可用。
+
 **其他环境变量**
 ```dotenv
 # 用于加密敏感 OTP 数据的 32 字节加密密钥
@@ -54,36 +56,37 @@ JWT_SECRET=webtotp_secret_key
 # 为确保安全，必须与 JWT_SECRET 不同
 JWT_REFRESH_SECRET=webtotp_refresh_secret_key
 
-# 访问令牌的过期时间，单位为秒
-# 3600s = 1 小时，请根据安全要求调整
+# 访问令牌的有效期：数字加单位，例如 1800s、30m 或 1h
+# 不带单位的数字按毫秒计
 JWT_EXPIRES_IN=1800s
 
-# Prisma 格式的 sqlite 数据库连接字符串
+# SQLite 数据库文件的位置
 DATABASE_URL=file:${HOME}/.otp/otp.db
 ```
 
 ## 🚀 开发
 
-使用 Node.js 22.x 和 pnpm 10.21.0，在仓库根目录执行以下命令。复制环境文件后，先编辑再继续：设置 `NODE_ENV=development`，将 `DATABASE_URL` 指向可写的本地 SQLite 路径，并按上文说明配置 `ENCRYPTION_KEY`、`JWT_SECRET` 和 `JWT_REFRESH_SECRET`。如果已有 `.env`，请保留，不要覆盖。
+使用 Go 1.27 或更高版本、Node.js 22.x 和 pnpm 10.21.0，在仓库根目录执行以下命令。复制环境文件后，先编辑再继续：将 `DATABASE_URL` 指向可写的本地 SQLite 路径，并按上文说明配置 `ENCRYPTION_KEY`、`JWT_SECRET` 和 `JWT_REFRESH_SECRET`。如果已有 `.env`，请保留，不要覆盖。
 
 ```bash
 pnpm install
 cp apps/api/.env.example apps/api/.env
-# 编辑 apps/api/.env 后，再运行其余命令。
-pnpm -F @webtotp/api prisma:generate
-pnpm -F @webtotp/api db:migrate
-pnpm -F @webtotp/api db:seed
+# 编辑 apps/api/.env 后，再运行余下的命令。
 pnpm dev
 ```
 
-`pnpm dev` 同时启动两个服务：Web 地址为 `http://localhost:5173`，API 地址为 `http://localhost:3000`。种子数据会创建账号 `admin` / `admin123`。
+`pnpm dev` 同时启动两个服务：Web 地址为 `http://localhost:5173`，API 地址为 `http://localhost:8080`。请打开 Web 地址，它会把 `/api` 请求转发给 API。首次启动会创建数据库和账号 `admin` / `admin123`。
+
+如果 8080 端口已被占用，在 `apps/api/.env` 中设置 `PORT`，并用对应的目标地址启动，例如 `VITE_API_PROXY_TARGET=http://localhost:8081 pnpm dev`。
+
+`pnpm build` 先构建 Web 应用，再生成 `apps/api/dist/webtotp`，这是同时提供 API 和 Web 应用的单个可执行文件。
 
 ## 🧪 测试
 
 运行指定应用的测试：
 
 ```bash
-# 后端测试
+# 后端测试（Go）
 pnpm --filter @webtotp/api test
 
 # 前端测试
