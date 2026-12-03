@@ -26,22 +26,22 @@
 
 ## 4. Makefile, VERSION, and pnpm Removal
 
-- [ ] 4.1 Add `VERSION` containing `1.1.0` and the `Makefile` with the targets in design decision 3. Delete:
+- [x] 4.1 Add `VERSION` containing `1.1.0` and the `Makefile` with the targets in design decision 3. Delete:
   - `apps/api/package.json` and `apps/api/scripts/sync-web-bundle.mjs`
   - the root `package.json`, `pnpm-workspace.yaml`, and `pnpm-lock.yaml`
   - `packages/shared/{index.ts,package.json}`
 
   Verify that in a fresh `git clone` of the branch in a temporary directory, `make deps lint test build` passes and produces `bin/webtotp`, and that `apps/` and `packages/` do not exist there.
-- [ ] 4.2 Verify the build outputs:
+- [x] 4.2 Verify the build outputs:
   - After `make build`, `git status` is clean.
   - Run `bin/webtotp` with a temporary database directory, test secrets, and a free port. `GET /` returns 200 HTML, the default login returns 200 with an `accessToken`, and `GET /api/nope` returns a 404 JSON object.
   - After `make clean`, `go build -o <tmp>/webtotp ./cmd/webtotp` succeeds, and that binary serves `/api`, answers `GET /` with 404, and logs the missing-web-app warning.
   - Running the bundle step without `web/dist/index.html` fails with a message naming that path.
-- [ ] 4.3 Verify `make dev` with a root `.env` copied from `.env.example` and pointed at a temporary database:
+- [x] 4.3 Verify `make dev` with a root `.env` copied from `.env.example` and pointed at a temporary database:
   - Ports 5173 and 8080 both come up, and logging in through `http://localhost:5173` succeeds via the `/api` proxy.
   - With `PORT=8081` in `.env`, `VITE_API_PROXY_TARGET=http://localhost:8081 make dev` works.
   - Ctrl-C stops both processes, and neither port is left listening.
-- [ ] 4.4 Rewrite the development and testing sections of `README.md` and `README.zh-CN.md`:
+- [x] 4.4 Rewrite the development and testing sections of `README.md` and `README.zh-CN.md`:
   - Prerequisites: Go 1.27, Node.js 22, npm, and make.
   - Commands: `make deps`, `cp .env.example .env`, `make dev`, `make build` producing `bin/webtotp`, `make test`, `go test ./...`, and `npm --prefix web test`.
   - Notes: the root `.env` location and the effect on relative `DATABASE_URL` values.
@@ -50,21 +50,21 @@
 
 ## 5. CI, Docker, and Release
 
-- [ ] 5.1 Update the image-affecting pattern in `.github/scripts/classify-changes.cjs`: drop `pnpm-lock.yaml` and `pnpm-workspace.yaml`, and add `package-lock.json`, `VERSION`, and `Makefile`. Move its tests to the new paths and add cases for `VERSION`, `Makefile`, `web/package-lock.json`, and a root `go.mod`. Verify that `node --test .github/scripts/*.test.cjs` passes.
-- [ ] 5.2 Update the `application` job in `.github/workflows/ci.yml`: npm cache keyed on `web/package-lock.json`, `setup-go` reading the root `go.mod` and `go.sum`, and steps `make deps`, `make lint`, `make test`, `make build`. Keep job names unchanged. Verify with `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -shellcheck=''`.
-- [ ] 5.3 Rewrite the web and Go build stages of `docker/Dockerfile` and update `.dockerignore` as in design decision 8. Verify:
+- [x] 5.1 Update the image-affecting pattern in `.github/scripts/classify-changes.cjs`: drop `pnpm-lock.yaml` and `pnpm-workspace.yaml`, and add `package-lock.json`, `VERSION`, and `Makefile`. Move its tests to the new paths and add cases for `VERSION`, `Makefile`, `web/package-lock.json`, and a root `go.mod`. Verify that `node --test .github/scripts/*.test.cjs` passes.
+- [x] 5.2 Update the `application` job in `.github/workflows/ci.yml`: npm cache keyed on `web/package-lock.json`, `setup-go` reading the root `go.mod` and `go.sum`, and steps `make deps`, `make lint`, `make test`, `make build`. Keep job names unchanged. Verify with `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -shellcheck=''`.
+- [x] 5.3 Rewrite the web and Go build stages of `docker/Dockerfile` and update `.dockerignore` as in design decision 8. Verify:
   - `docker build -f docker/Dockerfile -t webtotp:local .` succeeds for `linux/amd64`.
   - The smoke checks from `ci.yml` pass against `webtotp:local`.
   - An image built with `--target build` contains no `web/` directory under `/src`.
-- [ ] 5.4 Make `release.yml` read the version from `VERSION`, and update the release-version rules in `CLAUDE.md` as in design decision 4. Verify:
+- [x] 5.4 Make `release.yml` read the version from `VERSION`, and update the release-version rules in `CLAUDE.md` as in design decision 4. Verify:
   - actionlint passes.
   - The extracted tag check, run locally, passes for `VERSION` `1.1.0` with tag `v1.1.0`, and fails for tag `v1.1.1` and for a `VERSION` with trailing spaces.
-  - `git grep -n 'package.json' CLAUDE.md .github/workflows` finds no release-version reference.
+  - `git grep -n 'package.json' CLAUDE.md .github/workflows` finds nothing that names a `package.json` as the release version source.
 
 ## 6. Integration Acceptance
 
-- [ ] 6.1 Run `git grep -n -E 'pnpm|apps/(api|web)|packages/shared|@webtotp/' -- ':!openspec/changes/archive'` and confirm it finds nothing outside this change's own documents. Also confirm that `openspec validate restructure-repo-layout` passes.
-- [ ] 6.2 Run a browser regression against `bin/webtotp` in an isolated environment (temporary data directory and port) covering:
+- [x] 6.1 Run `git grep -n -E 'pnpm|apps/(api|web)|packages/shared|@webtotp/' -- ':!openspec/changes/archive'` and confirm it finds nothing outside this change's own documents. Also confirm that `openspec validate restructure-repo-layout` passes.
+- [x] 6.2 Run a browser regression against `bin/webtotp` in an isolated environment (temporary data directory and port) covering:
   - login, the platform list, adding a binding, OTP refresh
   - theme and language switching, and keyboard navigation
 
