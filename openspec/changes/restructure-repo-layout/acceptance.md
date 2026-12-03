@@ -176,6 +176,26 @@ A root `.env` was created from `.env.example` with `DATABASE_URL=file:/tmp/webto
 | `kill -INT -<pgid>` | The backend logged `shutting down` and `server stopped`; make reported `make[1]: *** [dev-api] Error 1` (the exit status that `go run` reports for an interrupted program), `make[1]: *** [dev-web] Interrupt: 2`, and `make: *** [dev] Interrupt: 2`. No process remained in the group, and `lsof -nP -iTCP:5173 -iTCP:8080 -sTCP:LISTEN` found nothing |
 | `PORT=8081` in `.env`, `VITE_API_PROXY_TARGET=http://localhost:8081 make dev` | `webtotp` on `*:8081` (`address=[::]:8081`), `node` on `*:5173`, nothing on 8080. `POST http://localhost:5173/api/auth/login` → `200 application/json` with an `accessToken`. After `kill -INT -<pgid>`, no process remained and none of 5173, 8080, or 8081 was listening |
 
+## 4.4 README development and testing sections
+
+Only the Development and Testing sections of `README.md` and `README.zh-CN.md` changed. Both editions carry the same content in the same order:
+
+- Prerequisites: Go 1.27 or later, Node.js 22.x, npm, and make. The existing instructions to edit the copied `.env` and to keep an existing `.env` stay.
+- Commands: `make deps`, `cp .env.example .env`, `make dev`, the `VITE_API_PROXY_TARGET=http://localhost:8081 make dev` variant with `PORT` in `.env`, `make build` producing `bin/webtotp`, `make test`, `go test ./...`, `npm --prefix web test`, and `make lint`.
+- Notes: the backend reads `.env` from the repository root, which is its working directory under `make dev`, so a relative `DATABASE_URL` resolves against the root and a relative value copied from an `.env` of the previous layout points to a different file. Optional web settings belong in `web/.env`.
+
+Where each command was exercised:
+
+| Command | Evidence |
+|---|---|
+| `make deps`, `make lint`, `make test`, `make build` (`bin/webtotp`) | 4.1 fresh clone; `make build` again in 4.2 |
+| `cp .env.example .env` and editing it | 4.3, which used a copy of `.env.example` with `DATABASE_URL` pointed at a temporary database |
+| `make dev` and `VITE_API_PROXY_TARGET=http://localhost:8081 make dev` | 4.3 |
+| `go test ./...` | 2.1, and as part of `make test` in 4.1 |
+| `npm --prefix web test` | 3.2, and as part of `make test` in 4.1 |
+
+`grep -n -i 'pnpm\|apps/' README.md README.zh-CN.md` finds nothing.
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.

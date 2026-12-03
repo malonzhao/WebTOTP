@@ -66,32 +66,37 @@ DATABASE_URL=file:${HOME}/.otp/otp.db
 
 ## 🚀 Development
 
-Use Go 1.27 or later, Node.js 22.x, and pnpm 10.21.0. Run the following commands from the repository root. After copying the environment file, edit it before continuing: point `DATABASE_URL` to a writable local SQLite path, and configure `ENCRYPTION_KEY`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` as described above. Keep an existing `.env` instead of overwriting it.
+Use Go 1.27 or later, Node.js 22.x, npm, and make. Run the following commands from the repository root. After copying the environment file, edit it before continuing: point `DATABASE_URL` to a writable local SQLite path, and configure `ENCRYPTION_KEY`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` as described above. Keep an existing `.env` instead of overwriting it.
 
 ```bash
-pnpm install
-cp apps/api/.env.example apps/api/.env
-# Edit apps/api/.env before running the remaining command.
-pnpm dev
+make deps
+cp .env.example .env
+# Edit .env before running the remaining command.
+make dev
 ```
 
-`pnpm dev` starts both services: Web at `http://localhost:5173`, API at `http://localhost:8080`. Open the Web address; it forwards `/api` requests to the API. The first start creates the database with the account `admin` / `admin123`.
+`make deps` installs the web dependencies with `npm --prefix web ci` and downloads the Go modules. `make dev` starts both services: Web at `http://localhost:5173`, API at `http://localhost:8080`. Open the Web address; it forwards `/api` requests to the API. The first start creates the database with the account `admin` / `admin123`.
 
-If port 8080 is in use, set `PORT` in `apps/api/.env` and start with the matching target, for example `VITE_API_PROXY_TARGET=http://localhost:8081 pnpm dev`.
+The backend reads `.env` from the repository root, which is its working directory under `make dev`. A relative `DATABASE_URL` therefore resolves against the repository root, so a relative value copied from an `.env` of the previous layout now points to a different file. Optional web settings belong in `web/.env`.
 
-`pnpm build` builds the web app and then `apps/api/dist/webtotp`, a single executable that serves both the API and the web app.
+If port 8080 is in use, set `PORT` in `.env` and start with the matching target, for example `VITE_API_PROXY_TARGET=http://localhost:8081 make dev`.
+
+`make build` builds the web app and then `bin/webtotp`, a single executable that serves both the API and the web app.
 
 ## 🧪 Testing
 
-Run tests for specific applications:
-
 ```bash
+# All tests
+make test
+
 # Backend tests (Go)
-pnpm --filter @webtotp/api test
+go test ./...
 
 # Frontend tests
-pnpm --filter @webtotp/web test
+npm --prefix web test
 ```
+
+`make lint` runs `go vet`, the `gofmt` check, and ESLint.
 
 ## 🤝 Contributing
 
