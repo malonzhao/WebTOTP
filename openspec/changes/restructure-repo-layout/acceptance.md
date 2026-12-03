@@ -57,6 +57,23 @@ The module path is now `github.com/malonzhao/WebTOTP`. The internal imports of t
 
 Control: in a scratch copy of `cmd/`, `internal/`, and `go.mod` without the `ignore` line, the same probe appears as `github.com/malonzhao/WebTOTP/web/node_modules/probe`, and restoring the line removes it.
 
+## 2.2 Ignore rules
+
+The root `.gitignore` gains `*.log`, `/bin`, `/data`, `/internal/webui/bundle/*`, and `!/internal/webui/bundle/.gitkeep`. The other entries of `apps/api/.gitignore` (`dist`, `.env`) are already covered by the root `dist/` and `.env` rules, and the file is deleted.
+
+```
+$ git check-ignore -v --no-index bin/webtotp data/otp.db internal/webui/bundle/index.html
+.gitignore:9:/bin	bin/webtotp
+.gitignore:10:/data	data/otp.db
+.gitignore:11:/internal/webui/bundle/*	internal/webui/bundle/index.html
+$ git check-ignore -v --no-index internal/webui/bundle/.gitkeep
+.gitignore:12:!/internal/webui/bundle/.gitkeep	internal/webui/bundle/.gitkeep
+$ git check-ignore --no-index internal/webui/bundle/.gitkeep; echo $?
+1
+```
+
+The three generated paths are ignored, and `.gitkeep` matches only the negation rule, so it is not ignored.
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.
