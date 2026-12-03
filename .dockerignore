@@ -15,7 +15,8 @@ docker
 **/.env
 **/.env.*
 **/*.log
-apps/api/data
-apps/api/testdata
-apps/api/internal/webui/bundle/*
-!apps/api/internal/webui/bundle/.gitkeep
+bin
+data
+testdata
+internal/webui/bundle/*
+!internal/webui/bundle/.gitkeep
