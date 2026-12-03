@@ -1,6 +1,8 @@
 WEB_DIST := web/dist
 BUNDLE_DIR := internal/webui/bundle
 
+.DEFAULT_GOAL := build
+
 .PHONY: deps dev dev-api dev-web build bundle test lint clean
 
 # 安装 Web 依赖并下载 Go 模块。
@@ -27,6 +29,7 @@ build:
 # 用 web/dist 的构建产物替换内嵌目录的内容，保留 .gitkeep。
 bundle:
 	@test -f $(WEB_DIST)/index.html || { echo "No web build found at $(WEB_DIST)/index.html. Build the web app first: npm --prefix web run build" >&2; exit 1; }
+	mkdir -p $(BUNDLE_DIR)
 	find $(BUNDLE_DIR) -mindepth 1 -maxdepth 1 ! -name .gitkeep -exec rm -rf {} +
 	cp -R $(WEB_DIST)/. $(BUNDLE_DIR)/
 
