@@ -1,0 +1,44 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {decide, chooseBase} = require('./release-version.cjs');
+const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
+const main = (version, tags = [], previousVersion = '1.2.0\n') => decide({event: 'main', version, previousVersion, sha: C, tags});
+const pushed = (tag, version, onMain = true, event = 'tag') => decide({event, tag, version, sha: C, onMain});
+const released = [{name: 'v1.2.0', sha: A}];
+test('VERSION with one trailing newline is accepted',()=>assert.deepEqual(main('1.3.0\n',released),{release:true,createTag:true,tag:'v1.3.0',sha:C}));
+test('VERSION without a trailing newline is accepted',()=>assert.deepEqual(main('1.3.0',released),{release:true,createTag:true,tag:'v1.3.0',sha:C}));
+for (const raw of ['1.3', '1.3.0 ', '1.3.0\r\n', '01.3.0', '1.3.0\n\n', ' 1.3.0', 'v1.3.0', '1.3.0-rc.1', ''])
+  test(`VERSION ${JSON.stringify(raw)} is rejected as not stable`,()=>assert.throws(()=>main(raw,released),{message:`VERSION must be a stable X.Y.Z with at most one trailing newline; found ${JSON.stringify(raw)}`}));
+test('missing VERSION after a change is rejected',()=>assert.throws(()=>main(null,released),/VERSION must be a stable X\.Y\.Z.*no VERSION file/));
+test('unchanged VERSION releases nothing',()=>assert.deepEqual(main('1.2.0\n',released,'1.2.0\n'),{release:false,createTag:false,tag:'',sha:C}));
+test('unchanged malformed VERSION releases nothing without checks',()=>assert.deepEqual(main('junk',released,'junk'),{release:false,createTag:false,tag:'',sha:C}));
+test('a newline-only VERSION change is still checked',()=>assert.throws(()=>main('1.2.0',released,'1.2.0\n'),/v1\.2\.0 already exists on another commit/));
+test('VERSION differing from the comparison base is released',()=>assert.deepEqual(main('1.4.0\n',[...released,{name:'v1.3.0',sha:B}],'1.3.0\n'),{release:true,createTag:true,tag:'v1.4.0',sha:C}));
+test('root commit with VERSION is checked',()=>assert.deepEqual(main('0.1.0\n',[],null),{release:true,createTag:true,tag:'v0.1.0',sha:C}));
+test('tag on another commit is rejected as already released',()=>assert.throws(()=>main('1.2.0\n',released,'1.1.0\n'),{message:`v1.2.0 already exists on another commit (${A}); this version was already released`}));
+test('tag on the same commit continues without creating it',()=>assert.deepEqual(main('1.3.0\n',[...released,{name:'v1.3.0',sha:C}]),{release:true,createTag:false,tag:'v1.3.0',sha:C}));
+test('same-commit tag still has to be the highest release',()=>assert.throws(()=>main('1.3.0\n',[{name:'v1.3.0',sha:C},{name:'v1.4.0',sha:B}]),/1\.3\.0 is not higher than the latest release 1\.4\.0/));
+test('lower version is rejected',()=>assert.throws(()=>main('1.1.5\n',released),{message:'1.1.5 is not higher than the latest release 1.2.0'}));
+test('version equal to the latest release on a new commit is rejected',()=>assert.throws(()=>main('1.2.0\n',[{name:'v1.2.0',sha:A}],'1.1.0\n'),/already released/));
+test('ordering compares numbers, not strings',()=>assert.deepEqual(main('1.10.0\n',[{name:'v1.9.0',sha:A},{name:'v1.2.0',sha:B}]),{release:true,createTag:true,tag:'v1.10.0',sha:C}));
+test('ordering is numeric across all parts',()=>assert.throws(()=>main('1.9.9\n',[{name:'v1.10.0',sha:A}]),/1\.9\.9 is not higher than the latest release 1\.10\.0/));
+test('ordering handles very large numbers',()=>assert.throws(()=>main('9007199254740993.0.0\n',[{name:'v9007199254740993.0.1',sha:A}]),/not higher than the latest release 9007199254740993\.0\.1/));
+test('pre-release and other non-stable tags are ignored in ordering',()=>assert.equal(main('1.3.0\n',[...released,{name:'v1.3.0-rc.1',sha:B},{name:'v2.0.0-beta',sha:B},{name:'vfoo',sha:B},{name:'v01.9.0',sha:B},{name:'2.0.0',sha:B}]).release,true));
+test('no existing tags accepts any stable version',()=>assert.equal(main('0.0.0\n',[]).tag,'v0.0.0'));
+test('matching tag push is accepted without creating a tag',()=>assert.deepEqual(pushed('v1.3.0','1.3.0\n'),{release:true,createTag:false,tag:'v1.3.0',sha:C}));
+test('matching dispatch is accepted without creating a tag',()=>assert.deepEqual(pushed('v1.1.0','1.1.0',true,'dispatch'),{release:true,createTag:false,tag:'v1.1.0',sha:C}));
+test('tag push does not check ordering',()=>assert.equal(decide({event:'tag',tag:'v1.0.0',version:'1.0.0\n',sha:C,onMain:true,tags:released}).release,true));
+test('tag not matching VERSION is rejected',()=>assert.throws(()=>pushed('v1.3.1','1.3.0\n'),{message:'Tag v1.3.1 does not match VERSION 1.3.0'}));
+test('dispatch not matching VERSION is rejected',()=>assert.throws(()=>pushed('v1.3.1','1.3.0\n',true,'dispatch'),/does not match VERSION/));
+test('tag with a malformed VERSION is rejected',()=>assert.throws(()=>pushed('v1.3.0','1.3.0\r\n'),/VERSION must be a stable X\.Y\.Z/));
+for (const tag of ['v1.3.0-rc.1', '1.3.0', 'v1.3', 'v01.3.0', 'main', ''])
+  test(`non-stable tag ${JSON.stringify(tag)} is rejected`,()=>assert.throws(()=>pushed(tag,'1.3.0\n'),{message:`Expected a stable vMAJOR.MINOR.PATCH tag; got ${JSON.stringify(tag)}`}));
+test('non-stable dispatch tag is rejected',()=>assert.throws(()=>pushed('v1.3.0-rc.1','1.3.0\n',true,'dispatch'),/Expected a stable vMAJOR\.MINOR\.PATCH tag/));
+test('tag commit outside main is rejected',()=>assert.throws(()=>pushed('v1.3.0','1.3.0\n',false),{message:`Release commit ${C} must belong to main`}));
+test('dispatch commit outside main is rejected',()=>assert.throws(()=>pushed('v1.3.0','1.3.0\n',false,'dispatch'),/must belong to main/));
+test('unknown event is rejected',()=>assert.throws(()=>decide({event:'pull_request',sha:C}),/Unsupported release event/));
+const resolveOnly = known => before => before === known ? B : null;
+test('push before that resolves is the base',()=>assert.deepEqual(chooseBase(A,resolveOnly(A)),{source:'push before',sha:B}));
+test('push before that does not resolve falls back to the first parent',()=>assert.deepEqual(chooseBase(A,resolveOnly(C)),{source:'first parent',sha:null}));
+for (const before of [undefined, null, '', '0'.repeat(40), '0'.repeat(64), 42])
+  test(`push before ${JSON.stringify(before) ?? 'undefined'} falls back to the first parent without resolving`,()=>assert.deepEqual(chooseBase(before,()=>assert.fail('resolve must not be called')),{source:'first parent',sha:null}));
