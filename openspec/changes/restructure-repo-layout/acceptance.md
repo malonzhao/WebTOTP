@@ -74,6 +74,47 @@ $ git check-ignore --no-index internal/webui/bundle/.gitkeep; echo $?
 
 The three generated paths are ignored, and `.gitkeep` matches only the negation rule, so it is not ignored.
 
+## 3.1 Web app on npm
+
+`web/package.json` is renamed to `webtotp-web`, its six `catalog:` entries become the ranges from design decision 6, and it gains `engines.node` `>=20`. `npm install --registry=https://registry.npmjs.org/` in `web/` generated `web/package-lock.json` (`lockfileVersion` 3, npm 12.2.3). The registry flag overrides the local mirror configured in `~/.npmrc`, so all 350 `resolved` URLs point to `registry.npmjs.org`. The lockfile lists the optional native packages for every platform, including `@esbuild/linux-x64` and `@rollup/rollup-linux-x64-gnu` for CI.
+
+| Check | Result |
+|---|---|
+| `rm -rf web/node_modules && npm --prefix web ci` | Pass, `added 300 packages`. npm 12 reports that the `esbuild` postinstall and the `fsevents` install scripts were blocked because they are not covered by `allowScripts`; the build in 3.2 works without them |
+| Direct dependencies | The 25 names in `dependencies` and `devDependencies` match the base `apps/web/package.json` at `ff72187` and the lockfile root entry. No other package became a direct dependency |
+
+Resolved direct-dependency versions, pnpm from the 1.1 record and npm from `web/package-lock.json` (`npm --prefix web ls --depth=0` agrees). 21 of 25 changed, all within the unchanged ranges:
+
+| Package | Range | pnpm (1.1) | npm | Diff |
+|---|---|---|---|---|
+| `@headlessui/react` | `^2.2.9` | 2.2.9 | 2.2.10 | Changed |
+| `@heroicons/react` | `^2.2.0` | 2.2.0 | 2.2.0 |  |
+| `axios` | `^1.12.2` | 1.12.2 | 1.22.0 | Changed |
+| `date-fns` | `^4.1.0` | 4.1.0 | 4.4.0 | Changed |
+| `i18next` | `^25.2.0` | 25.5.2 | 25.10.10 | Changed |
+| `react` | `^19.1.1` | 19.1.1 | 19.3.1 | Changed |
+| `react-dom` | `^19.1.1` | 19.1.1 | 19.3.1 | Changed |
+| `react-i18next` | `^15.3.0` | 15.7.4 | 15.7.4 |  |
+| `react-router-dom` | `^7.9.2` | 7.9.2 | 7.18.7 | Changed |
+| `zustand` | `^5.0.8` | 5.0.8 | 5.1.0 | Changed |
+| `@types/node` | `^22.19.0` | 22.18.10 | 22.20.7 | Changed |
+| `@types/react` | `^19.1.13` | 19.1.13 | 19.3.3 | Changed |
+| `@types/react-dom` | `^19.1.9` | 19.1.9 | 19.3.0 | Changed |
+| `@typescript-eslint/eslint-plugin` | `^8.46.3` | 8.46.1 | 8.74.0 | Changed |
+| `@typescript-eslint/parser` | `^8.46.3` | 8.46.1 | 8.74.0 | Changed |
+| `@vitejs/plugin-react` | `^5.0.3` | 5.0.3 | 5.2.0 | Changed |
+| `autoprefixer` | `^10.4.21` | 10.4.21 | 10.7.1 | Changed |
+| `eslint` | `^9.39.1` | 9.37.0 | 9.39.5 | Changed |
+| `eslint-plugin-react-hooks` | `^5.2.0` | 5.2.0 | 5.2.0 |  |
+| `eslint-plugin-react-refresh` | `^0.4.21` | 0.4.21 | 0.4.26 | Changed |
+| `postcss` | `^8.5.6` | 8.5.6 | 8.5.34 | Changed |
+| `prettier` | `^3.6.2` | 3.6.2 | 3.10.2 | Changed |
+| `tailwindcss` | `^3.4.17` | 3.4.17 | 3.4.19 | Changed |
+| `typescript` | `^5.9.3` | 5.9.3 | 5.9.3 |  |
+| `vite` | `^7.1.7` | 7.1.7 | 7.3.8 | Changed |
+
+`npm audit` reports one moderate advisory, GHSA-6jcc-5g8w-32mx for `i18next <26.3.4`. The pnpm-locked 25.5.2 is in the same range, so the advisory predates this change, and the fix is a major upgrade outside this change. The install also prints a deprecation notice for `eslint@9.39.5`.
+
 ## Decisions made during implementation
 
 - `web/package.json` is renamed from `@webtotp/web` to `webtotp-web`, so that the 6.1 search for `@webtotp/` stays strict. The package is private, and the name appears only in the manifest and lockfile.
