@@ -52,11 +52,11 @@
 
 ## 9. Integration Acceptance
 
-- [ ] 9.1 Upgrade check in an isolated environment: run the published previous image on a temporary volume, create a second platform and several bindings with known secrets, then start the new image on the same volume with the same variables. Verify the user signs in without changes, all platforms and bindings are listed, and each code equals an independently computed reference for the same instant; record the image digests.
-- [ ] 9.2 Rollback check: on that volume with the new image, create a platform and a binding and change the password, then start the previous image again. Verify it starts, the user signs in with the changed password, and the new records are listed with correct codes.
-- [ ] 9.3 Fresh installation check: start the new image on an empty volume with only the three secrets set. Verify sign-in as `admin` with `admin123` and four listed platforms.
-- [ ] 9.4 Browser check against the new image: sign in and out, add and delete a platform and a binding, watch codes refresh across a 30-second boundary, change username and password, reload a client-side route, and repeat the main flows with keyboard only and in light and dark themes. Record observations, marking each as automated or manual, and list scenarios not exercised.
-- [ ] 9.5 Run `openspec validate rewrite-backend-in-go --strict` and the full root checks on the final head, then assemble the PR evidence: tested head SHA, acceptance criteria with results, automated checks, browser observations, and remaining limitations, including that arm64 is verified only by the release workflow.
+- [x] 9.1 Upgrade check in an isolated environment: run the published previous image on a temporary volume, create a second platform and several bindings with known secrets, then start the new image on the same volume with the same variables. Verify the user signs in without changes, all platforms and bindings are listed, and each code equals an independently computed reference for the same instant; record the image digests.
+- [x] 9.2 Rollback check: on that volume with the new image, create a platform and a binding and change the password, then start the previous image again. Verify it starts, the user signs in with the changed password, and the new records are listed with correct codes.
+- [x] 9.3 Fresh installation check: start the new image on an empty volume with only the three secrets set. Verify sign-in as `admin` with `admin123` and four listed platforms.
+- [x] 9.4 Browser check against the new image: sign in and out, add and delete a platform and a binding, watch codes refresh across a 30-second boundary, change username and password, reload a client-side route, and repeat the main flows with keyboard only and in light and dark themes. Record observations, marking each as automated or manual, and list scenarios not exercised.
+- [x] 9.5 Run `openspec validate rewrite-backend-in-go --strict` and the full root checks on the final head, then assemble the PR evidence: tested head SHA, acceptance criteria with results, automated checks, browser observations, and remaining limitations, including that arm64 is verified only by the release workflow.
 
 ## Workflow follow-up
 
