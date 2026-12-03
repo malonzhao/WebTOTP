@@ -2,6 +2,12 @@
 .vscode
 .DS_Store
 .env
+.playwright-mcp
 .validation
 node_modules/
 dist/
+*.log
+/bin
+/data
+/internal/webui/bundle/*
+!/internal/webui/bundle/.gitkeep

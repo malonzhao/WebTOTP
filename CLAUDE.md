@@ -56,11 +56,11 @@ An explicit request for the full release process includes the necessary version-
 - Remote GitHub releases and remote tags are authoritative when selecting a version. Inspect both, including unpublished tags, to avoid collisions. Never select or skip a release number because of a local tag.
 - If the user specifies a version, check that version against the remote. Otherwise choose an appropriate unused version based on the remote release history and change scope; explain the choice before applying it.
 - Do not silently skip from `1.0.4` to `1.0.6` solely because a local `v1.0.5` exists. Verify the remote state first. Do not delete or overwrite a conflicting tag to proceed.
-- The root `package.json` is the product release version source. Update it **before merging the release-producing PR**, either in the feature PR when that release is decided or in a separate `chore/prepare-v<version>` PR after collecting multiple changes.
+- The root `VERSION` file is the product release version source. Update it **before merging the release-producing PR**, either in the feature PR when that release is decided or in a separate `chore/prepare-v<version>` PR after collecting multiple changes.
 - When an immediate release is already authorized and the requirement PR is still open, prefer including the root version update in that PR and revalidating its new head. Use a separate version-preparation PR when changes have already merged or several accepted changes are being collected. Do not use that branch to collect unaccepted features or treat a version-only change as proof of product acceptance.
 - Ordinary development commits do not require version bumps. Do not bump the version after tagging or have publication mutate the tagged source.
-- The selected commit's root version and remote tag must agree exactly: `"version": "X.Y.Z"` corresponds to `vX.Y.Z`.
-- Keep workspace package versions unchanged unless their independent versioning or publication is explicitly part of the task. Do not synchronize them merely because the root version changes.
+- The selected commit's root `VERSION` and remote tag must agree exactly: `VERSION` containing `X.Y.Z` corresponds to `vX.Y.Z`.
+- Keep the `web/package.json` version at `0.0.0` unless its independent versioning or publication is explicitly part of the task. Do not synchronize it with `VERSION`.
 
 ## Remote-only tag creation and publication
 
@@ -68,7 +68,7 @@ An explicit request for the full release process includes the necessary version-
 - Existing or fetched local tags are not release decision inputs. Do not modify them as part of release preparation.
 - Use the GitHub API through `gh` to create a remote `refs/tags/vX.Y.Z` reference at the verified release SHA, or use a repository-supported remote workflow. Recheck remote tag absence and the selected commit's version before creation.
 - Do not manually create a GitHub Release just to trigger publication. The existing Actions workflow owns image building, GitHub Release creation, release notes, and promotion of `latest`.
-- The current release entry point is `.github/workflows/release.yml`: a remote `v*` tag push starts publication. It requires a stable `vMAJOR.MINOR.PATCH` tag matching root `package.json` and a commit contained in remote `main`.
+- The current release entry point is `.github/workflows/release.yml`: a remote `v*` tag push starts publication. It requires a stable `vMAJOR.MINOR.PATCH` tag matching the root `VERSION` and a commit contained in remote `main`.
 - The workflow also supports manual dispatch on `main` for an existing remote tag. Use that path for an appropriate retry if necessary; do not move the tag or publish another version merely to retry a failed run.
 - Before relying on these workflow details, inspect the current workflow files. If the implementation conflicts with the requested process, report and resolve the conflict rather than silently bypassing it.
 

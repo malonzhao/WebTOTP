@@ -1,6 +1,0 @@
-dist
-.env
-*.log
-/data
-/internal/webui/bundle/*
-!/internal/webui/bundle/.gitkeep

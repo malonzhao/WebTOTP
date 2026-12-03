@@ -66,32 +66,37 @@ DATABASE_URL=file:${HOME}/.otp/otp.db
 
 ## 🚀 开发
 
-使用 Go 1.27 或更高版本、Node.js 22.x 和 pnpm 10.21.0，在仓库根目录执行以下命令。复制环境文件后，先编辑再继续：将 `DATABASE_URL` 指向可写的本地 SQLite 路径，并按上文说明配置 `ENCRYPTION_KEY`、`JWT_SECRET` 和 `JWT_REFRESH_SECRET`。如果已有 `.env`，请保留，不要覆盖。
+使用 Go 1.27 或更高版本、Node.js 22.x、npm 和 make，在仓库根目录执行以下命令。复制环境文件后，先编辑再继续：将 `DATABASE_URL` 指向可写的本地 SQLite 路径，并按上文说明配置 `ENCRYPTION_KEY`、`JWT_SECRET` 和 `JWT_REFRESH_SECRET`。如果已有 `.env`，请保留，不要覆盖。
 
 ```bash
-pnpm install
-cp apps/api/.env.example apps/api/.env
-# 编辑 apps/api/.env 后，再运行余下的命令。
-pnpm dev
+make deps
+cp .env.example .env
+# 编辑 .env 后，再运行余下的命令。
+make dev
 ```
 
-`pnpm dev` 同时启动两个服务：Web 地址为 `http://localhost:5173`，API 地址为 `http://localhost:8080`。请打开 Web 地址，它会把 `/api` 请求转发给 API。首次启动会创建数据库和账号 `admin` / `admin123`。
+`make deps` 通过 `npm --prefix web ci` 安装 Web 依赖，并下载 Go 模块。`make dev` 同时启动两个服务：Web 地址为 `http://localhost:5173`，API 地址为 `http://localhost:8080`。请打开 Web 地址，它会把 `/api` 请求转发给 API。首次启动会创建数据库和账号 `admin` / `admin123`。
 
-如果 8080 端口已被占用，在 `apps/api/.env` 中设置 `PORT`，并用对应的目标地址启动，例如 `VITE_API_PROXY_TARGET=http://localhost:8081 pnpm dev`。
+后端从仓库根目录读取 `.env`，`make dev` 运行后端时的工作目录也是仓库根目录。因此相对路径的 `DATABASE_URL` 按仓库根目录解析，从旧目录结构的 `.env` 沿用过来的相对路径现在会指向另一个文件。Web 的可选配置放在 `web/.env`。
 
-`pnpm build` 先构建 Web 应用，再生成 `apps/api/dist/webtotp`，这是同时提供 API 和 Web 应用的单个可执行文件。
+如果 8080 端口已被占用，在 `.env` 中设置 `PORT`，并用对应的目标地址启动，例如 `VITE_API_PROXY_TARGET=http://localhost:8081 make dev`。
+
+`make build` 先构建 Web 应用，再生成 `bin/webtotp`，这是同时提供 API 和 Web 应用的单个可执行文件。
 
 ## 🧪 测试
 
-运行指定应用的测试：
-
 ```bash
+# 全部测试
+make test
+
 # 后端测试（Go）
-pnpm --filter @webtotp/api test
+go test ./...
 
 # 前端测试
-pnpm --filter @webtotp/web test
+npm --prefix web test
 ```
+
+`make lint` 运行 `go vet`、`gofmt` 检查和 ESLint。
 
 ## 🤝 贡献
 
