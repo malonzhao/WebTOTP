@@ -575,6 +575,7 @@ func TestAPIConventions_LoginErrorLanguage(t *testing.T) {
 		{"no header", "", "Invalid username or password"},
 	}
 	for _, tc := range cases {
+		env.server.limiter.reset()
 		var headers []string
 		if tc.header != "" {
 			headers = []string{"Accept-Language", tc.header}

@@ -26,14 +26,14 @@
 
 ## 4. Login protection
 
-- [ ] 4.1 Implement client-address resolution from the peer address and `TRUSTED_PROXIES`. Verify with tests for no proxies, a trusted proxy chain, a forged header from an untrusted peer, and an unparsable header entry.
+- [x] 4.1 Implement client-address resolution from the peer address and `TRUSTED_PROXIES`. Verify with tests for no proxies, a trusted proxy chain, a forged header from an untrusted peer, and an unparsable header entry.
 - [ ] 4.2 Implement the in-memory login limiter (address window and username consecutive failures, 30 s doubling to 15 min, bounded maps, injectable clock) and return 429 with `Retry-After` before any password work. Verify with tests for the three throttling scenarios in the `user-auth` delta, map eviction at the bound, and that throttled attempts do not extend the lock.
-- [ ] 4.3 Always run one bcrypt comparison per non-throttled login, using a dummy cost-12 hash for unknown and disabled users, and write a structured warning per failed or throttled login with `username`, `client_ip`, and `reason`. Verify with tests that count comparisons through an injected verifier and inspect captured log records, including that the password never appears.
-- [ ] 4.4 Raise bcrypt cost to 12 and rehash on a successful login against a lower-cost hash. Verify with tests on a cost-10 hash from `testdata/legacy.db` that the stored hash changes to cost 12 and still verifies.
+- [x] 4.3 Always run one bcrypt comparison per non-throttled login, using a dummy cost-12 hash for unknown and disabled users, and write a structured warning per failed or throttled login with `username`, `client_ip`, and `reason`. Verify with tests that count comparisons through an injected verifier and inspect captured log records, including that the password never appears.
+- [x] 4.4 Raise bcrypt cost to 12 and rehash on a successful login against a lower-cost hash. Verify with tests on a cost-10 hash from `testdata/legacy.db` that the stored hash changes to cost 12 and still verifies.
 
 ## 5. Web delivery and headers
 
-- [ ] 5.1 Change the API header set to `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and add the web header set from design decision 7 to every `internal/webui` response, including errors. Verify with `go test ./internal/webui/... ./internal/httpapi/...` asserting the exact header values.
+- [x] 5.1 Change the API header set to `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and add the web header set from design decision 7 to every `internal/webui` response, including errors. Verify with `go test ./internal/webui/... ./internal/httpapi/...` asserting the exact header values.
 - [x] 5.2 Answer 404 for paths with a segment starting with `.` and for missing files under `/assets/`. Verify with webui tests for `/.env` in a `WEB_DIR`, `/assets/missing.js`, and an unchanged deep-link fallback.
 - [ ] 5.3 Move the theme script from `web/index.html` to `web/public/theme-init.js`, loaded synchronously in `<head>`. Verify with `npm --prefix web run build` that `dist/index.html` contains no inline script, and in the browser check of 8.2 that the theme does not flash.
 

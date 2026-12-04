@@ -5,7 +5,22 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 )
+
+// fastCost 是只检查格式与截断行为的测试使用的最低 bcrypt cost。
+const fastCost = bcrypt.MinCost
+
+// fastHash 以 fastCost 计算密码哈希。
+func fastHash(t *testing.T, password string) string {
+	t.Helper()
+	h, err := hashPassword(password, fastCost)
+	if err != nil {
+		t.Fatalf("hashPassword: %v", err)
+	}
+	return h
+}
 
 // golden 是测试所需的 golden.json 子集。
 type golden struct {
@@ -79,17 +94,11 @@ func TestGoldenCompareTable(t *testing.T) {
 }
 
 func TestHashPasswordFormatAndSalt(t *testing.T) {
-	first, err := HashPassword("admin123")
-	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
-	}
-	second, err := HashPassword("admin123")
-	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
-	}
+	first := fastHash(t, "admin123")
+	second := fastHash(t, "admin123")
 	for _, h := range []string{first, second} {
-		if !strings.HasPrefix(h, "$2b$10$") || len(h) != 60 {
-			t.Errorf("hash %q is not a $2b$10$ bcrypt hash", h)
+		if !strings.HasPrefix(h, "$2b$04$") || len(h) != 60 {
+			t.Errorf("hash %q is not a $2b$04$ bcrypt hash", h)
 		}
 		if !VerifyPassword(h, "admin123") {
 			t.Errorf("hash %q does not verify its password", h)
@@ -103,11 +112,69 @@ func TestHashPasswordFormatAndSalt(t *testing.T) {
 	}
 }
 
-func TestHashPasswordEmpty(t *testing.T) {
-	h, err := HashPassword("")
+// TestHashPasswordUsesCost12 确认 HashPassword 输出 cost 12 的 `$2b$` 哈希，PasswordHashCost 能读出该 cost 且哈希能校验同一密码。
+func TestHashPasswordUsesCost12(t *testing.T) {
+	t.Parallel()
+	if PasswordCost != 12 {
+		t.Fatalf("PasswordCost = %d, want 12", PasswordCost)
+	}
+	h, err := HashPassword("admin123")
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
+	if !strings.HasPrefix(h, "$2b$12$") || len(h) != 60 {
+		t.Fatalf("hash %q is not a $2b$12$ bcrypt hash", h)
+	}
+	if cost, err := PasswordHashCost(h); err != nil || cost != 12 {
+		t.Fatalf("PasswordHashCost = %d, %v; want 12", cost, err)
+	}
+	if !VerifyPassword(h, "admin123") {
+		t.Fatal("cost-12 hash does not verify its password")
+	}
+}
+
+// TestPasswordHashCost 确认能读出早期版本写入的 cost 10 哈希的 cost，并拒绝格式错误的哈希。
+func TestPasswordHashCost(t *testing.T) {
+	g := loadGolden(t)
+	for _, e := range g.Bcrypt {
+		if cost, err := PasswordHashCost(e.Hash); err != nil || cost != 10 {
+			t.Errorf("%s: PasswordHashCost = %d, %v; want 10", e.Label, cost, err)
+		}
+	}
+	if cost, err := PasswordHashCost(fastHash(t, "x")); err != nil || cost != fastCost {
+		t.Errorf("PasswordHashCost(fast hash) = %d, %v; want %d", cost, err, fastCost)
+	}
+	for _, bad := range []string{"", "plaintext", "$2b$"} {
+		if _, err := PasswordHashCost(bad); err == nil {
+			t.Errorf("PasswordHashCost(%q) succeeded", bad)
+		}
+	}
+}
+
+// TestDummyPasswordHash 确认 dummy 哈希是 cost 12 的合法 `$2b$` 哈希、进程内只生成一次，且不会被常见密码匹配。
+func TestDummyPasswordHash(t *testing.T) {
+	t.Parallel()
+	first, err := DummyPasswordHash()
+	if err != nil {
+		t.Fatalf("DummyPasswordHash: %v", err)
+	}
+	second, err := DummyPasswordHash()
+	if err != nil {
+		t.Fatalf("DummyPasswordHash: %v", err)
+	}
+	if first != second {
+		t.Fatal("DummyPasswordHash returned two different hashes")
+	}
+	if !strings.HasPrefix(first, "$2b$12$") || len(first) != 60 {
+		t.Fatalf("dummy hash %q is not a $2b$12$ bcrypt hash", first)
+	}
+	if cost, err := PasswordHashCost(first); err != nil || cost != PasswordCost {
+		t.Fatalf("dummy hash cost = %d, %v; want %d", cost, err, PasswordCost)
+	}
+}
+
+func TestHashPasswordEmpty(t *testing.T) {
+	h := fastHash(t, "")
 	if !VerifyPassword(h, "") || VerifyPassword(h, "x") {
 		t.Error("empty password hash does not behave as expected")
 	}
@@ -118,10 +185,7 @@ func TestHashPasswordLongInputsTruncateAt72Bytes(t *testing.T) {
 	for _, n := range []int{73, 100} {
 		password := base[:n]
 		prefix := password[:72]
-		h, err := HashPassword(password)
-		if err != nil {
-			t.Fatalf("HashPassword(%d bytes): %v", n, err)
-		}
+		h := fastHash(t, password)
 		if !VerifyPassword(h, password) {
 			t.Errorf("%d bytes: hash does not verify the full password", n)
 		}
@@ -131,10 +195,7 @@ func TestHashPasswordLongInputsTruncateAt72Bytes(t *testing.T) {
 		if VerifyPassword(h, password[:71]) {
 			t.Errorf("%d bytes: hash verifies a 71-byte prefix", n)
 		}
-		prefixHash, err := HashPassword(prefix)
-		if err != nil {
-			t.Fatalf("HashPassword(72 bytes): %v", err)
-		}
+		prefixHash := fastHash(t, prefix)
 		if !VerifyPassword(prefixHash, password) {
 			t.Errorf("%d bytes: 72-byte prefix hash does not verify the full password", n)
 		}
@@ -144,17 +205,11 @@ func TestHashPasswordLongInputsTruncateAt72Bytes(t *testing.T) {
 func TestHashPasswordLongPasswordMatchesPrefixHash(t *testing.T) {
 	password := strings.Repeat("0123456789", 30)
 	prefix := password[:72]
-	long, err := HashPassword(password)
-	if err != nil {
-		t.Fatalf("HashPassword(300 bytes): %v", err)
-	}
-	short, err := HashPassword(prefix)
-	if err != nil {
-		t.Fatalf("HashPassword(72 bytes): %v", err)
-	}
+	long := fastHash(t, password)
+	short := fastHash(t, prefix)
 	for _, h := range []string{long, short} {
-		if !strings.HasPrefix(h, "$2b$10$") || len(h) != 60 {
-			t.Errorf("hash %q is not a $2b$10$ bcrypt hash", h)
+		if !strings.HasPrefix(h, "$2b$04$") || len(h) != 60 {
+			t.Errorf("hash %q is not a $2b$04$ bcrypt hash", h)
 		}
 	}
 	if !VerifyPassword(long, prefix) {
@@ -169,10 +224,7 @@ func TestHashPasswordLongPasswordMatchesPrefixHash(t *testing.T) {
 }
 
 func TestVerifyPasswordAcceptsBothVersions(t *testing.T) {
-	h, err := HashPassword("admin123")
-	if err != nil {
-		t.Fatalf("HashPassword: %v", err)
-	}
+	h := fastHash(t, "admin123")
 	legacy := "$2a$" + h[4:]
 	if !VerifyPassword(h, "admin123") || !VerifyPassword(legacy, "admin123") {
 		t.Error("$2a$ and $2b$ forms of the same hash do not both verify")

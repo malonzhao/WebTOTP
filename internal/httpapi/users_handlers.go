@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/malonzhao/WebTOTP/internal/auth"
 	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
@@ -36,13 +35,13 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, user sto
 	if next != confirm {
 		return badRequestText(passwordRejectedMessage)
 	}
-	if !auth.VerifyPassword(user.PasswordHash, current) {
+	if !s.verifyPassword(user.PasswordHash, current) {
 		return unauthorized("Invalid current password")
 	}
-	if auth.VerifyPassword(user.PasswordHash, next) {
+	if s.verifyPassword(user.PasswordHash, next) {
 		return badRequestText(passwordRejectedMessage)
 	}
-	hash, err := auth.HashPassword(next)
+	hash, err := s.hashPassword(next)
 	if err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}

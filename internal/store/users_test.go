@@ -68,8 +68,22 @@ func TestUserUpdatesBumpUpdatedAt(t *testing.T) {
 					func(u User) bool { return u.RefreshToken != nil && *u.RefreshToken == HashRefreshToken(token) }},
 				{"clear refresh token", func() error { return db.SetRefreshToken(ctx, admin.ID, nil) },
 					func(u User) bool { return u.RefreshToken == nil }},
-				{"update password", func() error { return db.UpdatePassword(ctx, admin.ID, "new-hash") },
-					func(u User) bool { return u.PasswordHash == "new-hash" && u.TokenVersion == 0 }},
+				{"set refresh token at version", func() error {
+					ok, err := db.SetRefreshTokenIfVersion(ctx, admin.ID, admin.TokenVersion, "versioned-token")
+					if err == nil && !ok {
+						return errors.New("SetRefreshTokenIfVersion missed the current version")
+					}
+					return err
+				}, func(u User) bool {
+					return u.RefreshToken != nil && *u.RefreshToken == HashRefreshToken("versioned-token")
+				}},
+				{"replace password hash", func() error {
+					ok, err := db.ReplacePasswordHash(ctx, admin.ID, admin.PasswordHash, "new-hash")
+					if err == nil && !ok {
+						return errors.New("ReplacePasswordHash missed the current hash")
+					}
+					return err
+				}, func(u User) bool { return u.PasswordHash == "new-hash" && u.TokenVersion == 0 }},
 				{"update username", func() error {
 					u, err := db.UpdateUsername(ctx, admin.ID, "root")
 					if err == nil && (u.Username != "root" || !u.UpdatedAt.Equal(clock.Now())) {
@@ -109,13 +123,14 @@ func TestUserUpdatesUnknownAndConflict(t *testing.T) {
 	ctx := context.Background()
 	const unknown = "cunknown000000000000000000"
 	token := "x"
-	for name, err := range map[string]error{
-		"set refresh token": db.SetRefreshToken(ctx, unknown, &token),
-		"update password":   db.UpdatePassword(ctx, unknown, "h"),
-	} {
-		if !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s on unknown user: err = %v", name, err)
-		}
+	if err := db.SetRefreshToken(ctx, unknown, &token); !errors.Is(err, ErrNotFound) {
+		t.Errorf("set refresh token on unknown user: err = %v", err)
+	}
+	if ok, err := db.SetRefreshTokenIfVersion(ctx, unknown, 0, token); err != nil || ok {
+		t.Errorf("set refresh token at version on unknown user = %v, %v; want false, nil", ok, err)
+	}
+	if ok, err := db.ReplacePasswordHash(ctx, unknown, "", "h"); err != nil || ok {
+		t.Errorf("replace password hash on unknown user = %v, %v; want false, nil", ok, err)
 	}
 	if _, err := db.UpdateUsername(ctx, unknown, "nobody"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("update username on unknown user: err = %v", err)
@@ -402,5 +417,72 @@ func TestChangePassword(t *testing.T) {
 	}
 	if other := tokenVersionOf(t, db, legacyAdminID); other != 0 {
 		t.Fatalf("admin tokenVersion = %d, want 0", other)
+	}
+}
+
+// TestSetRefreshTokenIfVersion 确认登录写入只在 tokenVersion 仍等于登录时读到的值时生效，并发的改密或登出提交后不再写入。
+func TestSetRefreshTokenIfVersion(t *testing.T) {
+	clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+	db := openLegacy(t, clock)
+	ctx := context.Background()
+	ok, err := db.SetRefreshTokenIfVersion(ctx, legacyAliceID, 0, "first-login")
+	if err != nil || !ok {
+		t.Fatalf("SetRefreshTokenIfVersion = %v, %v; want true, nil", ok, err)
+	}
+	if stored, ok := storedRefreshToken(t, db, legacyAliceID); !ok || stored != HashRefreshToken("first-login") {
+		t.Fatalf("stored refresh token = %q, want the hash of first-login", stored)
+	}
+	if ok, err := db.RevokeRefreshToken(ctx, legacyAliceID, "first-login"); err != nil || !ok {
+		t.Fatalf("RevokeRefreshToken = %v, %v", ok, err)
+	}
+	before := snapshotTable(t, db, "users")
+	clock.Advance(time.Minute)
+	if ok, err := db.SetRefreshTokenIfVersion(ctx, legacyAliceID, 0, "stale-login"); err != nil || ok {
+		t.Fatalf("SetRefreshTokenIfVersion with a stale version = %v, %v; want false, nil", ok, err)
+	}
+	if after := snapshotTable(t, db, "users"); strings.Join(after, "\n") != strings.Join(before, "\n") {
+		t.Fatalf("a stale login changed the users table:\n%v\n%v", before, after)
+	}
+	if ok, err := db.SetRefreshTokenIfVersion(ctx, legacyAliceID, 1, "current-login"); err != nil || !ok {
+		t.Fatalf("SetRefreshTokenIfVersion with the current version = %v, %v; want true, nil", ok, err)
+	}
+	if v := tokenVersionOf(t, db, legacyAliceID); v != 1 {
+		t.Fatalf("tokenVersion = %d, want 1", v)
+	}
+}
+
+// TestReplacePasswordHashAfterPasswordChange 确认重哈希只替换登录时读到的旧哈希：改密先提交后，迟到的重哈希写入不会把旧密码写回去。
+func TestReplacePasswordHashAfterPasswordChange(t *testing.T) {
+	clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+	db := openLegacy(t, clock)
+	ctx := context.Background()
+	read, err := db.UserByID(ctx, legacyAliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.ChangePassword(ctx, legacyAliceID, read.TokenVersion, "changed-hash", "after-change"); err != nil || !ok {
+		t.Fatalf("ChangePassword = %v, %v", ok, err)
+	}
+	before := snapshotTable(t, db, "users")
+	clock.Advance(time.Minute)
+	ok, err := db.ReplacePasswordHash(ctx, legacyAliceID, read.PasswordHash, "rehashed-old-password")
+	if err != nil || ok {
+		t.Fatalf("ReplacePasswordHash after a password change = %v, %v; want false, nil", ok, err)
+	}
+	if after := snapshotTable(t, db, "users"); strings.Join(after, "\n") != strings.Join(before, "\n") {
+		t.Fatalf("a stale rehash changed the users table:\n%v\n%v", before, after)
+	}
+	u, err := db.UserByID(ctx, legacyAliceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.PasswordHash != "changed-hash" || u.TokenVersion != read.TokenVersion+1 {
+		t.Fatalf("after a stale rehash: password %q, version %d", u.PasswordHash, u.TokenVersion)
+	}
+	if ok, err := db.ReplacePasswordHash(ctx, legacyAliceID, "changed-hash", "rehashed-new-password"); err != nil || !ok {
+		t.Fatalf("ReplacePasswordHash with the current hash = %v, %v; want true, nil", ok, err)
+	}
+	if v := tokenVersionOf(t, db, legacyAliceID); v != read.TokenVersion+1 {
+		t.Fatalf("rehash changed tokenVersion to %d", v)
 	}
 }

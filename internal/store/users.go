@@ -69,6 +69,14 @@ func (db *DB) SetRefreshToken(ctx context.Context, id string, token *string) err
 	return checkAffected(res, err, "set refresh token of user %q", id)
 }
 
+// SetRefreshTokenIfVersion 仅当用户的 tokenVersion 等于 version 时把 refreshToken 设为 token 的哈希并更新 updatedAt，返回是否命中。
+func (db *DB) SetRefreshTokenIfVersion(ctx context.Context, id string, version int64, token string) (bool, error) {
+	res, err := db.sql.ExecContext(ctx,
+		`UPDATE "users" SET "refreshToken" = ?, "updatedAt" = ? WHERE "id" = ? AND "tokenVersion" = ?`,
+		HashRefreshToken(token), db.now().UnixMilli(), id, version)
+	return affectedAny(res, err, "set refresh token of user %q", id)
+}
+
 // ReplaceRefreshToken 仅当用户存储的 refreshToken 等于 current 的哈希且 tokenVersion 等于 version 时把它换成 next 的哈希并更新 updatedAt，返回是否发生了替换。
 func (db *DB) ReplaceRefreshToken(ctx context.Context, id string, version int64, current, next string) (bool, error) {
 	res, err := db.sql.ExecContext(ctx,
@@ -93,10 +101,12 @@ func (db *DB) ChangePassword(ctx context.Context, id string, expectedVersion int
 	return affectedAny(res, err, "change password of user %q", id)
 }
 
-// UpdatePassword 更新用户的密码哈希与 updatedAt，不改变 tokenVersion。
-func (db *DB) UpdatePassword(ctx context.Context, id, passwordHash string) error {
-	res, err := db.sql.ExecContext(ctx, `UPDATE "users" SET "password" = ?, "updatedAt" = ? WHERE "id" = ?`, passwordHash, db.now().UnixMilli(), id)
-	return checkAffected(res, err, "update password of user %q", id)
+// ReplacePasswordHash 仅当用户存储的密码哈希仍等于 current 时把它换成 next 并更新 updatedAt，不改变 tokenVersion，返回是否发生了替换。
+func (db *DB) ReplacePasswordHash(ctx context.Context, id, current, next string) (bool, error) {
+	res, err := db.sql.ExecContext(ctx,
+		`UPDATE "users" SET "password" = ?, "updatedAt" = ? WHERE "id" = ? AND "password" = ?`,
+		next, db.now().UnixMilli(), id, current)
+	return affectedAny(res, err, "replace password hash of user %q", id)
 }
 
 // UpdateUsername 更新用户名与 updatedAt 并返回更新后的用户，重名时返回 ErrConflict。

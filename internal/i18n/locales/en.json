@@ -7,7 +7,8 @@
     "token_expired": "Token expired",
     "password_updated": "Password updated successfully",
     "invalid_current_password": "Invalid current password",
-    "password_too_weak": "Password is too weak"
+    "password_too_weak": "Password is too weak",
+    "too_many_attempts": "Too many login attempts, please try again later"
   },
   "platforms": {
     "not_found": "Platform not found",

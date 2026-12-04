@@ -653,7 +653,7 @@ func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars m
 	return replayResult{status: resp.StatusCode, header: resp.Header, body: string(data)}
 }
 
-// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs、intendedHeaderChanges、intendedClaimAdditions 与 sessionEnds 中声明的；声明了差异的交互不提供捕获。
+// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，每条交互前清空登录限流记录，差异必须且只能是 expectedDiffs、intendedHeaderChanges、intendedClaimAdditions 与 sessionEnds 中声明的；声明了差异的交互不提供捕获。
 func TestContractReplay(t *testing.T) {
 	cf := loadContract(t)
 	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
@@ -671,6 +671,7 @@ func TestContractReplay(t *testing.T) {
 	exact := 0
 	for _, ex := range cf.Exchanges {
 		seen[ex.Name] = true
+		env.server.limiter.reset()
 		env.clock.Advance(time.Duration(ex.WaitBeforeMs)*time.Millisecond + replayStep)
 		got := send(t, client, srv.URL, ex, vars)
 		recordedHeaders := withIntendedHeaderChanges(t, ex.Response.Headers)

@@ -22,6 +22,7 @@ import (
 	"github.com/malonzhao/WebTOTP/internal/i18n"
 	"github.com/malonzhao/WebTOTP/internal/secretbox"
 	"github.com/malonzhao/WebTOTP/internal/store"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // legacyDBPath 是只读夹具 legacy.db 的位置。
@@ -174,6 +175,21 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// testHashPassword 以 bcrypt 最低 cost 计算 `$2b$` 格式的密码哈希，供不检查 cost 的测试快速建库与改密。
+func testHashPassword(password string) (string, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		return "", err
+	}
+	hash[2] = 'b'
+	return string(hash), nil
+}
+
+// testDummyPasswordHash 是测试环境默认注入的低 cost dummy 哈希，进程内只生成一次。
+var testDummyPasswordHash = sync.OnceValues(func() (string, error) {
+	return testHashPassword("test-dummy-password-never-submitted")
+})
+
 // envOptions 是 newEnv 的可选项。
 type envOptions struct {
 	fresh          bool
@@ -182,6 +198,7 @@ type envOptions struct {
 	web            http.Handler
 	start          time.Time
 	equalSecrets   bool
+	configure      func(*Deps)
 }
 
 // testEnv 是一个处理器测试环境：数据库副本、假时钟、令牌、日志与处理器。
@@ -196,6 +213,7 @@ type testEnv struct {
 	box     *secretbox.Box
 	logs    *syncBuffer
 	deps    Deps
+	server  *server
 	handler http.Handler
 }
 
@@ -218,7 +236,7 @@ func newEnv(t *testing.T, opts envOptions) *testEnv {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Prepare(context.Background(), store.PrepareOptions{HashPassword: auth.HashPassword}); err != nil {
+	if err := db.Prepare(context.Background(), store.PrepareOptions{HashPassword: testHashPassword}); err != nil {
 		t.Fatalf("prepare store: %v", err)
 	}
 	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
@@ -249,20 +267,32 @@ func newEnv(t *testing.T, opts envOptions) *testEnv {
 	if err != nil {
 		t.Fatalf("i18n: %v", err)
 	}
+	dummy, err := testDummyPasswordHash()
+	if err != nil {
+		t.Fatalf("dummy password hash: %v", err)
+	}
 	logs := &syncBuffer{}
 	deps := Deps{
-		Store:       db,
-		Tokens:      tokens,
-		Box:         box,
-		Catalog:     catalog,
-		FrontendURL: opts.frontendURL,
-		Now:         clock.Now,
-		Logger:      slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Web:         opts.web,
+		Store:             db,
+		Tokens:            tokens,
+		Box:               box,
+		Catalog:           catalog,
+		FrontendURL:       opts.frontendURL,
+		Now:               clock.Now,
+		Logger:            slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Web:               opts.web,
+		HashPassword:      testHashPassword,
+		PasswordCost:      bcrypt.MinCost,
+		DummyPasswordHash: dummy,
 	}
+	if opts.configure != nil {
+		opts.configure(&deps)
+	}
+	srv := newServer(deps)
+	srv.register()
 	return &testEnv{
 		t: t, golden: g, path: path, db: db, raw: raw, clock: clock, tokens: tokens, box: box,
-		logs: logs, deps: deps, handler: New(deps),
+		logs: logs, deps: deps, server: srv, handler: srv.handler(deps.Web),
 	}
 }
 

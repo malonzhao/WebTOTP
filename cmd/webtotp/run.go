@@ -249,14 +249,20 @@ func newHandler(cfg config.Config, db *store.DB, web http.Handler, logger *slog.
 		RefreshSecret:         cfg.JWTRefreshSecret,
 		AccessLifetimeSeconds: config.TokenLifetimeSeconds(cfg.AccessTokenTTL),
 	})
+	dummy, err := auth.DummyPasswordHash()
+	if err != nil {
+		return nil, err
+	}
 	return httpapi.New(httpapi.Deps{
-		Store:       db,
-		Tokens:      tokens,
-		Box:         box,
-		Catalog:     catalog,
-		FrontendURL: cfg.FrontendURL,
-		Logger:      logger,
-		Web:         web,
+		Store:             db,
+		Tokens:            tokens,
+		Box:               box,
+		Catalog:           catalog,
+		FrontendURL:       cfg.FrontendURL,
+		Logger:            logger,
+		Web:               web,
+		TrustedProxies:    cfg.TrustedProxies,
+		DummyPasswordHash: dummy,
 	}), nil
 }
 
