@@ -1,0 +1,57 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: First-run initialization
+When the database has no application tables, the system SHALL create the `users`, `platforms`, and `user_platforms` tables as v1.1.0 did plus later migrations' columns, then a user `admin` and the platforms `GitHub`, `Google`, `Microsoft`, and `Facebook`, before accepting requests. The `admin` password SHALL be `ADMIN_PASSWORD` when set, otherwise a generated random password of at least 20 characters logged once.
+
+#### Scenario: Empty data volume
+- **WHEN** the server starts with an empty data directory and `ADMIN_PASSWORD` set to a value of at least 12 characters
+- **THEN** the database file is created, and a login as `admin` with that value succeeds and lists four platforms
+
+#### Scenario: Empty data volume without an administrator password
+- **WHEN** the server starts with an empty data directory and no `ADMIN_PASSWORD`
+- **THEN** the log contains exactly one entry with a generated password, a login as `admin` with it succeeds, and a login with `admin123` fails
+
+#### Scenario: Administrator password too short
+- **WHEN** the server starts with an empty data directory and `ADMIN_PASSWORD` shorter than 12 characters
+- **THEN** the process exits with a non-zero status and a message naming `ADMIN_PASSWORD`, and no application tables are created
+
+#### Scenario: Administrator password on an initialized database
+- **WHEN** the server starts on a database that already has application tables and `ADMIN_PASSWORD` is set
+- **THEN** no stored password changes, and the log notes that `ADMIN_PASSWORD` was ignored
+
+### Requirement: Databases from earlier releases are adopted without conversion
+The system SHALL start on a database created by v1.1.0 or v1.2.0 without any manual step, SHALL keep its existing tables, indexes, rows, and v1.1.0's `_prisma_migrations` records, and SHALL serve all of its users, platforms, and bindings. At startup the system SHALL only add columns with defaults and clear stored refresh tokens, so that every user signs in again once.
+
+#### Scenario: In-place upgrade
+- **WHEN** the server starts on a database last used by v1.1.0 or v1.2.0
+- **THEN** every existing user can sign in with their existing password, every platform and binding is listed, and the code for each binding equals the code that release produces at the same instant
+
+#### Scenario: Startup leaves existing data untouched
+- **WHEN** the server starts on a database from v1.2.0 and then stops without receiving requests
+- **THEN** every user's stored refresh token is empty, and apart from that and the added columns the rows of `users`, `platforms`, `user_platforms`, and `_prisma_migrations` are identical to before
+
+### Requirement: Upgraded databases remain usable by the previous release
+After this system has read and written a database, the previously published release (v1.2.0) SHALL be able to start on that database and serve all of its data, including records created by this system. The system SHALL keep the database in rollback-journal mode as a single file.
+
+#### Scenario: Rollback after use
+- **WHEN** an upgraded deployment creates a platform and a binding, changes the password, and is then switched back to the v1.2.0 image with the same configuration
+- **THEN** v1.2.0 starts, the user signs in with the changed password, and the new platform and binding are listed and produce correct codes
+
+#### Scenario: No write-ahead log files
+- **WHEN** the server has been running and handling writes
+- **THEN** the data directory contains no `-wal` or `-shm` companion files after shutdown
+
+## ADDED Requirements
+
+### Requirement: Database files are private to the server
+The system SHALL create the database's parent directory with mode `0700` and the database file with mode `0600`. When an existing database file owned by the server's user grants access to group or others, the system SHALL remove that access at startup, and SHALL log a warning when it cannot.
+
+#### Scenario: New data directory
+- **WHEN** the server starts with a database path whose directory does not exist
+- **THEN** the directory is created with mode `0700` and the database file with mode `0600`
+
+#### Scenario: Existing world-readable database
+- **WHEN** the server starts on an existing database file with mode `0644` owned by the server's user
+- **THEN** the file's mode is `0600` after startup
