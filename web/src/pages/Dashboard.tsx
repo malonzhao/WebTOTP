@@ -16,6 +16,7 @@ import UserSettingsDropdown from "../components/common/UserSettingsDropdown";
 import { UserSettingsForm } from "../components/auth/UserSettingsForm";
 import { Modal } from "../components/common/Modal";
 import { FormErrors } from "../components/common/FormErrors";
+import { FloatingActionButton } from "../components/common/FloatingActionButton";
 
 const emptyBinding = { platformId: "", accountName: "", secret: "" };
 
@@ -73,6 +74,8 @@ export default function Dashboard() {
   const [inlinePlatformName, setInlinePlatformName] = useState("");
   const [showInlinePlatform, setShowInlinePlatform] = useState(false);
   const [inlineError, setInlineError] = useState("");
+  const [manualRefreshPending, setManualRefreshPending] = useState(false);
+  const manualRefreshRef = useRef(false);
 
   useEffect(() => {
     void loadPlatforms();
@@ -133,6 +136,17 @@ export default function Dashboard() {
     setErrors({});
     setFormError("");
     setBindOpen(true);
+  };
+  const refreshAll = async () => {
+    if (manualRefreshRef.current || !userPlatforms.length) return;
+    manualRefreshRef.current = true;
+    setManualRefreshPending(true);
+    try {
+      await refreshOTPs(userPlatforms.map((item) => item.id));
+    } finally {
+      manualRefreshRef.current = false;
+      setManualRefreshPending(false);
+    }
   };
   const closeBinding = () => {
     setBindOpen(false);
@@ -279,22 +293,33 @@ export default function Dashboard() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-semibold">
-              {t("dashboard.boundPlatforms")}
-            </h2>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-              {t("dashboard.subtitle")}
-            </p>
-          </div>
-          <button
-            className="btn-primary inline-flex items-center gap-2"
-            onClick={openBinding}
-          >
-            <PlusIcon className="h-5 w-5" aria-hidden="true" />
-            {t("dashboard.bindPlatform")}
-          </button>
+        <div className="mb-5">
+          <h2 className="text-xl font-semibold">
+            {t("dashboard.boundPlatforms")}
+          </h2>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+            {t("dashboard.subtitle")}
+          </p>
+        </div>
+        <div
+          role="group"
+          aria-label={t("dashboard.pageActions")}
+          className="pointer-events-none fixed bottom-4 right-4 z-10 flex flex-col items-center gap-3 sm:bottom-6 sm:right-6"
+        >
+          <FloatingActionButton
+            label={t("dashboard.refreshAllCodes")}
+            icon={ArrowPathIcon}
+            variant="secondary"
+            unavailable={userPlatforms.length === 0}
+            busy={manualRefreshPending}
+            onActivate={() => void refreshAll()}
+          />
+          <FloatingActionButton
+            label={t("dashboard.bindPlatform")}
+            icon={PlusIcon}
+            variant="primary"
+            onActivate={openBinding}
+          />
         </div>
         <label htmlFor="account-search" className="sr-only">
           {t("dashboard.searchAccounts")}
@@ -383,22 +408,7 @@ export default function Dashboard() {
                         aria-hidden="true"
                       />
                     </Menu.Button>
-                    <Menu.Items className="absolute right-0 z-10 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-600 dark:bg-gray-800">
-                      <Menu.Item>
-                        {({ active }) => (
-                          <button
-                            className={`menu-action ${active ? "bg-gray-100 dark:bg-gray-700" : ""}`}
-                            disabled={refreshingPlatforms.has(item.id)}
-                            onClick={() => void refreshOTPs([item.id])}
-                          >
-                            <ArrowPathIcon
-                              className="h-4 w-4"
-                              aria-hidden="true"
-                            />
-                            {t("dashboard.refreshOTP")}
-                          </button>
-                        )}
-                      </Menu.Item>
+                    <Menu.Items className="absolute right-0 z-20 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-600 dark:bg-gray-800">
                       <Menu.Item>
                         {({ active }) => (
                           <button
@@ -470,12 +480,14 @@ export default function Dashboard() {
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
               {t(search ? "dashboard.trySearch" : "dashboard.emptyHint")}
             </p>
-            <button
-              className="btn-primary mt-4"
-              onClick={search ? () => setSearch("") : openBinding}
-            >
-              {t(search ? "dashboard.clearSearch" : "dashboard.bindPlatform")}
-            </button>
+            {search && (
+              <button
+                className="btn-primary mt-4"
+                onClick={() => setSearch("")}
+              >
+                {t("dashboard.clearSearch")}
+              </button>
+            )}
           </div>
         )}
         {hasMore && (
