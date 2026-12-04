@@ -34,7 +34,7 @@
 ## 5. Web delivery and headers
 
 - [ ] 5.1 Change the API header set to `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and add the web header set from design decision 7 to every `internal/webui` response, including errors. Verify with `go test ./internal/webui/... ./internal/httpapi/...` asserting the exact header values.
-- [ ] 5.2 Answer 404 for paths with a segment starting with `.` and for missing files under `/assets/`. Verify with webui tests for `/.env` in a `WEB_DIR`, `/assets/missing.js`, and an unchanged deep-link fallback.
+- [x] 5.2 Answer 404 for paths with a segment starting with `.` and for missing files under `/assets/`. Verify with webui tests for `/.env` in a `WEB_DIR`, `/assets/missing.js`, and an unchanged deep-link fallback.
 - [ ] 5.3 Move the theme script from `web/index.html` to `web/public/theme-init.js`, loaded synchronously in `<head>`. Verify with `npm --prefix web run build` that `dist/index.html` contains no inline script, and in the browser check of 8.2 that the theme does not flash.
 
 ## 6. Key rotation

@@ -18,9 +18,6 @@ import (
 // indexName 是 Web 产物入口页的文件名。
 const indexName = "index.html"
 
-// placeholderName 是内嵌目录中占位文件的文件名。
-const placeholderName = ".gitkeep"
-
 // assetsPrefix 是带内容哈希、可长期缓存的文件所在目录前缀。
 const assetsPrefix = "assets/"
 
@@ -29,6 +26,17 @@ const indexCacheControl = "no-cache"
 
 // assetsCacheControl 是 assets 目录下文件的缓存策略。
 const assetsCacheControl = "public, max-age=31536000, immutable"
+
+// contentSecurityPolicy 是 Web 页面所有响应携带的内容安全策略。
+const contentSecurityPolicy = "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self' data:; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'"
+
+// securityHeaders 是 Web 页面所有响应（含错误响应）都携带的安全响应头。
+var securityHeaders = [][2]string{
+	{"Content-Security-Policy", contentSecurityPolicy},
+	{"X-Frame-Options", "DENY"},
+	{"X-Content-Type-Options", "nosniff"},
+	{"Referrer-Policy", "no-referrer"},
+}
 
 // bundle 是构建时内嵌的 Web 产物目录。
 //
@@ -101,8 +109,9 @@ func hasIndex(fsys fs.FS) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// ServeHTTP 返回请求路径对应的普通文件，否则返回 index.html。
+// ServeHTTP 返回请求路径对应的普通文件，点段路径与 assets 下未命中的路径返回 404，其余未命中时返回 index.html。
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setSecurityHeaders(w.Header())
 	cleaned := path.Clean("/" + r.URL.Path)
 	if isAPIPath(r.URL.Path) || isAPIPath(cleaned) || !h.available {
 		writeError(w, r, http.StatusNotFound)
@@ -113,10 +122,35 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusMethodNotAllowed)
 		return
 	}
+	if hasDotSegment(cleaned) {
+		writeError(w, r, http.StatusNotFound)
+		return
+	}
 	if name, ok := assetName(r.URL.Path, cleaned); ok && h.serveAsset(w, r, name) {
 		return
 	}
+	if strings.HasPrefix(cleaned, "/"+assetsPrefix) {
+		writeError(w, r, http.StatusNotFound)
+		return
+	}
 	h.serveIndex(w, r)
+}
+
+// setSecurityHeaders 把 Web 页面的安全响应头写入 header。
+func setSecurityHeaders(header http.Header) {
+	for _, kv := range securityHeaders {
+		header.Set(kv[0], kv[1])
+	}
+}
+
+// hasDotSegment 判断路径中是否有以 "." 开头的段。
+func hasDotSegment(p string) bool {
+	for _, segment := range strings.Split(p, "/") {
+		if strings.HasPrefix(segment, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // serveAsset 在 name 是普通文件时返回该文件并报告 true，否则不写响应并报告 false。
@@ -191,13 +225,13 @@ func readSeeker(f fs.File) (io.ReadSeeker, error) {
 	return bytes.NewReader(data), nil
 }
 
-// assetName 把请求路径转换为 fs.FS 中的文件名，路径非法、指向根或入口页、指向占位文件时报告 false。
+// assetName 把请求路径转换为 fs.FS 中的文件名，路径非法、指向根或入口页、含点段时报告 false。
 func assetName(raw, cleaned string) (string, bool) {
-	if strings.ContainsAny(raw, "\\\x00") {
+	if strings.ContainsAny(raw, "\\\x00") || hasDotSegment(cleaned) {
 		return "", false
 	}
 	name := strings.TrimPrefix(cleaned, "/")
-	if name == "" || name == indexName || name == placeholderName || !fs.ValidPath(name) {
+	if name == "" || name == indexName || !fs.ValidPath(name) {
 		return "", false
 	}
 	return name, true
