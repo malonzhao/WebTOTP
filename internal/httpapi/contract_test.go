@@ -2,13 +2,16 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -307,6 +310,10 @@ const (
 	jsonText  = "invalid JSON 400 text"
 	fromRow4  = "consequence of decision 4 row 4 at platform-rename-extra-field: the rename succeeded"
 	emptyBody = ""
+
+	earlierReleaseToken = "user-auth “Tokens issued by an earlier release”: a v1.2.0 token has no typ, jti, or sv and is rejected with 401; the replay no longer writes its hash back as the stored refresh token"
+	passwordChangeBody  = "user-account “Change password”: the response adds a new accessToken and refreshToken after message for the client that made the change"
+	limitCap            = "api-conventions “Malformed requests are rejected with status 400”: limit greater than 100 is rejected"
 )
 
 // validationBody 返回 message 为字符串数组的 400 响应体文本。
@@ -318,11 +325,15 @@ func validationBody(messages ...string) string {
 // invalidJSONBody 是非法 JSON 时的期望响应体，message 文本不要求与 V8 相同。
 var invalidJSONBody = `{"message":"` + anyString + `","error":"Bad Request","statusCode":400}`
 
-// pageBody 与 limitBody 是分页参数不合法时的期望响应体。
+// pageBody、limitBody 与 limitCapBody 是分页参数不合法时的期望响应体。
 var (
-	pageBody  = validationBody("page must be a positive integer")
-	limitBody = validationBody("limit must be a positive integer")
+	pageBody     = validationBody("page must be a positive integer")
+	limitBody    = validationBody("limit must be a positive integer")
+	limitCapBody = validationBody("limit must not be greater than 100")
 )
+
+// guardRejectionBody 是 bearer 鉴权失败时的响应体文本。
+const guardRejectionBody = `{"message":"Unauthorized","statusCode":401}`
 
 // expectedDiffs 是重放中允许且必须出现的全部差异，键为交互名。
 var expectedDiffs = map[string]expectedDiff{
@@ -373,6 +384,210 @@ var expectedDiffs = map[string]expectedDiff{
 	"binding-create-missing-account-name": {400, validationBody("Account name must be a string"), row1},
 	"binding-create-missing-secret":       {400, validationBody("OTP secret must be a string"), row1},
 	"binding-create-numeric-secret":       {400, validationBody("OTP secret must be a string"), row1},
+	"refresh-alice-golden-token":          {401, `{"message":"Invalid token","error":"Unauthorized","statusCode":401}`, earlierReleaseToken},
+	"profile-alice-golden-token":          {401, guardRejectionBody, earlierReleaseToken},
+	"password-success-weak": {200,
+		`{"message":"Password updated successfully","accessToken":"` + anyString + `","refreshToken":"` + anyString + `"}`, passwordChangeBody},
+	"platforms-list-limit-1000": {400, limitCapBody, limitCap},
+}
+
+// headerChange 是一个响应头相对录制的有意改变：录制值、Go 的取值与原因。
+type headerChange struct {
+	recorded string
+	want     string
+	reason   string
+}
+
+// intendedHeaderChanges 是每个 API 响应上相对 v1.1.0 有意改变的响应头，键为小写头名。
+var intendedHeaderChanges = map[string]headerChange{
+	"content-security-policy": {
+		recorded: "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+		want:     "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'none';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+		reason:   "api-conventions “API response headers”: framing is refused entirely, so frame-ancestors is 'none' instead of 'self'; every other directive is unchanged",
+	},
+	"x-frame-options": {
+		recorded: "SAMEORIGIN",
+		want:     "DENY",
+		reason:   "api-conventions “API response headers”: framing is refused entirely, so X-Frame-Options is DENY instead of SAMEORIGIN",
+	},
+}
+
+// withIntendedHeaderChanges 返回把录制响应头中 intendedHeaderChanges 所列的录制值换成 Go 取值后的副本，录制值与声明不符时测试失败。
+func withIntendedHeaderChanges(t *testing.T, recorded map[string]string) map[string]string {
+	t.Helper()
+	out := make(map[string]string, len(recorded))
+	for k, v := range recorded {
+		if change, ok := intendedHeaderChanges[k]; ok {
+			if v != change.recorded {
+				t.Errorf("recorded header %s = %q, but the declared change expects %q", k, v, change.recorded)
+			}
+			v = change.want
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// intendedClaimAdditions 是相对 v1.1.0 令牌 payload 有意新增的声明及其原因。
+var intendedClaimAdditions = map[string]string{
+	"typ": "user-auth “Token format and lifetime”: typ names the purpose, access or refresh, and a token is accepted only for that purpose",
+	"jti": "user-auth “Token format and lifetime”: a random jti makes every token unique, including two issued in the same second",
+	"sv":  "user-auth “Token format and lifetime”: sv carries the user's session version, so logout and password change end earlier sessions",
+}
+
+// tokenFields 是响应体中的令牌字段及其 typ 取值。
+var tokenFields = map[string]string{"accessToken": "access", "refreshToken": "refresh"}
+
+// tokenClaimDiffs 比较录制与 Go 响应体中同名令牌的声明键集合，Go 只能多出 intendedClaimAdditions 所列的键且 typ 与字段相符，返回差异与比较过的令牌数。
+func tokenClaimDiffs(recordedBody, gotBody string) ([]string, int) {
+	var recorded, got map[string]any
+	if json.Unmarshal([]byte(recordedBody), &recorded) != nil || json.Unmarshal([]byte(gotBody), &got) != nil {
+		return nil, 0
+	}
+	var diffs []string
+	checked := 0
+	for field, kind := range tokenFields {
+		recordedToken, ok1 := recorded[field].(string)
+		gotToken, ok2 := got[field].(string)
+		if !ok1 || !ok2 {
+			continue
+		}
+		recordedClaims, err := jwtPayload(recordedToken)
+		if err != nil {
+			diffs = append(diffs, fmt.Sprintf("recorded %s: %v", field, err))
+			continue
+		}
+		gotClaims, err := jwtPayload(gotToken)
+		if err != nil {
+			diffs = append(diffs, fmt.Sprintf("%s: %v", field, err))
+			continue
+		}
+		checked++
+		for k := range recordedClaims {
+			if _, ok := gotClaims[k]; !ok {
+				diffs = append(diffs, fmt.Sprintf("%s: claim %s missing", field, k))
+			}
+		}
+		for k := range gotClaims {
+			_, inRecording := recordedClaims[k]
+			_, intended := intendedClaimAdditions[k]
+			if !inRecording && !intended {
+				diffs = append(diffs, fmt.Sprintf("%s: undeclared claim %s", field, k))
+			}
+			if inRecording && intended {
+				diffs = append(diffs, fmt.Sprintf("%s: claim %s is declared as added but was already recorded", field, k))
+			}
+		}
+		for k := range intendedClaimAdditions {
+			if _, ok := gotClaims[k]; !ok {
+				diffs = append(diffs, fmt.Sprintf("%s: declared claim %s missing", field, k))
+			}
+		}
+		if gotClaims["typ"] != kind {
+			diffs = append(diffs, fmt.Sprintf("%s: typ = %v, want %s", field, gotClaims["typ"], kind))
+		}
+	}
+	sort.Strings(diffs)
+	return diffs, checked
+}
+
+// jwtPayload 解码 JWT 的 payload 段（不校验签名）。
+func jwtPayload(token string) (map[string]any, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("not a JWT")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil, fmt.Errorf("decode payload: %w", err)
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return nil, fmt.Errorf("parse payload: %w", err)
+	}
+	return claims, nil
+}
+
+// sessionEnd 声明一条交互结束了某个已捕获访问令牌所在的会话：variable 是该令牌的变量名，username 与 password 为空时从本交互的响应取新访问令牌，否则重新登录。
+type sessionEnd struct {
+	variable string
+	username string
+	password string
+	reason   string
+}
+
+// sessionEnds 是相对 v1.1.0 有意结束会话的交互，键为交互名；重放确认旧访问令牌此后返回 401，再为后续交互换上新的访问令牌。
+var sessionEnds = map[string]sessionEnd{
+	"logout-valid-token": {
+		variable: "adminAccess", username: "admin", password: "admin123",
+		reason: "user-auth “Logout”: logging out with the stored refresh token ends every session of the user, so adminAccess from login-admin is rejected afterwards; the replay signs in again for the later exchanges",
+	},
+	"password-success-weak": {
+		variable: "aliceAccess",
+		reason:   "user-account “Change password”: the change ends every earlier session, so aliceAccess from login-alice is rejected afterwards; the replay continues with the returned accessToken, as the web client does",
+	},
+}
+
+// replayRequest 向重放服务器发送一个不在录制中的请求，token 非空时带上 bearer 头。
+func replayRequest(t *testing.T, client *http.Client, method, url, token, body string) replayResult {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, url, reader)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("send request: %v", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	return replayResult{status: resp.StatusCode, header: resp.Header, body: string(data)}
+}
+
+// endSession 确认 end.variable 中的旧访问令牌已被拒绝，并返回后续交互使用的新访问令牌。
+func endSession(t *testing.T, client *http.Client, baseURL string, ex exchange, end sessionEnd, got replayResult, vars map[string]string) string {
+	t.Helper()
+	old, ok := vars[end.variable]
+	if !ok {
+		t.Fatalf("%s: session variable %q has not been captured", ex.Name, end.variable)
+	}
+	probe := replayRequest(t, client, "GET", baseURL+"/api/users/profile", old, "")
+	if probe.status != http.StatusUnauthorized || probe.body != guardRejectionBody {
+		t.Errorf("%s: %s issued before the exchange still answers %d %s, want 401 (%s)", ex.Name, end.variable, probe.status, probe.body, end.reason)
+	}
+	source := got
+	if end.username != "" {
+		credentials, _ := json.Marshal(map[string]string{"username": end.username, "password": end.password})
+		source = replayRequest(t, client, "POST", baseURL+"/api/auth/login", "", string(credentials))
+		if source.status != http.StatusOK {
+			t.Fatalf("%s: signing in again as %s answered %d %s", ex.Name, end.username, source.status, source.body)
+		}
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(source.body), &parsed); err != nil {
+		t.Fatalf("%s: renewed session body is not JSON: %q", ex.Name, truncate(source.body))
+	}
+	token, ok := capturePath(parsed, "accessToken")
+	if !ok {
+		t.Fatalf("%s: renewed session has no accessToken: %s", ex.Name, truncate(source.body))
+	}
+	if probe := replayRequest(t, client, "GET", baseURL+"/api/users/profile", token, ""); probe.status != http.StatusOK {
+		t.Fatalf("%s: renewed %s answers %d %s", ex.Name, end.variable, probe.status, probe.body)
+	}
+	return token
 }
 
 // legacyIDs 返回库中现有的全部用户、平台与绑定 id。
@@ -438,12 +653,10 @@ func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars m
 	return replayResult{status: resp.StatusCode, header: resp.Header, body: string(data)}
 }
 
-// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs 中声明的。
+// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs、intendedHeaderChanges、intendedClaimAdditions 与 sessionEnds 中声明的；声明了差异的交互不提供捕获。
 func TestContractReplay(t *testing.T) {
 	cf := loadContract(t)
 	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
-	env.storeRefreshToken(aliceID, env.golden.token(t, "alice-refresh-far-future"))
-	env.storeRefreshToken(carolID, env.golden.token(t, "carol-refresh-far-future"))
 	cmp := bodyComparer{legacyIDs: env.legacyIDs()}
 	srv := httptest.NewServer(env.handler)
 	defer srv.Close()
@@ -452,19 +665,32 @@ func TestContractReplay(t *testing.T) {
 
 	vars := map[string]string{}
 	seen := map[string]bool{}
+	headersChanged := map[string]int{}
+	claimsChecked := 0
 	var summary []string
 	exact := 0
 	for _, ex := range cf.Exchanges {
 		seen[ex.Name] = true
 		env.clock.Advance(time.Duration(ex.WaitBeforeMs)*time.Millisecond + replayStep)
 		got := send(t, client, srv.URL, ex, vars)
+		recordedHeaders := withIntendedHeaderChanges(t, ex.Response.Headers)
+		for k := range intendedHeaderChanges {
+			if _, ok := ex.Response.Headers[k]; ok {
+				headersChanged[k]++
+			}
+		}
 
 		var actual []string
 		if got.status != ex.Response.Status {
 			actual = append(actual, fmt.Sprintf("status = %d, want %d", got.status, ex.Response.Status))
 		}
 		actual = append(actual, cmp.bodyDiffs(ex.Response.RawBody, got.body)...)
-		actual = append(actual, headerDiffs(ex.Response.Headers, got.header)...)
+		actual = append(actual, headerDiffs(recordedHeaders, got.header)...)
+		claimDiffs, checked := tokenClaimDiffs(ex.Response.RawBody, got.body)
+		claimsChecked += checked
+		for _, d := range claimDiffs {
+			t.Errorf("%s: undeclared token claim difference: %s", ex.Name, d)
+		}
 
 		if want, declared := expectedDiffs[ex.Name]; declared {
 			if len(actual) == 0 {
@@ -475,7 +701,7 @@ func TestContractReplay(t *testing.T) {
 				problems = append(problems, fmt.Sprintf("status = %d, want %d", got.status, want.status))
 			}
 			problems = append(problems, cmp.bodyDiffs(expand(t, want.body, vars, true), got.body)...)
-			problems = append(problems, headerDiffs(ex.Response.Headers, got.header, "content-type")...)
+			problems = append(problems, headerDiffs(recordedHeaders, got.header, "content-type")...)
 			ct := got.header.Get("Content-Type")
 			switch {
 			case want.body == emptyBody && ct != "":
@@ -496,7 +722,7 @@ func TestContractReplay(t *testing.T) {
 			}
 		}
 
-		if len(ex.Capture) > 0 {
+		if _, declared := expectedDiffs[ex.Name]; !declared && len(ex.Capture) > 0 {
 			var parsed any
 			if err := json.Unmarshal([]byte(got.body), &parsed); err != nil {
 				t.Fatalf("%s: cannot capture from non-JSON body %q", ex.Name, truncate(got.body))
@@ -509,11 +735,35 @@ func TestContractReplay(t *testing.T) {
 				vars[name] = v
 			}
 		}
+
+		if end, ok := sessionEnds[ex.Name]; ok {
+			vars[end.variable] = endSession(t, client, srv.URL, ex, end, got, vars)
+			summary = append(summary, fmt.Sprintf("%-40s ends the session of %s  %s", ex.Name, end.variable, end.reason))
+		}
 	}
 	for name := range expectedDiffs {
 		if !seen[name] {
 			t.Errorf("expected difference declared for unknown exchange %q", name)
 		}
+	}
+	for name := range sessionEnds {
+		if !seen[name] {
+			t.Errorf("session end declared for unknown exchange %q", name)
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(intendedHeaderChanges)) {
+		change := intendedHeaderChanges[k]
+		if headersChanged[k] == 0 {
+			t.Errorf("header change declared for %s but no recorded response carries it", k)
+		}
+		summary = append(summary, fmt.Sprintf("%-40s %q -> %q on %d responses  %s", k, change.recorded, change.want, headersChanged[k], change.reason))
+	}
+	if claimsChecked == 0 {
+		t.Errorf("no recorded token was compared with an issued one")
+	}
+	for _, k := range slices.Sorted(maps.Keys(intendedClaimAdditions)) {
+		reason := intendedClaimAdditions[k]
+		summary = append(summary, fmt.Sprintf("%-40s added to %d issued tokens  %s", "claim "+k, claimsChecked, reason))
 	}
 	t.Logf("replayed %d exchanges: %d identical to the recording, %d declared differences", len(cf.Exchanges), exact, len(summary))
 	for _, line := range summary {

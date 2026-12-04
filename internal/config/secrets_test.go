@@ -294,14 +294,14 @@ func TestDeriveRefreshSecret(t *testing.T) {
 
 	oldFallback := auth.NewTokens(auth.TokenConfig{AccessSecret: testJWTSecret, RefreshSecret: "default-refresh-secret"})
 	derived := auth.NewTokens(auth.TokenConfig{AccessSecret: testJWTSecret, RefreshSecret: cfg.JWTRefreshSecret})
-	forged, err := oldFallback.IssueRefresh("cuser", "admin")
+	forged, err := oldFallback.IssueRefresh("cuser", "admin", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := derived.VerifyRefresh(forged); err == nil {
 		t.Fatal("a refresh token signed with the old fallback constant verifies under the derived key")
 	}
-	issued, err := derived.IssueRefresh("cuser", "admin")
+	issued, err := derived.IssueRefresh("cuser", "admin", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

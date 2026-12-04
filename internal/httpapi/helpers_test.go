@@ -181,6 +181,7 @@ type envOptions struct {
 	accessLifetime int64
 	web            http.Handler
 	start          time.Time
+	equalSecrets   bool
 }
 
 // testEnv 是一个处理器测试环境：数据库副本、假时钟、令牌、日志与处理器。
@@ -230,9 +231,13 @@ func newEnv(t *testing.T, opts envOptions) *testEnv {
 	if lifetime == 0 {
 		lifetime = 1800
 	}
+	refreshSecret := g.Config.JWTRefreshSecret
+	if opts.equalSecrets {
+		refreshSecret = g.Config.JWTSecret
+	}
 	tokens := auth.NewTokens(auth.TokenConfig{
 		AccessSecret:          g.Config.JWTSecret,
-		RefreshSecret:         g.Config.JWTRefreshSecret,
+		RefreshSecret:         refreshSecret,
 		AccessLifetimeSeconds: lifetime,
 		Now:                   clock.Now,
 	})
@@ -355,14 +360,63 @@ func bearer(token string) []string {
 	return []string{"Authorization", "Bearer " + token}
 }
 
-// access 直接签发某用户的访问令牌。
+// access 按库中当前的会话版本直接签发某用户的访问令牌，用户不存在时版本取 0。
 func (e *testEnv) access(userID, username string) string {
 	e.t.Helper()
-	tok, err := e.tokens.IssueAccess(userID, username)
+	tok, err := e.tokens.IssueAccess(userID, username, e.tokenVersionOrZero(userID))
 	if err != nil {
 		e.t.Fatalf("issue access token: %v", err)
 	}
 	return tok
+}
+
+// refresh 按库中当前的会话版本直接签发某用户的刷新令牌，不写入库，用户不存在时版本取 0。
+func (e *testEnv) refresh(userID, username string) string {
+	e.t.Helper()
+	tok, err := e.tokens.IssueRefresh(userID, username, e.tokenVersionOrZero(userID))
+	if err != nil {
+		e.t.Fatalf("issue refresh token: %v", err)
+	}
+	return tok
+}
+
+// tokenVersion 读取库中某用户的 tokenVersion。
+func (e *testEnv) tokenVersion(userID string) int64 {
+	e.t.Helper()
+	var v int64
+	if err := e.raw.QueryRow(`SELECT "tokenVersion" FROM "users" WHERE "id" = ?`, userID).Scan(&v); err != nil {
+		e.t.Fatalf("read token version: %v", err)
+	}
+	return v
+}
+
+// tokenVersionOrZero 读取库中某用户的 tokenVersion，用户不存在时返回 0。
+func (e *testEnv) tokenVersionOrZero(userID string) int64 {
+	e.t.Helper()
+	if e.count(`SELECT count(*) FROM "users" WHERE "id" = ?`, userID) == 0 {
+		return 0
+	}
+	return e.tokenVersion(userID)
+}
+
+// passwordHash 读取库中某用户的密码哈希。
+func (e *testEnv) passwordHash(userID string) string {
+	e.t.Helper()
+	var h string
+	if err := e.raw.QueryRow(`SELECT "password" FROM "users" WHERE "id" = ?`, userID).Scan(&h); err != nil {
+		e.t.Fatalf("read password hash: %v", err)
+	}
+	return h
+}
+
+// wantRefreshRejected 断言刷新端点以无效令牌的 401 拒绝 token。
+func (e *testEnv) wantRefreshRejected(token string) {
+	e.t.Helper()
+	resp := e.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": token})
+	wantStatus(e.t, resp, http.StatusUnauthorized)
+	if string(resp.body) != `{"message":"Invalid token","error":"Unauthorized","statusCode":401}` {
+		e.t.Fatalf("refresh rejection body = %s", resp.body)
+	}
 }
 
 // login 通过 API 登录并返回令牌对。

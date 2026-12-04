@@ -77,6 +77,13 @@ type messageView struct {
 	Message string `json:"message"`
 }
 
+// passwordChangedView 是修改密码成功的响应体，带有供本客户端继续使用的新令牌对。
+type passwordChangedView struct {
+	Message      string `json:"message"`
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+}
+
 // profileView 是个人资料的响应体，不含密码哈希与刷新令牌。
 type profileView struct {
 	ID        string `json:"id"`

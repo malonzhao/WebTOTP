@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/malonzhao/WebTOTP/internal/auth"
 	"github.com/malonzhao/WebTOTP/internal/config"
 )
 
@@ -17,21 +16,42 @@ const invalidTokenBody = `{"message":"Invalid token","error":"Unauthorized","sta
 // TestUserAuth_ValidCredentials 对应场景 “Valid credentials”。
 func TestUserAuth_ValidCredentials(t *testing.T) {
 	env := newEnv(t, envOptions{})
+	versionBefore := env.tokenVersion(adminID)
 	access, refresh := env.login("admin", "admin123")
 	if access == "" || refresh == "" {
 		t.Fatalf("empty tokens")
 	}
 	env.wantStoredRefreshToken(adminID, refresh)
+	if v := env.tokenVersion(adminID); v != versionBefore {
+		t.Fatalf("login changed tokenVersion from %d to %d", versionBefore, v)
+	}
 	claims := tokenClaims(t, access)
-	if claims["sub"] != adminID || claims["username"] != "admin" {
+	if claims["sub"] != adminID || claims["username"] != "admin" || claims["typ"] != "access" || claims["sv"] != float64(versionBefore) {
 		t.Fatalf("claims = %v", claims)
 	}
-	if _, err := env.tokens.VerifyAccess(access); err != nil {
-		t.Fatalf("access token does not verify: %v", err)
+	if c, err := env.tokens.VerifyAccess(access); err != nil || c.Version != versionBefore {
+		t.Fatalf("access token does not verify: %+v, %v", c, err)
 	}
-	if _, err := env.tokens.VerifyRefresh(refresh); err != nil {
-		t.Fatalf("refresh token does not verify: %v", err)
+	if c, err := env.tokens.VerifyRefresh(refresh); err != nil || c.Version != versionBefore {
+		t.Fatalf("refresh token does not verify: %+v, %v", c, err)
 	}
+}
+
+// TestLoginIssuesCurrentSessionVersion 确认登录按库中当前的 tokenVersion 签发令牌且不改变它。
+func TestLoginIssuesCurrentSessionVersion(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	env.exec(`UPDATE "users" SET "tokenVersion" = 5 WHERE "id" = ?`, adminID)
+	access, refresh := env.login("admin", "admin123")
+	for _, tok := range []string{access, refresh} {
+		if sv := tokenClaims(t, tok)["sv"]; sv != float64(5) {
+			t.Fatalf("sv = %v, want 5", sv)
+		}
+	}
+	if v := env.tokenVersion(adminID); v != 5 {
+		t.Fatalf("tokenVersion = %d after login, want 5", v)
+	}
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
+	wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), http.StatusOK)
 }
 
 // TestUserAuth_WrongPasswordOrUnknownUser 对应场景 “Wrong password or unknown user”。
@@ -55,27 +75,47 @@ func TestUserAuth_WrongPasswordOrUnknownUser(t *testing.T) {
 // TestUserAuth_LoginDisabledUser 对应 “Login with username and password” 下的场景 “Disabled user”。
 func TestUserAuth_LoginDisabledUser(t *testing.T) {
 	env := newEnv(t, envOptions{})
-	env.storeRefreshToken(carolID, env.golden.token(t, "carol-refresh-far-future"))
-	before := env.storedRefreshToken(carolID)
+	env.storeRefreshToken(carolID, env.refresh(carolID, "carol"))
+	before := env.snapshotAll()
 	wantError(t, env.do("POST", "/api/auth/login", map[string]any{"username": "carol", "password": "carol-pass-1"}),
 		http.StatusUnauthorized, "Invalid username or password")
-	after := env.storedRefreshToken(carolID)
-	if before == nil || after == nil || *before != *after {
-		t.Fatalf("stored refresh token changed: %v -> %v", before, after)
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("login of a disabled user changed stored data")
 	}
 }
 
-// TestUserAuth_EarlierRefreshTokenSuperseded 对应场景 “Earlier refresh token is superseded”。
+// TestUserAuth_EarlierRefreshTokenSuperseded 对应场景 “Earlier refresh token is superseded”，包括两次登录在同一秒内的情形。
 func TestUserAuth_EarlierRefreshTokenSuperseded(t *testing.T) {
-	env := newEnv(t, envOptions{})
-	_, first := env.login("admin", "admin123")
-	env.clock.Advance(1100 * time.Millisecond)
-	_, second := env.login("admin", "admin123")
-	if first == second {
-		t.Fatalf("second login issued the same refresh token")
+	for name, gap := range map[string]time.Duration{"same second": 0, "later second": 1100 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			env := newEnv(t, envOptions{})
+			_, first := env.login("admin", "admin123")
+			env.clock.Advance(gap)
+			_, second := env.login("admin", "admin123")
+			if first == second {
+				t.Fatalf("second login issued the same refresh token")
+			}
+			wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": first}), invalidTokenBody)
+			env.wantStoredRefreshToken(adminID, second)
+			wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": second}), http.StatusOK)
+		})
 	}
-	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": first}), invalidTokenBody)
-	wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": second}), http.StatusOK)
+}
+
+// TestUserAuth_TwoLoginsInSameSecond 对应场景 “Two logins in the same second”。
+func TestUserAuth_TwoLoginsInSameSecond(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	access1, refresh1 := env.login("admin", "admin123")
+	access2, refresh2 := env.login("admin", "admin123")
+	if tokenClaims(t, access1)["iat"] != tokenClaims(t, access2)["iat"] {
+		t.Fatalf("the two logins were not in the same second")
+	}
+	if access1 == access2 || refresh1 == refresh2 {
+		t.Fatalf("logins in the same second issued identical tokens")
+	}
+	if tokenClaims(t, refresh1)["jti"] == tokenClaims(t, refresh2)["jti"] {
+		t.Fatalf("refresh tokens share a jti")
+	}
 }
 
 // TestUserAuth_LoginAgainstExistingHash 对应场景 “Login against an existing hash”：legacy.db 中早期版本写入的哈希。
@@ -142,22 +182,48 @@ func TestHugeAccessTokenLifetimeSaturates(t *testing.T) {
 	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
 }
 
-// TestUserAuth_TokensIssuedByEarlierRelease 对应场景 “Tokens issued by an earlier release”：golden 中的远期令牌在 legacy.db 副本上被接受。
+// TestUserAuth_TokensIssuedByEarlierRelease 对应场景 “Tokens issued by an earlier release”：golden 中 v1.2.0 格式的远期令牌即使存储值匹配也返回 401，用户可以凭密码重新登录。
 func TestUserAuth_TokensIssuedByEarlierRelease(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	for _, label := range []string{"admin-access-far-future", "alice-access-far-future"} {
-		wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(env.golden.token(t, label))...), http.StatusOK)
+		wantGuard401(t, env.do("GET", "/api/users/profile", nil, bearer(env.golden.token(t, label))...))
 	}
-	aliceRefresh := env.golden.token(t, "alice-refresh-far-future")
-	if stored := env.storedRefreshToken(aliceID); stored != nil {
-		t.Fatalf("stored refresh token of alice = %q after the upgrade, want NULL", *stored)
+	for _, c := range []struct{ userID, label string }{{adminID, "admin-refresh-far-future"}, {aliceID, "alice-refresh-far-future"}} {
+		token := env.golden.token(t, c.label)
+		env.storeRefreshToken(c.userID, token)
+		before := env.snapshotAll()
+		wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": token}), invalidTokenBody)
+		if after := env.snapshotAll(); after != before {
+			t.Fatalf("%s: a rejected refresh changed stored data", c.label)
+		}
 	}
-	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": aliceRefresh}), invalidTokenBody)
-	env.storeRefreshToken(aliceID, aliceRefresh)
-	resp := env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": aliceRefresh})
-	wantStatus(t, resp, http.StatusOK)
 	for _, label := range []string{"admin-access-hs384", "admin-access-hs512", "admin-access-none", "admin-access-other-secret"} {
 		wantGuard401(t, env.do("GET", "/api/users/profile", nil, bearer(env.golden.token(t, label))...))
+	}
+	for _, u := range []struct{ username, password string }{{"admin", "admin123"}, {"alice", "alice-pass-1"}} {
+		access, refresh := env.login(u.username, u.password)
+		wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
+		wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), http.StatusOK)
+	}
+}
+
+// TestUserAuth_RefreshTokenUsedAsBearer 对应场景 “Refresh token used as a bearer token”：两个密钥相同时令牌也只能用于 typ 所指的用途。
+func TestUserAuth_RefreshTokenUsedAsBearer(t *testing.T) {
+	for name, equal := range map[string]bool{"distinct secrets": false, "equal secrets": true} {
+		t.Run(name, func(t *testing.T) {
+			env := newEnv(t, envOptions{equalSecrets: equal})
+			access, refresh := env.login("admin", "admin123")
+			for _, target := range []string{"/api/users/profile", "/api/platforms", "/api/user-platforms"} {
+				wantGuard401(t, env.do("GET", target, nil, bearer(refresh)...))
+			}
+			before := env.snapshotAll()
+			wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": access}), invalidTokenBody)
+			wantStatus(t, env.do("POST", "/api/auth/logout", map[string]any{"refreshToken": access}), http.StatusOK)
+			if after := env.snapshotAll(); after != before {
+				t.Fatalf("an access token posted as a refresh token changed stored data")
+			}
+			wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
+		})
 	}
 }
 
@@ -174,8 +240,35 @@ func TestUserAuth_ValidRefresh(t *testing.T) {
 		t.Fatalf("refresh token was not rotated")
 	}
 	env.wantStoredRefreshToken(adminID, newRefresh)
+	if v := env.tokenVersion(adminID); v != 0 {
+		t.Fatalf("refresh changed tokenVersion to %d", v)
+	}
+	for _, tok := range []string{newAccess, newRefresh} {
+		if sv := tokenClaims(t, tok)["sv"]; sv != float64(0) {
+			t.Fatalf("sv = %v, want the current version 0", sv)
+		}
+	}
 	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(newAccess)...), http.StatusOK)
 	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), invalidTokenBody)
+}
+
+// TestUserAuth_RefreshInSecondOfIssuance 对应场景 “Refresh in the second of issuance”。
+func TestUserAuth_RefreshInSecondOfIssuance(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	_, refresh := env.login("admin", "admin123")
+	resp := env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh})
+	wantStatus(t, resp, http.StatusOK)
+	m := resp.object(t)
+	next := m["refreshToken"].(string)
+	if tokenClaims(t, next)["iat"] != tokenClaims(t, refresh)["iat"] {
+		t.Fatalf("the refresh was not in the second of issuance")
+	}
+	if next == refresh {
+		t.Fatalf("refresh token was not rotated")
+	}
+	env.wantStoredRefreshToken(adminID, next)
+	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), invalidTokenBody)
+	wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": next}), http.StatusOK)
 }
 
 // TestUserAuth_InvalidRefreshToken 对应场景 “Invalid, expired, superseded, or missing refresh token”。
@@ -192,6 +285,7 @@ func TestUserAuth_InvalidRefreshToken(t *testing.T) {
 		"expired":           map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-expired")},
 		"other secret":      map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-other-secret")},
 		"hs512":             map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-hs512")},
+		"earlier release":   map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-far-future")},
 		"superseded":        map[string]any{"refreshToken": superseded},
 		"access token":      map[string]any{"refreshToken": access},
 		"missing field":     map[string]any{},
@@ -201,8 +295,8 @@ func TestUserAuth_InvalidRefreshToken(t *testing.T) {
 		"no body":           nil,
 		"text/plain":        rawBody{"text/plain", `{"refreshToken":"` + current + `"}`},
 		"empty json body":   rawBody{"application/json", ""},
-		"deleted user":      map[string]any{"refreshToken": mustIssueRefresh(t, env.tokens, "cdeleted", "ghost")},
-		"refresh of no one": map[string]any{"refreshToken": mustIssueRefresh(t, env.tokens, bobID, "bob")},
+		"deleted user":      map[string]any{"refreshToken": env.refresh("cdeleted", "ghost")},
+		"refresh of no one": map[string]any{"refreshToken": env.refresh(bobID, "bob")},
 	}
 	for name, body := range cases {
 		resp := env.do("POST", "/api/auth/refresh", body)
@@ -220,20 +314,32 @@ func TestUserAuth_InvalidRefreshToken(t *testing.T) {
 	}
 }
 
-// mustIssueRefresh 直接签发刷新令牌。
-func mustIssueRefresh(t *testing.T, tokens *auth.Tokens, userID, username string) string {
-	t.Helper()
-	tok, err := tokens.IssueRefresh(userID, username)
+// TestRefreshRejectsStaleSessionVersion 确认存储哈希匹配但 sv 不等于当前 tokenVersion 的刷新令牌返回 401 且不改库。
+func TestRefreshRejectsStaleSessionVersion(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	_, refresh := env.login("admin", "admin123")
+	env.exec(`UPDATE "users" SET "tokenVersion" = "tokenVersion" + 1 WHERE "id" = ?`, adminID)
+	before := env.snapshotAll()
+	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), invalidTokenBody)
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a refresh with a stale session version changed stored data")
+	}
+	ahead, err := env.tokens.IssueRefresh(adminID, "admin", env.tokenVersion(adminID)+1)
 	if err != nil {
 		t.Fatalf("issue refresh token: %v", err)
 	}
-	return tok
+	env.storeRefreshToken(adminID, ahead)
+	before = env.snapshotAll()
+	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": ahead}), invalidTokenBody)
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a refresh with a future session version changed stored data")
+	}
 }
 
 // TestUserAuth_RefreshDisabledUser 对应 “Refresh token rotation” 下的场景 “Disabled user”。
 func TestUserAuth_RefreshDisabledUser(t *testing.T) {
 	env := newEnv(t, envOptions{})
-	carolRefresh := env.golden.token(t, "carol-refresh-far-future")
+	carolRefresh := env.refresh(carolID, "carol")
 	env.storeRefreshToken(carolID, carolRefresh)
 	before := env.snapshotAll()
 	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": carolRefresh}), invalidTokenBody)
@@ -242,7 +348,7 @@ func TestUserAuth_RefreshDisabledUser(t *testing.T) {
 	}
 }
 
-// TestRefreshConcurrentSameTokenRotatesOnce 确认并发提交同一个刷新令牌时只有一个请求成功，库中保存的是成功响应中的令牌。
+// TestRefreshConcurrentSameTokenRotatesOnce 对应场景 “Concurrent use of one refresh token”：并发提交同一个刷新令牌时只有一个请求成功，库中保存的是成功响应中的令牌。
 func TestRefreshConcurrentSameTokenRotatesOnce(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	_, refresh := env.login("admin", "admin123")
@@ -285,25 +391,12 @@ func TestRefreshConcurrentSameTokenRotatesOnce(t *testing.T) {
 	wantBody(t, env.do("POST", "/api/auth/refresh", body), invalidTokenBody)
 }
 
-// TestRefreshWithinSameSecondReturnsSameToken 固定早期版本的行为：签发后同一秒内刷新得到逐字节相同的刷新令牌，且该令牌仍被接受。
-func TestRefreshWithinSameSecondReturnsSameToken(t *testing.T) {
-	env := newEnv(t, envOptions{})
-	_, refresh := env.login("admin", "admin123")
-	env.clock.Advance(100 * time.Millisecond)
-	for range 2 {
-		resp := env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh})
-		wantStatus(t, resp, http.StatusOK)
-		if got := resp.object(t)["refreshToken"]; got != refresh {
-			t.Fatalf("refresh token = %v, want the submitted one", got)
-		}
-		env.wantStoredRefreshToken(adminID, refresh)
-	}
-}
-
 // TestUserAuth_LogoutValid 对应场景 “Logout with a valid refresh token”。
 func TestUserAuth_LogoutValid(t *testing.T) {
 	env := newEnv(t, envOptions{})
-	_, refresh := env.login("admin", "admin123")
+	access, refresh := env.login("admin", "admin123")
+	otherAccess := env.access(adminID, "admin")
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
 	resp := env.do("POST", "/api/auth/logout", map[string]any{"refreshToken": refresh})
 	wantStatus(t, resp, http.StatusOK)
 	if len(resp.body) != 0 || resp.header.Get("Content-Type") != "" {
@@ -312,28 +405,66 @@ func TestUserAuth_LogoutValid(t *testing.T) {
 	if stored := env.storedRefreshToken(adminID); stored != nil {
 		t.Fatalf("stored refresh token = %q, want NULL", *stored)
 	}
-	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), invalidTokenBody)
+	if v := env.tokenVersion(adminID); v != 1 {
+		t.Fatalf("tokenVersion = %d after logout, want 1", v)
+	}
+	for _, tok := range []string{access, otherAccess} {
+		for _, target := range []string{"/api/users/profile", "/api/platforms", "/api/user-platforms"} {
+			wantGuard401(t, env.do("GET", target, nil, bearer(tok)...))
+		}
+	}
+	env.wantRefreshRejected(refresh)
+	newAccess, _ := env.login("admin", "admin123")
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(newAccess)...), http.StatusOK)
 	before := env.snapshotAll()
-	resp = env.do("POST", "/api/auth/logout", map[string]any{"refreshToken": mustIssueRefresh(t, env.tokens, "cdeleted", "ghost")})
+	resp = env.do("POST", "/api/auth/logout", map[string]any{"refreshToken": env.refresh("cdeleted", "ghost")})
 	wantStatus(t, resp, http.StatusOK)
 	if after := env.snapshotAll(); after != before {
 		t.Fatalf("logout of a deleted user changed stored data")
 	}
 }
 
+// TestUserAuth_LogoutSuperseded 对应场景 “Logout with a superseded refresh token”。
+func TestUserAuth_LogoutSuperseded(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	firstAccess, first := env.login("admin", "admin123")
+	secondAccess, second := env.login("admin", "admin123")
+	before := env.snapshotAll()
+	resp := env.do("POST", "/api/auth/logout", map[string]any{"refreshToken": first})
+	wantStatus(t, resp, http.StatusOK)
+	if len(resp.body) != 0 {
+		t.Fatalf("logout response has a body: %q", resp.body)
+	}
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("logout with a superseded token changed stored data")
+	}
+	env.wantStoredRefreshToken(adminID, second)
+	for _, tok := range []string{firstAccess, secondAccess} {
+		wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(tok)...), http.StatusOK)
+	}
+	wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": second}), http.StatusOK)
+}
+
 // TestUserAuth_LogoutInvalidOrMissing 对应场景 “Logout with an invalid or missing token”。
 func TestUserAuth_LogoutInvalidOrMissing(t *testing.T) {
 	env := newEnv(t, envOptions{})
+	access, refresh := env.login("admin", "admin123")
+	earlier := env.golden.token(t, "alice-refresh-far-future")
+	env.storeRefreshToken(aliceID, earlier)
 	before := env.snapshotAll()
 	cases := map[string]any{
-		"malformed":     map[string]any{"refreshToken": "not-a-jwt"},
-		"expired":       map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-expired")},
-		"access token":  map[string]any{"refreshToken": env.golden.token(t, "admin-access-far-future")},
-		"missing field": map[string]any{},
-		"numeric":       map[string]any{"refreshToken": 12345},
-		"no body":       nil,
-		"array body":    []any{},
-		"text/plain":    rawBody{"text/plain", `{"refreshToken":"` + env.golden.token(t, "admin-refresh-far-future") + `"}`},
+		"malformed":       map[string]any{"refreshToken": "not-a-jwt"},
+		"expired":         map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-expired")},
+		"other secret":    map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-other-secret")},
+		"earlier release": map[string]any{"refreshToken": earlier},
+		"access token":    map[string]any{"refreshToken": access},
+		"golden access":   map[string]any{"refreshToken": env.golden.token(t, "admin-access-far-future")},
+		"missing field":   map[string]any{},
+		"numeric":         map[string]any{"refreshToken": 12345},
+		"null":            map[string]any{"refreshToken": nil},
+		"no body":         nil,
+		"array body":      []any{},
+		"text/plain":      rawBody{"text/plain", `{"refreshToken":"` + refresh + `"}`},
 	}
 	for name, body := range cases {
 		resp := env.do("POST", "/api/auth/logout", body)
@@ -344,13 +475,14 @@ func TestUserAuth_LogoutInvalidOrMissing(t *testing.T) {
 	if after := env.snapshotAll(); after != before {
 		t.Fatalf("an invalid logout changed stored data")
 	}
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
 }
 
 // TestUserAuth_BearerMissingMalformedExpired 对应场景 “Missing, malformed, or expired token”。
 func TestUserAuth_BearerMissingMalformedExpired(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	valid := env.access(adminID, "admin")
-	refresh := mustIssueRefresh(t, env.tokens, adminID, "admin")
+	refresh := env.refresh(adminID, "admin")
 	cases := map[string][]string{
 		"missing":           nil,
 		"empty":             {"Authorization", ""},
@@ -377,7 +509,7 @@ func TestUserAuth_BearerMissingMalformedExpired(t *testing.T) {
 // TestUserAuth_BearerUserDisabledOrDeleted 对应场景 “User disabled or deleted after token issue”。
 func TestUserAuth_BearerUserDisabledOrDeleted(t *testing.T) {
 	env := newEnv(t, envOptions{})
-	wantGuard401(t, env.do("GET", "/api/users/profile", nil, bearer(env.golden.token(t, "carol-access-far-future"))...))
+	wantGuard401(t, env.do("GET", "/api/users/profile", nil, bearer(env.access(carolID, "carol"))...))
 	aliceToken := env.access(aliceID, "alice")
 	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(aliceToken)...), http.StatusOK)
 	env.exec(`UPDATE "users" SET "isActive" = 0 WHERE "id" = ?`, aliceID)
@@ -402,6 +534,23 @@ func TestUserAuth_BearerUsernameChanged(t *testing.T) {
 	if claims := tokenClaims(t, access); claims["username"] != "admin" {
 		t.Fatalf("token claims changed: %v", claims)
 	}
+}
+
+// TestUserAuth_SessionEndedAfterTokenIssue 对应场景 “Session ended after token issue”：tokenVersion 递增之前签发的访问令牌返回 401，按新版本签发的令牌可用。
+func TestUserAuth_SessionEndedAfterTokenIssue(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	access, _ := env.login("admin", "admin123")
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(access)...), http.StatusOK)
+	env.exec(`UPDATE "users" SET "tokenVersion" = "tokenVersion" + 1 WHERE "id" = ?`, adminID)
+	for _, target := range []string{"/api/users/profile", "/api/platforms", "/api/user-platforms"} {
+		wantGuard401(t, env.do("GET", target, nil, bearer(access)...))
+	}
+	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(env.access(adminID, "admin"))...), http.StatusOK)
+	ahead, err := env.tokens.IssueAccess(adminID, "admin", env.tokenVersion(adminID)+1)
+	if err != nil {
+		t.Fatalf("issue access token: %v", err)
+	}
+	wantGuard401(t, env.do("GET", "/api/users/profile", nil, bearer(ahead)...))
 }
 
 // TestBearerCheckedBeforeBody 确认受保护路由先鉴权，未鉴权请求不读取请求体。

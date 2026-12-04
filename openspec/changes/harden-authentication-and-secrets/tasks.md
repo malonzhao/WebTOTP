@@ -18,11 +18,11 @@
 
 ## 3. Tokens and sessions
 
-- [ ] 3.1 Rework `internal/auth/token.go`: claims `sub`, `username`, `typ`, `jti` (16 random bytes, base64url), `sv`, `iat`, `exp`, encoded with `encoding/json`; verification requires HS256, the expected `typ`, a `jti`, and an integer `sv`. Verify with `go test ./internal/auth/...`, including that two tokens issued in the same second differ, that a refresh token fails `VerifyAccess` even with equal secrets, and that a v1.2.0-format token from `testdata/golden.json` is rejected.
-- [ ] 3.2 Check `sv` against `tokenVersion` in `authenticate` and in refresh. Verify with httpapi tests that an access token issued before a version increment is rejected with 401.
-- [ ] 3.3 Make logout act only when the posted refresh token's hash equals the stored one, clearing it and incrementing `tokenVersion`. Verify with httpapi tests for the three logout scenarios in the `user-auth` delta.
-- [ ] 3.4 Make password change store the hash, increment `tokenVersion`, and return `message`, `accessToken`, and `refreshToken` in one transaction. Verify with httpapi tests for the six `Change password` scenarios, including that another client's tokens are rejected afterwards.
-- [ ] 3.5 Update `internal/httpapi/contract_test.go` and its fixtures for the intended differences from v1.1.0 (token claims, logout, password change response, the limit cap, and the stricter framing headers), listing each intentional deviation next to the test. Verify that `go test ./internal/httpapi/...` passes and that no other contract expectation changed.
+- [x] 3.1 Rework `internal/auth/token.go`: claims `sub`, `username`, `typ`, `jti` (16 random bytes, base64url), `sv`, `iat`, `exp`, encoded with `encoding/json`; verification requires HS256, the expected `typ`, a `jti`, and an integer `sv`. Verify with `go test ./internal/auth/...`, including that two tokens issued in the same second differ, that a refresh token fails `VerifyAccess` even with equal secrets, and that a v1.2.0-format token from `testdata/golden.json` is rejected.
+- [x] 3.2 Check `sv` against `tokenVersion` in `authenticate` and in refresh. Verify with httpapi tests that an access token issued before a version increment is rejected with 401.
+- [x] 3.3 Make logout act only when the posted refresh token's hash equals the stored one, clearing it and incrementing `tokenVersion`. Verify with httpapi tests for the three logout scenarios in the `user-auth` delta.
+- [x] 3.4 Make password change store the hash, increment `tokenVersion`, and return `message`, `accessToken`, and `refreshToken` in one transaction. Verify with httpapi tests for the six `Change password` scenarios, including that another client's tokens are rejected afterwards.
+- [x] 3.5 Update `internal/httpapi/contract_test.go` and its fixtures for the intended differences from v1.1.0 (token claims, logout, password change response, the limit cap, and the stricter framing headers), listing each intentional deviation next to the test. Verify that `go test ./internal/httpapi/...` passes and that no other contract expectation changed.
 
 ## 4. Login protection
 

@@ -9,7 +9,7 @@ import (
 	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
-// login 校验用户名与密码，签发一对新令牌并把刷新令牌存为该用户的当前值。
+// login 校验用户名与密码，按当前会话版本签发一对新令牌并把刷新令牌存为该用户的当前值。
 func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -34,7 +34,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if !user.IsActive || !auth.VerifyPassword(user.PasswordHash, password) {
 		return invalid
 	}
-	tokens, err := s.issueTokens(user)
+	tokens, err := s.issueTokens(user, user.TokenVersion)
 	if err != nil {
 		return fmt.Errorf("login: %w", err)
 	}
@@ -45,7 +45,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// refresh 用当前存储的刷新令牌换取一对新令牌，并以条件更新保证同一令牌只被兑换一次，任何校验失败都返回 401。
+// refresh 用当前存储且版本一致的刷新令牌换取一对新令牌，并以条件更新保证同一令牌只被兑换一次，任何校验失败都返回 401。
 func (s *server) refresh(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -67,10 +67,10 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("refresh: %w", err)
 	}
-	if !user.IsActive || user.RefreshToken == nil || *user.RefreshToken != store.HashRefreshToken(token) {
+	if claims.Version != user.TokenVersion || !user.IsActive || user.RefreshToken == nil || *user.RefreshToken != store.HashRefreshToken(token) {
 		return invalid
 	}
-	tokens, err := s.issueTokens(user)
+	tokens, err := s.issueTokens(user, user.TokenVersion)
 	if err != nil {
 		return fmt.Errorf("refresh: %w", err)
 	}
@@ -85,7 +85,7 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// logout 在刷新令牌有效时清空其用户存储的刷新令牌，令牌无效或缺失时同样返回 200 空体。
+// logout 在刷新令牌有效且等于其用户存储的值时清空存储值并结束该用户的全部会话，其他情况不改数据，一律返回 200 空体。
 func (s *server) logout(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -93,8 +93,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) error {
 	}
 	if token, ok := body.stringField("refreshToken"); ok {
 		if claims, err := s.tokens.VerifyRefresh(token); err == nil {
-			err := s.store.SetRefreshToken(r.Context(), claims.Subject, nil)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
+			if _, err := s.store.RevokeRefreshToken(r.Context(), claims.Subject, token); err != nil {
 				return fmt.Errorf("logout: %w", err)
 			}
 		}
@@ -103,13 +102,13 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// issueTokens 为用户签发访问令牌与刷新令牌，不写入数据库。
-func (s *server) issueTokens(user store.User) (tokensView, error) {
-	access, err := s.tokens.IssueAccess(user.ID, user.Username)
+// issueTokens 为用户签发携带会话版本 version 的访问令牌与刷新令牌，不写入数据库。
+func (s *server) issueTokens(user store.User, version int64) (tokensView, error) {
+	access, err := s.tokens.IssueAccess(user.ID, user.Username, version)
 	if err != nil {
 		return tokensView{}, err
 	}
-	refresh, err := s.tokens.IssueRefresh(user.ID, user.Username)
+	refresh, err := s.tokens.IssueRefresh(user.ID, user.Username, version)
 	if err != nil {
 		return tokensView{}, err
 	}

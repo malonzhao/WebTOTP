@@ -128,7 +128,10 @@ func unhex(c byte) byte {
 	}
 }
 
-// pagination 读取 page 与 limit，返回每页条数与偏移量，出现但不是正整数时返回 400。
+// maxLimit 是 limit 允许的最大值。
+const maxLimit = 100
+
+// pagination 读取 page 与 limit，返回每页条数与偏移量，出现但不是正整数或 limit 超过 maxLimit 时返回 400。
 func pagination(q queryValues, defaultLimit int) (limit, offset int, err error) {
 	page := 1
 	limit = defaultLimit
@@ -141,6 +144,8 @@ func pagination(q queryValues, defaultLimit int) (limit, offset int, err error) 
 	if raw, ok := q.get("limit"); ok {
 		if limit, ok = positiveInt(raw); !ok {
 			problems = append(problems, "limit must be a positive integer")
+		} else if limit > maxLimit {
+			problems = append(problems, "limit must not be greater than 100")
 		}
 	}
 	if problems != nil {

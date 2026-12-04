@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -88,7 +89,7 @@ func TestEncodedSlashInFirstSegmentIsJSON404(t *testing.T) {
 			if ct := resp.header.Get("Content-Type"); ct != "application/json; charset=utf-8" {
 				t.Fatalf("%s: Content-Type = %q", tc.target, ct)
 			}
-			if resp.header.Get("X-Frame-Options") != "SAMEORIGIN" {
+			if resp.header.Get("X-Frame-Options") != "DENY" {
 				t.Fatalf("%s: 404 lacks API headers: %v", tc.target, resp.header)
 			}
 		}
@@ -263,7 +264,7 @@ func TestPanicReturnsGeneric500(t *testing.T) {
 	if strings.Contains(string(resp.body), "boom") || strings.Contains(resp.header.Get("X-Error"), "boom") {
 		t.Fatalf("panic detail leaked")
 	}
-	if resp.header.Get("X-Frame-Options") != "SAMEORIGIN" || resp.header.Get("Access-Control-Allow-Origin") == "" {
+	if resp.header.Get("X-Frame-Options") != "DENY" || resp.header.Get("Access-Control-Allow-Origin") == "" {
 		t.Fatalf("500 lacks API headers: %v", resp.header)
 	}
 	logs := env.logs.String()
@@ -276,6 +277,7 @@ func TestPanicReturnsGeneric500(t *testing.T) {
 func TestAPIConventions_UnexpectedFailure(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	tok := env.access(adminID, "admin")
+	refresh := env.refresh(adminID, "admin")
 	if err := env.db.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
 	}
@@ -285,7 +287,7 @@ func TestAPIConventions_UnexpectedFailure(t *testing.T) {
 	} {
 		var body any
 		if tc.method == "POST" {
-			body = map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-far-future")}
+			body = map[string]any{"refreshToken": refresh}
 		}
 		resp := env.do(tc.method, tc.target, body, bearer(tok)...)
 		wantStatus(t, resp, http.StatusInternalServerError)
@@ -297,7 +299,7 @@ func TestAPIConventions_UnexpectedFailure(t *testing.T) {
 	if !strings.Contains(logs, "request failed") || !strings.Contains(logs, "closed") {
 		t.Fatalf("failure not logged: %s", logs)
 	}
-	for _, secret := range []string{env.golden.Config.JWTSecret, env.golden.Config.EncryptionKey, tok, "eyJ"} {
+	for _, secret := range []string{env.golden.Config.JWTSecret, env.golden.Config.EncryptionKey, tok, refresh, "eyJ"} {
 		if strings.Contains(logs, secret) {
 			t.Fatalf("log contains sensitive value %q: %s", secret, logs)
 		}
@@ -400,9 +402,39 @@ func TestAPIConventions_InvalidPaginationValue(t *testing.T) {
 		}
 		wantValidation(t, env.do("GET", base+"?page=0&limit=0", nil, bearer(tok)...),
 			"page must be a positive integer", "limit must be a positive integer")
+		for _, q := range []string{"limit=101", "limit=0101", "limit=1000", "limit=" + strings.Repeat("9", 30)} {
+			wantBody(t, env.do("GET", base+"?"+q, nil, bearer(tok)...), limitCapBody)
+		}
+		wantValidation(t, env.do("GET", base+"?page=abc&limit=101", nil, bearer(tok)...),
+			"page must be a positive integer", "limit must not be greater than 100")
 		wantStatus(t, env.do("GET", base+"?page=01&limit=007", nil, bearer(tok)...), http.StatusOK)
 		wantStatus(t, env.do("GET", base+"?page=1&page=abc", nil, bearer(tok)...), http.StatusOK)
 		wantStatus(t, env.do("GET", base+"?page=abc&page=1", nil, bearer(tok)...), http.StatusBadRequest)
+	}
+}
+
+// TestAPIConventions_LargestPageSize 对应场景 “Largest page size”：limit=100 正常处理并最多返回 100 条。
+func TestAPIConventions_LargestPageSize(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	for i := range 120 {
+		platformID := fmt.Sprintf("cpage%021d", i)
+		env.exec(`INSERT INTO "platforms" ("id", "name", "createdAt", "updatedAt") VALUES (?, ?, 1763629534111, 1763629534111)`,
+			platformID, fmt.Sprintf("Page Platform %03d", i))
+		env.exec(`INSERT INTO "user_platforms" ("id", "userId", "platformId", "accountName", "encryptedSecret", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, 'x', 1763629534111, 1763629534111)`,
+			fmt.Sprintf("cbind%021d", i), adminID, platformID, fmt.Sprintf("page-account-%03d", i))
+	}
+	resp := env.do("GET", "/api/platforms?limit=100", nil, bearer(tok)...)
+	wantStatus(t, resp, http.StatusOK)
+	m := resp.object(t)
+	if n := len(m["platforms"].([]any)); n != 100 || m["total"] != float64(legacyPlatformCount+120) {
+		t.Fatalf("platforms: %d items, total %v", n, m["total"])
+	}
+	resp = env.do("GET", "/api/user-platforms?limit=100", nil, bearer(tok)...)
+	wantStatus(t, resp, http.StatusOK)
+	m = resp.object(t)
+	if n := len(m["data"].([]any)); n != 100 || m["total"] != float64(legacyAdminBindCount+120) || m["hasMore"] != true {
+		t.Fatalf("bindings: %d items, total %v, hasMore %v", n, m["total"], m["hasMore"])
 	}
 }
 
@@ -417,22 +449,19 @@ func TestAPIConventions_PaginationNumericPrefix(t *testing.T) {
 	}
 }
 
-// TestPaginationOverflowDoesNotFail 确认位数极多的分页值按超出末尾处理而不是 500。
+// TestPaginationOverflowDoesNotFail 确认位数极多的 page 按超出末尾处理、位数极多的 limit 按超过上限返回 400，都不是 500。
 func TestPaginationOverflowDoesNotFail(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	tok := env.access(adminID, "admin")
 	huge := strings.Repeat("9", 40)
-	resp := env.do("GET", "/api/platforms?page="+huge+"&limit="+huge, nil, bearer(tok)...)
+	resp := env.do("GET", "/api/platforms?page="+huge+"&limit=100", nil, bearer(tok)...)
 	wantBody(t, resp, `{"platforms":[],"total":12}`)
-	resp = env.do("GET", "/api/platforms?limit="+huge, nil, bearer(tok)...)
-	wantStatus(t, resp, http.StatusOK)
-	if n := len(resp.object(t)["platforms"].([]any)); n != legacyPlatformCount {
-		t.Fatalf("platforms = %d", n)
-	}
-	resp = env.do("GET", "/api/user-platforms?page=9223372036854775807&limit=9223372036854775807", nil, bearer(tok)...)
+	resp = env.do("GET", "/api/user-platforms?page=9223372036854775807&limit=100", nil, bearer(tok)...)
 	wantBody(t, resp, `{"data":[],"total":12,"hasMore":false}`)
-	resp = env.do("GET", "/api/user-platforms?page=2&limit="+huge, nil, bearer(tok)...)
+	resp = env.do("GET", "/api/user-platforms?page="+huge, nil, bearer(tok)...)
 	wantBody(t, resp, `{"data":[],"total":12,"hasMore":false}`)
+	wantBody(t, env.do("GET", "/api/platforms?limit="+huge, nil, bearer(tok)...), limitCapBody)
+	wantBody(t, env.do("GET", "/api/user-platforms?page=2&limit=9223372036854775807", nil, bearer(tok)...), limitCapBody)
 }
 
 // TestAPIConventions_TimestampOfStoredRecord 对应场景 “Timestamp of a stored record”。
@@ -495,10 +524,31 @@ func TestAPIConventions_SecurityHeadersPresent(t *testing.T) {
 		env.do("POST", "/api/auth/logout", nil),
 	}
 	for i, resp := range responses {
-		if resp.header.Get("X-Content-Type-Options") != "nosniff" || resp.header.Get("X-Frame-Options") != "SAMEORIGIN" {
-			t.Fatalf("response %d (%d) lacks security headers: %v", i, resp.status, resp.header)
+		for name, want := range wantAPISecurityHeaders {
+			if got := resp.header.Values(name); len(got) != 1 || got[0] != want {
+				t.Errorf("response %d (%d): %s = %q, want %q", i, resp.status, name, got, want)
+			}
+		}
+		if csp := resp.header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || strings.Contains(csp, "frame-ancestors 'self'") {
+			t.Errorf("response %d: Content-Security-Policy = %q", i, csp)
 		}
 	}
+}
+
+// wantAPISecurityHeaders 是每个 API 响应必须逐字携带的安全响应头。
+var wantAPISecurityHeaders = map[string]string{
+	"Content-Security-Policy":           "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'none';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+	"Cross-Origin-Opener-Policy":        "same-origin",
+	"Cross-Origin-Resource-Policy":      "same-origin",
+	"Origin-Agent-Cluster":              "?1",
+	"Referrer-Policy":                   "no-referrer",
+	"Strict-Transport-Security":         "max-age=31536000; includeSubDomains",
+	"X-Content-Type-Options":            "nosniff",
+	"X-Dns-Prefetch-Control":            "off",
+	"X-Download-Options":                "noopen",
+	"X-Frame-Options":                   "DENY",
+	"X-Permitted-Cross-Domain-Policies": "none",
+	"X-Xss-Protection":                  "0",
 }
 
 // TestAPIConventions_NoImplementationDisclosure 对应场景 “No implementation disclosure”。
@@ -520,7 +570,7 @@ func TestAPIConventions_NoImplementationDisclosure(t *testing.T) {
 	}
 }
 
-// TestSecurityAndCORSHeadersMatchRecording 确认安全头与 CORS 头逐项等于 contract.json 的录制值。
+// TestSecurityAndCORSHeadersMatchRecording 确认安全头与 CORS 头逐项等于 contract.json 的录制值，intendedHeaderChanges 声明的头除外。
 func TestSecurityAndCORSHeadersMatchRecording(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	cf := loadContract(t)
@@ -542,7 +592,7 @@ func TestSecurityAndCORSHeadersMatchRecording(t *testing.T) {
 		}
 		resp := env.do(ex.Request.Method, ex.Request.Path, body, headers...)
 		wantStatus(t, resp, ex.Response.Status)
-		if d := headerDiffs(ex.Response.Headers, resp.header); len(d) != 0 {
+		if d := headerDiffs(withIntendedHeaderChanges(t, ex.Response.Headers), resp.header); len(d) != 0 {
 			t.Errorf("%s: header differences: %v", name, d)
 		}
 	}
@@ -640,6 +690,15 @@ func TestPositiveInt(t *testing.T) {
 	limit, offset, err = pagination(queryValues{}, 20)
 	if err != nil || limit != 20 || offset != 0 {
 		t.Errorf("defaults = %d, %d, %v", limit, offset, err)
+	}
+	limit, offset, err = pagination(queryValues{"page": "3", "limit": "100"}, 10)
+	if err != nil || limit != 100 || offset != 200 {
+		t.Errorf("limit 100 = %d, %d, %v", limit, offset, err)
+	}
+	for _, raw := range []string{"101", "1000", strings.Repeat("9", 30)} {
+		if _, _, err := pagination(queryValues{"limit": raw}, 10); err == nil {
+			t.Errorf("limit %s accepted", raw)
+		}
 	}
 }
 
