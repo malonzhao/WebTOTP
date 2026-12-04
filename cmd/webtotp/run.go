@@ -47,8 +47,8 @@ const writeTimeout = 60 * time.Second
 // idleTimeout 是 keep-alive 连接空闲等待下一个请求的上限。
 const idleTimeout = 120 * time.Second
 
-// usageText 是命令行用法说明，列出启动服务器与轮换加密密钥两种用法。
-const usageText = "usage: webtotp [--web-dir DIR] starts the server; webtotp rotate-key re-encrypts the stored secrets from ENCRYPTION_KEY to NEW_ENCRYPTION_KEY (both read from the environment or .env) while the server is stopped"
+// usageText 是命令行用法说明，列出启动服务器、轮换加密密钥、健康探测与打印版本四种用法。
+const usageText = "usage: webtotp [--web-dir DIR] starts the server; webtotp rotate-key re-encrypts the stored secrets from ENCRYPTION_KEY to NEW_ENCRYPTION_KEY (both read from the environment or .env) while the server is stopped; webtotp healthcheck exits 0 when the server on PORT (read from the environment or .env, default 8080) of this host answers an API request within 3 seconds; webtotp --version prints the version"
 
 // webSource 描述 Web 应用的来源，用于启动日志。
 type webSource string
@@ -62,15 +62,21 @@ const (
 
 // options 是解析后的命令行参数。
 type options struct {
-	webDir string
+	webDir      string
+	showVersion bool
 }
 
-// run 第一个参数为 rotate-key 时轮换加密密钥，否则按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
-func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir string, stderr io.Writer) int {
+// run 第一个参数为 rotate-key 或 healthcheck 时执行对应子命令，带 --version 时向 stdout 打印版本，否则按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
+func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir string, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	if len(args) > 0 && args[0] == rotateKeyCommand {
-		return runRotateKey(ctx, args[1:], lookup, workDir, logger)
+	if len(args) > 0 {
+		switch args[0] {
+		case rotateKeyCommand:
+			return runRotateKey(ctx, args[1:], lookup, workDir, logger)
+		case healthcheckCommand:
+			return runHealthcheck(ctx, args[1:], lookup, workDir, logger)
+		}
 	}
 
 	opts, err := parseArgs(args)
@@ -82,6 +88,13 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Error("invalid command line", "error", err, "usage", usageText)
 		return exitUsage
 	}
+	if opts.showVersion {
+		if _, err := fmt.Fprintln(stdout, version); err != nil {
+			logger.Error("print version", "error", err)
+			return exitFailure
+		}
+		return exitOK
+	}
 
 	cfg, err := config.Load(workDir, lookup)
 	if err != nil {
@@ -90,6 +103,16 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 	}
 	if cfg.RefreshSecretDerived {
 		logger.Warn("JWT_REFRESH_SECRET is not set; signing refresh tokens with a key derived from JWT_SECRET; set JWT_REFRESH_SECRET to its own random value of at least 32 bytes")
+	}
+
+	path, err := store.ResolveDatabasePath(cfg.DatabaseURL, homeDirFrom(lookup))
+	if err != nil {
+		logger.Error("cannot start", "error", err)
+		return exitFailure
+	}
+	if err := dropPrivileges(path, lookup, logger); err != nil {
+		logger.Error("cannot start", "error", err, "database", path)
+		return exitFailure
 	}
 
 	web, source, webDir, err := resolveWeb(opts.webDir, cfg.WebDir)
@@ -101,18 +124,13 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Warn("no web app is available: the executable contains no web bundle and no web directory was given; serving the API only")
 	}
 
-	path, err := store.ResolveDatabasePath(cfg.DatabaseURL, homeDirFrom(lookup))
-	if err != nil {
-		logger.Error("cannot start", "error", err)
-		return exitFailure
-	}
 	unlock, err := store.LockDatabase(path, logger)
 	if errors.Is(err, store.ErrDatabaseLocked) {
-		logger.Error("cannot start", "error", err, "hint", "another WebTOTP server or a running rotate-key uses this database; stop it or wait for it to finish")
+		logger.Error("cannot start", "error", err, "database", path, "hint", "another WebTOTP server or a running rotate-key uses this database; stop it or wait for it to finish")
 		return exitFailure
 	}
 	if err != nil {
-		logger.Error("cannot start", "error", err)
+		logger.Error("cannot start", "error", err, "database", path)
 		return exitFailure
 	}
 	return releaseLock(logger, unlock, startServer(ctx, cfg, path, web, source, webDir, logger))
@@ -142,17 +160,18 @@ func startServer(ctx context.Context, cfg config.Config, path string, web http.H
 	if source == webDirectory {
 		webAttrs = append(webAttrs, "web_dir", webDir)
 	}
-	logger.Info("server started", append([]any{"address", listener.Addr().String(), "database", db.Path()}, webAttrs...)...)
+	logger.Info("server started", append([]any{"version", version, "address", listener.Addr().String(), "database", db.Path()}, webAttrs...)...)
 
 	return serve(ctx, logger, newHTTPServer(handler, logger), listener, db)
 }
 
-// parseArgs 解析命令行参数，只接受 --web-dir，拒绝未知参数与多余的位置参数。
+// parseArgs 解析命令行参数，只接受 --web-dir 与 --version，拒绝未知参数与多余的位置参数。
 func parseArgs(args []string) (options, error) {
 	var opts options
 	fs := flag.NewFlagSet("webtotp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&opts.webDir, "web-dir", "", "directory to serve the web app from instead of the embedded bundle")
+	fs.BoolVar(&opts.showVersion, "version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
 	}

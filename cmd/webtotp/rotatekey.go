@@ -65,6 +65,9 @@ func rotateKey(ctx context.Context, lookup config.LookupFunc, workDir string, lo
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return "", 0, fmt.Errorf("open database %q: %w", path, store.ErrDatabaseNotFound)
 	}
+	if err := dropPrivileges(path, lookup, logger); err != nil {
+		return "", 0, err
+	}
 	unlock, err := store.LockDatabase(path, logger)
 	if err != nil {
 		return "", 0, err

@@ -69,6 +69,23 @@ func Load(dir string, lookup LookupFunc) (Config, error) {
 	return Parse(merged)
 }
 
+// LoadPort 读取 dir 下的 .env，以 lookup 提供的进程环境优先，只校验并返回 PORT 指定的端口，未设置或为空时返回 DefaultPort。
+func LoadPort(dir string, lookup LookupFunc) (int, error) {
+	merged, err := mergeDotEnv(dir, lookup)
+	if err != nil {
+		return 0, err
+	}
+	raw, _ := merged("PORT")
+	if raw == "" {
+		return DefaultPort, nil
+	}
+	port, err := parsePort(raw)
+	if err != nil {
+		return 0, fmt.Errorf("invalid configuration: %w", err)
+	}
+	return port, nil
+}
+
 // mergeDotEnv 读取 dir 下的 .env，返回先查 lookup、再查文件变量的合并查找函数。
 func mergeDotEnv(dir string, lookup LookupFunc) (LookupFunc, error) {
 	fileVars, err := ReadDotEnv(dir, lookup)

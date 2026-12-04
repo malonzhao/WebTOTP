@@ -6,8 +6,8 @@
 
 ## 2. Server commands and privilege drop
 
-- [ ] 2.1 Add `var version = "dev"`, `webtotp --version`, and `version` in the `server started` log entry; pass `-X main.version=$(cat VERSION)` from `make build`. Verify with tests for `--version` and the log entry, and that `bin/webtotp --version` prints the content of `VERSION`.
-- [ ] 2.2 Add `webtotp healthcheck` per design decision 3 and list it and `--version` in `--help`, updating `TestHelpListsBothUsages`. Verify with tests against a running test server (exit 0) and a closed port (non-zero within 3 seconds).
+- [x] 2.1 Add `var version = "dev"`, `webtotp --version`, and `version` in the `server started` log entry; pass `-X main.version=$(cat VERSION)` from `make build`. Verify with tests for `--version` and the log entry, and that `bin/webtotp --version` prints the content of `VERSION`.
+- [x] 2.2 Add `webtotp healthcheck` per design decision 3 and list it and `--version` in `--help`, updating `TestHelpListsBothUsages`. Verify with tests against a running test server (exit 0) and a closed port (non-zero within 3 seconds).
 - [ ] 2.3 Implement the privilege drop from design decision 2 behind a Linux build tag, active only when `WEBTOTP_RUN_AS` is set and the process runs as UID 0, with a no-op on other platforms. It runs after the database path is resolved and before `store.LockDatabase`, for the server and for `rotate-key`. Verify with unit tests for the decision logic and file selection (no symlink following, only the listed files), and with the container checks in 3.2.
 
 ## 3. Image and Compose
