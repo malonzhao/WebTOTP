@@ -17,6 +17,7 @@ import { UserSettingsForm } from "../components/auth/UserSettingsForm";
 import { Modal } from "../components/common/Modal";
 import { FormErrors } from "../components/common/FormErrors";
 import { FloatingActionButton } from "../components/common/FloatingActionButton";
+import { checkSecret, SECRET_MAX_LENGTH } from "../utils/secret";
 
 const emptyBinding = { platformId: "", accountName: "", secret: "" };
 
@@ -60,6 +61,7 @@ export default function Dashboard() {
   const [binding, setBinding] = useState(emptyBinding);
   const platformSelectRef = useRef<HTMLSelectElement>(null);
   const [showSecret, setShowSecret] = useState(false);
+  const [secretBlurred, setSecretBlurred] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -152,6 +154,7 @@ export default function Dashboard() {
     setBindOpen(false);
     setBinding(emptyBinding);
     setShowSecret(false);
+    setSecretBlurred(false);
     setShowInlinePlatform(false);
     setInlinePlatformName("");
   };
@@ -164,6 +167,16 @@ export default function Dashboard() {
       return next;
     });
   };
+  const secretMessage = (value: string, submitting: boolean) => {
+    const { secret, error } = checkSecret(value);
+    if (error === "uri") return t("validation.secret.uri");
+    if (error === "alphabet") return t("validation.secret.alphabet");
+    if (error !== "length") return "";
+    if (secret.length > SECRET_MAX_LENGTH) return t("validation.secret.tooLong");
+    if (!secret) return submitting ? t("validation.required") : "";
+    return submitting || secretBlurred ? t("validation.secret.tooShort") : "";
+  };
+  const secretError = errors.secret || secretMessage(binding.secret, false);
   const copy = async (item: UserPlatformWithPlatform) => {
     if (!remaining(item.id)) return;
     try {
@@ -177,8 +190,10 @@ export default function Dashboard() {
     event.preventDefault();
     if (busy) return;
     const nextErrors: Record<string, string> = {};
-    for (const key of ["platformId", "accountName", "secret"] as const)
+    for (const key of ["platformId", "accountName"] as const)
       if (!binding[key].trim()) nextErrors[key] = t("validation.required");
+    const secretInvalid = secretMessage(binding.secret, true);
+    if (secretInvalid) nextErrors.secret = secretInvalid;
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
     setBusy(true);
@@ -187,7 +202,7 @@ export default function Dashboard() {
       await createUserPlatform({
         ...binding,
         accountName: binding.accountName.trim(),
-        secret: binding.secret.replace(/\s+/g, ""),
+        secret: checkSecret(binding.secret).secret,
       });
       closeBinding();
       setSearch("");
@@ -270,7 +285,9 @@ export default function Dashboard() {
         t(
           deleteTarget
             ? "errors.deleteUserPlatformFailed"
-            : "errors.deletePlatformFailed",
+            : usePlatformsStore.getState().errorCode === "inUse"
+              ? "platforms.inUse"
+              : "errors.deletePlatformFailed",
         ),
       );
     } finally {
@@ -647,22 +664,30 @@ export default function Dashboard() {
             <div className="relative">
               <input
                 id="secret"
-                className="field pr-20"
-                type={showSecret ? "text" : "password"}
+                name="totp-secret"
+                className={`field pr-20 ${showSecret ? "font-mono" : "[-webkit-text-security:disc]"}`}
+                type="text"
                 autoComplete="off"
                 spellCheck={false}
                 autoCapitalize="off"
+                autoCorrect="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-form-type="other"
                 value={binding.secret}
-                onChange={(e) =>
-                  changeBinding("secret", e.target.value)
-                }
-                aria-invalid={!!errors.secret}
-                aria-describedby={`secret-hint${errors.secret ? " secret-error" : ""}`}
+                onChange={(e) => {
+                  setSecretBlurred(false);
+                  changeBinding("secret", e.target.value);
+                }}
+                onBlur={() => setSecretBlurred(true)}
+                aria-invalid={!!secretError}
+                aria-describedby={`secret-hint${secretError ? " secret-error" : ""}`}
               />
               <button
                 type="button"
                 className="absolute inset-y-0 right-0 min-w-16 px-3 text-sm text-blue-700 dark:text-blue-300"
                 aria-pressed={showSecret}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowSecret(!showSecret)}
               >
                 {t(showSecret ? "auth.hide" : "auth.show")}
@@ -674,9 +699,9 @@ export default function Dashboard() {
             >
               {t("dashboard.secretHint")}
             </p>
-            {errors.secret && (
+            {secretError && (
               <p id="secret-error" className="field-error">
-                {errors.secret}
+                {secretError}
               </p>
             )}
           </div>

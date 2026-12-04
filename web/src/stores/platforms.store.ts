@@ -7,6 +7,7 @@ interface PlatformsState {
   platforms: Platform[];
   isLoading: boolean;
   error: string | null;
+  errorCode: 'inUse' | null;
   pagination: {
     page: number;
     limit: number;
@@ -25,6 +26,7 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
   platforms: [],
   isLoading: false,
   error: null,
+  errorCode: null,
   pagination: {
     page: 1,
     limit: 10,
@@ -32,7 +34,7 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
   },
 
   loadPlatforms: async (page = 1, limit = 10) => {
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, errorCode: null });
     try {
       const response = await platformsService.findAll(page, limit);
       const allPlatforms = [...response.platforms];
@@ -60,7 +62,7 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
 
 
   createPlatform: async (data: CreatePlatformDto) => {
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, errorCode: null });
     try {
       const newPlatform = await platformsService.create(data);
       set(state => ({
@@ -78,7 +80,7 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
   },
 
   updatePlatform: async (id: string, data: UpdatePlatformDto) => {
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, errorCode: null });
     try {
       const updatedPlatform = await platformsService.update(id, data);
       set(state => ({
@@ -97,7 +99,7 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
   },
 
   deletePlatform: async (id: string) => {
-    set({ isLoading: true, error: null });
+    set({ isLoading: true, error: null, errorCode: null });
     try {
       await platformsService.delete(id);
       set(state => ({
@@ -105,8 +107,12 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
         isLoading: false
       }));
     } catch (error: any) {
+      const inUse = error.response?.status === 409;
       set({
-        error: error.response?.data?.message || i18n.t('errors.deletePlatformFailed'),
+        error: inUse
+          ? i18n.t('platforms.inUse')
+          : error.response?.data?.message || i18n.t('errors.deletePlatformFailed'),
+        errorCode: inUse ? 'inUse' : null,
         isLoading: false
       });
       throw error;
@@ -114,5 +120,5 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
   },
 
 
-  clearError: () => set({ error: null }),
+  clearError: () => set({ error: null, errorCode: null }),
 }));

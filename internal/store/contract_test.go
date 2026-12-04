@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -104,37 +105,49 @@ func TestBindingListMatchesContract(t *testing.T) {
 	contract := loadContract(t)
 	db := openLegacy(t, nil)
 	ctx := context.Background()
+	if err := db.DeletePlatform(ctx, legacyBitbucketID); !errors.Is(err, ErrInUse) {
+		t.Fatalf("platform-delete-with-bindings: err = %v, want ErrInUse", err)
+	}
+	mustExec(t, db, `DELETE FROM "user_platforms" WHERE "platformId" = ?`, legacyBitbucketID)
 	if err := db.DeletePlatform(ctx, legacyBitbucketID); err != nil {
-		t.Fatalf("replaying platform-delete-with-bindings: %v", err)
+		t.Fatalf("delete Bitbucket after removing its bindings as the recorded cascade did: %v", err)
 	}
 	over200Exchange, _ := recorded(t, contract, "bindings-search-over-200-chars")
 	over200 := strings.TrimPrefix(over200Exchange.Request.Path, "/api/user-platforms?search=")
 	if len(over200) <= 200 || strings.TrimSpace(over200) != over200 {
 		t.Fatalf("over-200 search value has %d bytes, want an untrimmed value longer than 200", len(over200))
 	}
+	const (
+		myPercentName = "cmx69b0hf000by3ecnnoyr252"
+		myUnderscore  = "cmx69b0hr000cy3ecr6q2ctpe"
+		salesPercent  = "cmx69b0if000ey3ecr8nojfam"
+		fiftyPercent  = "cmx69b0j2000gy3ecwo9d53o2"
+		snakeCase     = "cmx69b0je000hy3ec4swoad79"
+	)
 	tests := []struct {
 		name          string
 		userID        string
 		search        string
 		limit, offset int
+		literal       []string
 	}{
-		{"bindings-admin-after-platform-delete", legacyAdminID, "", 100, 0},
-		{"bindings-alice-after-platform-delete", legacyAliceID, "", 100, 0},
-		{"bindings-list-default", legacyAdminID, "", 20, 0},
-		{"bindings-list-limit-2", legacyAdminID, "", 2, 0},
-		{"bindings-list-page-2-limit-2", legacyAdminID, "", 2, 2},
-		{"bindings-list-beyond-end", legacyAdminID, "", 20, 1960},
-		{"bindings-search-git", legacyAdminID, "git", 20, 0},
-		{"bindings-search-git-upper", legacyAdminID, "GIT", 20, 0},
-		{"bindings-search-percent-encoded", legacyAdminID, "%", 20, 0},
-		{"bindings-search-percent-raw", legacyAdminID, "%", 20, 0},
-		{"bindings-search-underscore", legacyAdminID, "_", 20, 0},
-		{"bindings-search-my-underscore-name", legacyAdminID, "my_name", 20, 0},
-		{"bindings-search-my-percent-name", legacyAdminID, "my%name", 20, 0},
-		{"bindings-search-padded", legacyAdminID, "git", 20, 0},
-		{"bindings-search-over-200-chars", legacyAdminID, over200[:200], 20, 0},
-		{"bindings-search-platform-name", legacyAdminID, "50%_off", 20, 0},
-		{"bindings-list-alice", legacyAliceID, "", 20, 0},
+		{"bindings-admin-after-platform-delete", legacyAdminID, "", 100, 0, nil},
+		{"bindings-alice-after-platform-delete", legacyAliceID, "", 100, 0, nil},
+		{"bindings-list-default", legacyAdminID, "", 20, 0, nil},
+		{"bindings-list-limit-2", legacyAdminID, "", 2, 0, nil},
+		{"bindings-list-page-2-limit-2", legacyAdminID, "", 2, 2, nil},
+		{"bindings-list-beyond-end", legacyAdminID, "", 20, 1960, nil},
+		{"bindings-search-git", legacyAdminID, "git", 20, 0, nil},
+		{"bindings-search-git-upper", legacyAdminID, "GIT", 20, 0, nil},
+		{"bindings-search-percent-encoded", legacyAdminID, "%", 20, 0, []string{fiftyPercent, salesPercent, myPercentName}},
+		{"bindings-search-percent-raw", legacyAdminID, "%", 20, 0, []string{fiftyPercent, salesPercent, myPercentName}},
+		{"bindings-search-underscore", legacyAdminID, "_", 20, 0, []string{snakeCase, fiftyPercent, myUnderscore}},
+		{"bindings-search-my-underscore-name", legacyAdminID, "my_name", 20, 0, []string{myUnderscore}},
+		{"bindings-search-my-percent-name", legacyAdminID, "my%name", 20, 0, []string{myPercentName}},
+		{"bindings-search-padded", legacyAdminID, "git", 20, 0, nil},
+		{"bindings-search-over-200-chars", legacyAdminID, over200[:200], 20, 0, nil},
+		{"bindings-search-platform-name", legacyAdminID, "50%_off", 20, 0, nil},
+		{"bindings-list-alice", legacyAliceID, "", 20, 0, nil},
 	}
 	for _, tc := range tests {
 		_, body := recorded(t, contract, tc.name)
@@ -142,12 +155,19 @@ func TestBindingListMatchesContract(t *testing.T) {
 		for _, b := range body.Data {
 			want = append(want, b.ID)
 		}
+		wantTotal := body.Total
+		if tc.literal != nil {
+			if reflect.DeepEqual(tc.literal, want) {
+				t.Errorf("%s: the literal result equals the recorded wildcard result", tc.name)
+			}
+			want, wantTotal = tc.literal, len(tc.literal)
+		}
 		got, total, err := db.ListBindings(ctx, tc.userID, tc.search, tc.limit, tc.offset)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if total != body.Total || !reflect.DeepEqual(ids(got), want) {
-			t.Errorf("%s: got %v (total %d), recorded %v (total %d)", tc.name, ids(got), total, want, body.Total)
+		if total != wantTotal || !reflect.DeepEqual(ids(got), want) {
+			t.Errorf("%s: got %v (total %d), want %v (total %d)", tc.name, ids(got), total, want, wantTotal)
 		}
 		if body.HasMore == nil || (tc.offset+len(got) < total) != *body.HasMore {
 			t.Errorf("%s: hasMore derived from offset %d, %d rows, total %d does not match the recording", tc.name, tc.offset, len(got), total)

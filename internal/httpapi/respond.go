@@ -107,16 +107,15 @@ type platformListView struct {
 	Total     int            `json:"total"`
 }
 
-// bindingView 是带平台的绑定响应体。
+// bindingView 是带平台、不含加密 secret 的绑定响应体。
 type bindingView struct {
-	ID              string       `json:"id"`
-	UserID          string       `json:"userId"`
-	PlatformID      string       `json:"platformId"`
-	AccountName     string       `json:"accountName"`
-	EncryptedSecret string       `json:"encryptedSecret"`
-	CreatedAt       jsTime       `json:"createdAt"`
-	UpdatedAt       jsTime       `json:"updatedAt"`
-	Platform        platformView `json:"platform"`
+	ID          string       `json:"id"`
+	UserID      string       `json:"userId"`
+	PlatformID  string       `json:"platformId"`
+	AccountName string       `json:"accountName"`
+	CreatedAt   jsTime       `json:"createdAt"`
+	UpdatedAt   jsTime       `json:"updatedAt"`
+	Platform    platformView `json:"platform"`
 }
 
 // bindingListView 是绑定列表的响应体。
@@ -160,13 +159,12 @@ func newPlatformView(p store.Platform) platformView {
 // newBindingView 把绑定转换为响应体。
 func newBindingView(b store.Binding) bindingView {
 	return bindingView{
-		ID:              b.ID,
-		UserID:          b.UserID,
-		PlatformID:      b.PlatformID,
-		AccountName:     b.AccountName,
-		EncryptedSecret: b.EncryptedSecret,
-		CreatedAt:       jsTime(b.CreatedAt),
-		UpdatedAt:       jsTime(b.UpdatedAt),
-		Platform:        newPlatformView(b.Platform),
+		ID:          b.ID,
+		UserID:      b.UserID,
+		PlatformID:  b.PlatformID,
+		AccountName: b.AccountName,
+		CreatedAt:   jsTime(b.CreatedAt),
+		UpdatedAt:   jsTime(b.UpdatedAt),
+		Platform:    newPlatformView(b.Platform),
 	}
 }

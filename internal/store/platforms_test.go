@@ -83,27 +83,50 @@ func TestPlatformCRUD(t *testing.T) {
 	}
 }
 
-func TestPlatformDeleteCascadesToBindingsOfAllUsers(t *testing.T) {
-	db := openLegacy(t, nil)
+func TestPlatformDeleteRefusedWhileBound(t *testing.T) {
+	clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+	db := openLegacy(t, clock)
 	ctx := context.Background()
 	const github = "cmx69azdq0002y3e9o9acz906"
 	if n := queryInt(t, db, `SELECT count(DISTINCT "userId") FROM "user_platforms" WHERE "platformId" = ?`, github); n < 2 {
 		t.Fatalf("fixture: GitHub is bound by %d users, want several", n)
 	}
-	bindingsBefore := queryInt(t, db, `SELECT count(*) FROM "user_platforms"`)
-	referring := queryInt(t, db, `SELECT count(*) FROM "user_platforms" WHERE "platformId" = ?`, github)
+	platformsBefore := snapshotTable(t, db, "platforms")
+	bindingsBefore := snapshotTable(t, db, "user_platforms")
+	if err := db.DeletePlatform(ctx, github); !errors.Is(err, ErrInUse) {
+		t.Fatalf("delete a platform with bindings: err = %v, want ErrInUse", err)
+	}
+	if !reflect.DeepEqual(snapshotTable(t, db, "platforms"), platformsBefore) || !reflect.DeepEqual(snapshotTable(t, db, "user_platforms"), bindingsBefore) {
+		t.Fatal("a refused deletion changed platforms or bindings")
+	}
 
-	if err := db.DeletePlatform(ctx, github); err != nil {
+	other := insertUser(t, db, clock, "other-owner")
+	foreign, err := db.CreatePlatform(ctx, "Bound by another user")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if n := queryInt(t, db, `SELECT count(*) FROM "user_platforms" WHERE "platformId" = ?`, github); n != 0 {
-		t.Fatalf("%d bindings still refer to the deleted platform", n)
+	b := createBinding(t, db, other, foreign.ID, "only-binding")
+	if err := db.DeletePlatform(ctx, foreign.ID); !errors.Is(err, ErrInUse) {
+		t.Fatalf("delete a platform bound only by another user: err = %v, want ErrInUse", err)
+	}
+	if _, err := db.BindingByID(ctx, b.ID); err != nil {
+		t.Fatalf("binding of another user after a refused deletion: %v", err)
+	}
+	if err := db.DeleteBinding(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeletePlatform(ctx, foreign.ID); err != nil {
+		t.Fatalf("delete the platform once unused: %v", err)
+	}
+	if _, err := db.PlatformByID(ctx, foreign.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted platform still found: %v", err)
+	}
+
+	if err := db.DeletePlatform(ctx, "cunknown000000000000000000"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete unknown: err = %v, want ErrNotFound", err)
 	}
 	if n := queryInt(t, db, `SELECT count(*) FROM "user_platforms" WHERE "platformId" NOT IN (SELECT "id" FROM "platforms")`); n != 0 {
 		t.Fatalf("%d orphaned bindings", n)
-	}
-	if n := queryInt(t, db, `SELECT count(*) FROM "user_platforms"`); n != bindingsBefore-referring {
-		t.Fatalf("bindings = %d, want %d", n, bindingsBefore-referring)
 	}
 }
 

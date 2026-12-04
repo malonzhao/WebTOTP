@@ -97,8 +97,18 @@ func (db *DB) RenamePlatform(ctx context.Context, id, name string) (Platform, er
 	return p, nil
 }
 
-// DeletePlatform 删除平台，其绑定由外键级联删除，不存在时返回 ErrNotFound。
+// DeletePlatform 在同一事务中确认没有任何用户的绑定引用该平台后删除它，仍被引用时返回 ErrInUse，不存在时返回 ErrNotFound。
 func (db *DB) DeletePlatform(ctx context.Context, id string) error {
-	res, err := db.sql.ExecContext(ctx, `DELETE FROM "platforms" WHERE "id" = ?`, id)
-	return checkAffected(res, err, "delete platform")
+	return db.inTx(ctx, func(tx *sql.Tx) error {
+		var inUse bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM "user_platforms" WHERE "platformId" = ?)`, id).Scan(&inUse); err != nil {
+			return wrapRowError(err, "check bindings of platform")
+		}
+		if inUse {
+			return fmt.Errorf("delete platform: %w", ErrInUse)
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM "platforms" WHERE "id" = ?`, id)
+		return checkAffected(res, err, "delete platform")
+	})
 }

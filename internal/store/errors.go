@@ -15,6 +15,9 @@ var ErrNotFound = errors.New("store: not found")
 // ErrConflict 表示写入违反了唯一约束。
 var ErrConflict = errors.New("store: conflict")
 
+// ErrInUse 表示要删除的记录仍被其他记录引用。
+var ErrInUse = errors.New("store: in use")
+
 // sqliteCode 返回 err 链中 SQLite 错误的扩展结果码，不是 SQLite 错误时返回 0。
 func sqliteCode(err error) int {
 	var se *sqlite.Error

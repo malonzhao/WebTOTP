@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base32"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -88,7 +89,8 @@ func TestSpecScenarios(t *testing.T) {
 		{"JBSWY3DPEHPK3PXPJBSWY3DPEH======", "619733"},
 		{"JBSWY3DPEHPK3PX1", "582125"},
 		{"JBSWY3DPEHPK3PXI", "582125"},
-		{"JBSW Y3DP EHPK 3PXP", "035672"},
+		{"JBSW Y3DP EHPK 3PXP", "324550"},
+		{"JBSW-Y3DP-EHPK-3PXP", "324550"},
 	}
 	for _, c := range cases {
 		if got := Code(c.secret, at); got != c.want {
@@ -155,8 +157,11 @@ func TestDecodeTolerance(t *testing.T) {
 		{"7", []byte{0xf8}},
 		{"0", Decode("O")},
 		{"1", Decode("I")},
-		{"JBSW Y3DP", Decode("JBSWAY3DP")},
-		{"JBSW-Y3DP", Decode("JBSWAY3DP")},
+		{"JBSW Y3DP", []byte("Hello")},
+		{"JBSW-Y3DP", []byte("Hello")},
+		{"JB\tSW\r\nY3\vDP\f", []byte("Hello")},
+		{"JBSW\u00a0Y3\u3000DP\u2028", []byte("Hello")},
+		{" - ", []byte{}},
 		{"JBSW_Y3DP", Decode("JBSWAY3DP")},
 		{"JBSW!Y3DP", Decode("JBSWAY3DP")},
 		{"JBSW9Y3DP", Decode("JBSWAY3DP")},
@@ -187,5 +192,73 @@ func TestEmptySecretProducesCode(t *testing.T) {
 	got := Code("", time.Unix(1700000000, 0))
 	if len(got) != Digits {
 		t.Fatalf("Code(\"\") = %q, want %d digits", got, Digits)
+	}
+}
+
+// secretVector 是 secret-normalization.json 中的一条规范化对照。
+type secretVector struct {
+	Name       string  `json:"name"`
+	Input      string  `json:"input"`
+	Normalized *string `json:"normalized"`
+	Error      *string `json:"error"`
+}
+
+// secretErrors 把对照文件中的错误类别映射为 NormalizeSecret 的哨兵错误。
+var secretErrors = map[string]error{"uri": ErrSecretIsURI, "alphabet": ErrSecretAlphabet, "length": ErrSecretLength}
+
+func TestNormalizeSecretVectors(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/secret-normalization.json")
+	if err != nil {
+		t.Fatalf("read secret-normalization.json: %v", err)
+	}
+	var file struct {
+		Vectors []secretVector `json:"vectors"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("parse secret-normalization.json: %v", err)
+	}
+	if len(file.Vectors) == 0 {
+		t.Fatal("secret-normalization.json has no vectors")
+	}
+	seen := map[string]bool{}
+	for _, v := range file.Vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			if seen[v.Name] {
+				t.Fatalf("duplicate vector name %q", v.Name)
+			}
+			seen[v.Name] = true
+			if (v.Normalized == nil) == (v.Error == nil) {
+				t.Fatalf("vector must have exactly one of normalized and error")
+			}
+			got, err := NormalizeSecret(v.Input)
+			if v.Normalized != nil {
+				if err != nil || got != *v.Normalized {
+					t.Fatalf("NormalizeSecret(%q) = %q, %v; want %q", v.Input, got, err, *v.Normalized)
+				}
+				if again, err := NormalizeSecret(got); err != nil || again != got {
+					t.Fatalf("NormalizeSecret is not idempotent on %q: %q, %v", got, again, err)
+				}
+				if Code(v.Input, time.Unix(1700000000, 0)) != Code(got, time.Unix(1700000000, 0)) {
+					t.Fatalf("raw and normalized inputs decode to different codes")
+				}
+				return
+			}
+			want, ok := secretErrors[*v.Error]
+			if !ok {
+				t.Fatalf("unknown error kind %q", *v.Error)
+			}
+			if !errors.Is(err, want) || got != "" {
+				t.Fatalf("NormalizeSecret(%q) = %q, %v; want %v", v.Input, got, err, want)
+			}
+		})
+	}
+	for kind := range secretErrors {
+		found := false
+		for _, v := range file.Vectors {
+			found = found || v.Error != nil && *v.Error == kind
+		}
+		if !found {
+			t.Errorf("no vector covers error kind %q", kind)
+		}
 	}
 }

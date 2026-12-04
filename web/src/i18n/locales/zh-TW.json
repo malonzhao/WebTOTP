@@ -105,7 +105,7 @@
     "emptyHint": "選擇平台，填入其兩步驟驗證設定提供的金鑰，即可取得驗證碼。",
     "clearSearch": "清除搜尋",
     "loadMore": "載入更多帳戶",
-    "secretHint": "貼上平台兩步驟驗證設定提供的 Base32 金鑰，例如 JBSWY3DPEHPK3PXP。空格會自動移除。",
+    "secretHint": "貼上平台兩步驟驗證設定提供的 Base32 金鑰，例如 JBSWY3DPEHPK3PXP。金鑰由字母 A–Z 與數字 2–7 組成，空格與連字號會自動移除。",
     "deleteWarning": "此操作將從 WebTOTP 移除該帳戶及儲存的金鑰，此處將無法再提供驗證碼。刪除前請確認有其他驗證器或復原方式。"
   },
   "platforms": {
@@ -116,7 +116,8 @@
     "platformName": "平台名稱",
     "noPlatformData": "暫無平台資料",
     "deletePlatform": "刪除平台",
-    "deletePlatformConfirm": "確定要刪除這個平台嗎？此操作無法復原。",
+    "deletePlatformConfirm": "只有沒有帳戶使用的平台才能刪除。刪除後無法復原。",
+    "inUse": "仍有帳戶在使用此平台，請先刪除這些帳戶。",
     "platformCreated": "平台建立成功",
     "platformUpdated": "平台更新成功",
     "platformDeleted": "平台刪除成功"
@@ -127,7 +128,13 @@
     "minLength": "至少需要{{count}}個字元",
     "maxLength": "最多{{count}}個字元",
     "urlInvalid": "請輸入有效的URL",
-    "checkFields": "請檢查以下欄位"
+    "checkFields": "請檢查以下欄位",
+    "secret": {
+      "uri": "這是設定連結，不是金鑰。請輸入金鑰本身，通常以文字形式顯示在 QR 碼旁邊。",
+      "alphabet": "金鑰只能包含字母 A–Z 與數字 2–7，請檢查是否含有 0、1、8、9 或其他字元。",
+      "tooShort": "金鑰太短，至少需要 16 個字母或數字。",
+      "tooLong": "金鑰太長，最多只能有 256 個字母或數字。"
+    }
   },
   "errors": {
     "loadPlatformsFailed": "無法載入平台列表，請稍後重試",

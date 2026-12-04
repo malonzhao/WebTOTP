@@ -5,6 +5,7 @@ import (
 	"encoding/base32"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -29,8 +30,8 @@ var decodeFuzzSeeds = map[string]decodeFuzzSeed{
 	"7":            {want: []byte{0xf8}},
 	"0":            {same: "O"},
 	"1":            {same: "I"},
-	"JBSW Y3DP":    {same: "JBSWAY3DP"},
-	"JBSW-Y3DP":    {same: "JBSWAY3DP"},
+	"JBSW Y3DP":    {want: []byte("Hello")},
+	"JBSW-Y3DP":    {want: []byte("Hello")},
 	"JBSW_Y3DP":    {same: "JBSWAY3DP"},
 	"JBSW!Y3DP":    {same: "JBSWAY3DP"},
 	"JBSW9Y3DP":    {same: "JBSWAY3DP"},
@@ -38,11 +39,12 @@ var decodeFuzzSeeds = map[string]decodeFuzzSeed{
 	"JBSW🔑Y3DP":    {same: "JBSWAAY3DP"},
 }
 
-// symbolCount 返回 Decode 为 secret 写入的 5 位符号数：ASCII 中除 = 外每个字符一个，其余字符按 UTF-16 码元数计。
+// symbolCount 返回 Decode 为 secret 写入的 5 位符号数：空白、连字符与 = 不计，其余 ASCII 字符每个一个，非 ASCII 字符按 UTF-16 码元数计。
 func symbolCount(secret string) int {
 	n := 0
 	for _, r := range secret {
 		switch {
+		case r == '-' || unicode.IsSpace(r):
 		case r >= utf8.RuneSelf:
 			n += max(utf16.RuneLen(r), 1)
 		case r != '=':
