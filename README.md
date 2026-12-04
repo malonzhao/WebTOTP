@@ -172,9 +172,12 @@ make dev
 
 `make deps` installs the web dependencies with `npm --prefix web ci` and downloads the Go modules. `make dev` starts both services: Web at `http://localhost:5173`, API at `http://localhost:8080`. Open the Web address; it forwards `/api` requests to the API. The first start creates the database and the account `admin`. Its password is `ADMIN_PASSWORD` from `.env` when set; otherwise the backend logs a generated password once in the `make dev` output, as described under `ADMIN_PASSWORD` above.
 
-The backend reads `.env` from the repository root, which is its working directory under `make dev`. A relative `DATABASE_URL` therefore resolves against the repository root, so a relative value copied from an `.env` of the previous layout now points to a different file. Optional web settings belong in `web/.env`.
+The backend reads `.env` from the repository root, which is its working directory under `make dev`. A relative `DATABASE_URL` therefore resolves against the repository root, so a relative value copied from an `.env` of the previous layout now points to a different file. Optional web settings belong in `web/.env` (see `web/.env.example`); variables set in the environment take precedence over that file:
 
-If port 8080 is in use, set `PORT` in `.env` and start with the matching target, for example `VITE_API_PROXY_TARGET=http://localhost:8081 make dev`.
+- `VITE_API_PROXY_TARGET`: the API address that the dev server forwards `/api` requests to, `http://localhost:8080` by default.
+- `VITE_DEV_HOST`: the interface the dev server listens on, `localhost` by default. Set `VITE_DEV_HOST=0.0.0.0` to open the Web address from another device on your network by this machine's IP address, for example `http://192.168.1.10:5173`.
+
+If port 8080 is in use, set `PORT` in `.env` and point the dev server at the matching target, either with `VITE_API_PROXY_TARGET=http://localhost:8081` in `web/.env` or for a single run with `VITE_API_PROXY_TARGET=http://localhost:8081 make dev`.
 
 `make build` builds the web app and then `bin/webtotp`, a single executable that serves both the API and the web app.
 
