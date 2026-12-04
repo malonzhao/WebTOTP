@@ -41,7 +41,7 @@ docker run -d --name webtotp \
 
 打开浏览器并访问 http://localhost:8080 即可使用应用。以 `admin` 登录，密码是首次启动前设置的 `ADMIN_PASSWORD`；未设置时使用日志中生成的密码，可用 `docker logs webtotp 2>&1 | grep 'initial administrator password generated'` 查看（见下文 `ADMIN_PASSWORD`）。登录后请立即修改密码。
 
-> 从 v1.2.0 或更早版本升级：升级后所有用户需要重新登录一次。如果已有部署的 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 仍是公开的示例值，或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，服务器仍会启动，但会为每个问题记录一条警告。请把 JWT 密钥换成新生成的值（之后用户需要重新登录），并用 `webtotp rotate-key` 命令更换 `ENCRYPTION_KEY`，该命令会重新加密已存储的密钥（见下文“轮换加密密钥”）；只修改 `ENCRYPTION_KEY` 会导致已存储的密钥无法解密。`JWT_EXPIRES_IN` 超出 60 秒到 30 天的范围时，服务器现在会拒绝启动。对已有数据库，`ADMIN_PASSWORD` 不生效。
+> 从 v1.2.0 或更早版本升级：升级后所有用户需要重新登录一次。如果已有部署的 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 仍是公开的示例值，或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，服务器仍会启动，但会为每个问题记录一条警告。请把 JWT 密钥换成新生成的值（之后用户需要重新登录），并用 `webtotp rotate-key` 命令更换 `ENCRYPTION_KEY`，该命令会重新加密已存储的密钥（见下文“轮换加密密钥”）；只修改 `ENCRYPTION_KEY` 会导致已存储的密钥无法解密。`JWT_EXPIRES_IN` 超出 60 秒到 30 天的范围时，服务器现在会拒绝启动。对已有数据库，`ADMIN_PASSWORD` 不生效。如果你在本仓库的检出目录中用示例值运行 Docker Compose，更新检出后 `docker/docker-compose.yaml` 中的这些值会被替换为 `CHANGE_ME_` 占位值；使用占位的 `ENCRYPTION_KEY` 时，服务器无法读取已存储的密钥，`rotate-key` 也会拒绝执行。启动更新后的服务之前，请把此前使用的 `ENCRYPTION_KEY` 填回该文件（`git log -p docker/docker-compose.yaml` 可查到之前的值），并设置新的 JWT 密钥，再用 `rotate-key` 更换 `ENCRYPTION_KEY`。
 
 > 从旧镜像升级（`ghcr.io/malonzhao/webotp`，v1.0.4 之前为 `web-otp`）：先拉取 `ghcr.io/malonzhao/webtotp`，再停止并删除旧容器，然后沿用同一数据目录和原有的 `ENCRYPTION_KEY`、`JWT_SECRET`、`JWT_REFRESH_SECRET` 值启动新镜像。
 
@@ -84,8 +84,8 @@ openssl rand -hex 32   # JWT_REFRESH_SECRET
 
 - **密钥检查**：服务器创建新数据库时，如果 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 等于本仓库示例中公开过的值（包括 `CHANGE_ME_` 占位值），或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，就会拒绝启动并点名每个变量。对已有数据的数据库，服务器会启动，并为每个问题记录一条警告。
 - **`JWT_REFRESH_SECRET`**：未设置时，刷新令牌使用由 `JWT_SECRET` 派生的密钥签署，每次启动都会记录警告。请为它单独生成一个值。
-- **`ADMIN_PASSWORD`**：`admin` 账号的密码，仅在服务器初始化新数据库时使用，至少 12 个字符。未设置时，服务器生成一个 20 个字符的随机密码，并只在日志中记录一次，该行包含 `msg="initial administrator password generated"`、`username=admin`，以及 `password=` 加上密码。直接运行可执行文件时从标准错误输出查看；使用 Docker 时运行 `docker logs webtotp` 查看。登录后请立即修改密码。对已初始化的数据库，即使设置了 `ADMIN_PASSWORD` 也会被忽略，已存储的密码不会改变。
-- **`TRUSTED_PROXIES`**：以逗号分隔的反向代理 IP 地址或 CIDR 范围，决定登录限流和日志中使用的客户端地址：只有来自这些地址的请求才采信 `X-Forwarded-For`。默认为空，即忽略 `X-Forwarded-For`。其中某项不是 IP 地址或 CIDR 范围时，服务器会拒绝启动。反向代理经 Docker bridge 网络访问服务器时写 `172.16.0.0/12`，其他情况写代理自身的地址。
+- **`ADMIN_PASSWORD`**：`admin` 账号的密码，仅在服务器初始化新数据库时使用，至少 12 个字符。未设置时，服务器生成一个 20 个字符的随机密码，并只在日志中记录一次，该行包含 `msg="initial administrator password generated"`、`username=admin`，以及 `password=` 加上密码。直接运行可执行文件时从标准错误输出查看；使用 Docker 时运行 `docker logs webtotp` 查看。登录后请立即修改密码。如果在添加任何账户之前丢失了生成的密码，停止服务器、删除数据库文件后重新启动，即可得到新的密码。对已初始化的数据库，即使设置了 `ADMIN_PASSWORD` 也会被忽略，已存储的密码不会改变。
+- **`TRUSTED_PROXIES`**：以逗号分隔的反向代理 IP 地址或 CIDR 范围，决定登录限流和日志中使用的客户端地址：只有来自这些地址的请求才采信 `X-Forwarded-For`。默认为空，即忽略 `X-Forwarded-For`。其中某项不是 IP 地址或 CIDR 范围时，服务器会拒绝启动。只列出代理本身：写代理自身的地址；代理是容器时，写它的固定地址，或只由代理和服务器共用的 Docker 网络的网段。服务器端口同时直接发布时，不要列出 `172.16.0.0/12` 这类整段 Docker bridge 范围，因为在某些 Docker 环境中，直接连到已发布端口的请求来自 bridge 网关，从而可以用 `X-Forwarded-For` 自选客户端地址。
 - **`JWT_EXPIRES_IN`**：必须介于 60 秒到 30 天之间。不带单位的数字按毫秒计，因此 `1800` 会被拒绝，应写成 `1800s`。
 
 **轮换加密密钥**
@@ -97,11 +97,13 @@ openssl rand -hex 32   # JWT_REFRESH_SECRET
 ```bash
 # 1. 停止服务器，然后备份数据库（此处为默认位置）
 cp ~/.otp/otp.db ~/.otp/otp.db.backup
-# 2. 生成新密钥，保留到第 4 步使用
-openssl rand -hex 16
+# 2. 在当前 shell 中生成新密钥，并记下它供第 4 步使用
+export NEW_ENCRYPTION_KEY="$(openssl rand -hex 16)"
+echo "$NEW_ENCRYPTION_KEY"
 # 3. 重新加密；此时 ENCRYPTION_KEY 仍是当前密钥
-NEW_ENCRYPTION_KEY=<新密钥> ./webtotp rotate-key
+./webtotp rotate-key
 # 4. 把 .env 中的 ENCRYPTION_KEY 改为新密钥，然后重新启动服务器
+unset NEW_ENCRYPTION_KEY
 ./webtotp
 ```
 
@@ -111,10 +113,13 @@ NEW_ENCRYPTION_KEY=<新密钥> ./webtotp rotate-key
 # 1. 停止服务器并备份数据库（数据目录属于 root 时加 sudo）
 docker compose stop webtotp
 cp data/otp.db data/otp.db.backup
-# 2. 生成新密钥，保留到第 4 步使用
-openssl rand -hex 16
-# 3. 在一次性容器中重新加密，该容器沿用服务的 ENCRYPTION_KEY 和数据卷
-docker compose run --rm -e NEW_ENCRYPTION_KEY=<新密钥> webtotp rotate-key
+# 2. 在当前 shell 中生成新密钥，并记下它供第 4 步使用
+export NEW_ENCRYPTION_KEY="$(openssl rand -hex 16)"
+echo "$NEW_ENCRYPTION_KEY"
+# 3. 在一次性容器中重新加密，该容器沿用服务的 ENCRYPTION_KEY 和数据卷；
+#    -e NEW_ENCRYPTION_KEY 从当前 shell 传入新密钥
+docker compose run --rm -e NEW_ENCRYPTION_KEY webtotp rotate-key
+unset NEW_ENCRYPTION_KEY
 # 4. 把 docker-compose.yaml 中的 ENCRYPTION_KEY 改为新密钥，然后重新启动服务器
 docker compose up -d
 ```
