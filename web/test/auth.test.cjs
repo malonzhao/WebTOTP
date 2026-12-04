@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const axios = require('axios');
 const { setup, response, reject, signedIn } = require('./auth-harness.cjs');
 
 function environment(t, adapter) {
@@ -126,4 +127,69 @@ test('invalid login credentials do not trigger token refresh', async t => {
   const env = environment(t, async config => { requests++; return reject(config); });
   await assert.rejects(() => env.api.post('/auth/login', { username: 'invalid' }));
   assert.equal(requests, 1);
+});
+
+test('a password change keeps the session with the returned tokens', async t => {
+  const authorizations = [];
+  const env = environment(t, async config => {
+    authorizations.push([config.url, config.headers.Authorization]);
+    if (config.url === '/users/password') {
+      return response(config, { message: 'Password updated', accessToken: 'new-access', refreshToken: 'new-refresh' });
+    }
+    return response(config, { ok: true });
+  });
+  signedIn(env);
+  await env.useAuthStore.getState().updatePassword({ currentPassword: 'old', newPassword: 'new', confirmPassword: 'new' });
+  const state = env.useAuthStore.getState();
+  assert.equal(state.isAuthenticated, true);
+  assert.equal(state.updatePasswordSuccess, true);
+  assert.equal(state.tokens.accessToken, 'new-access');
+  assert.equal(state.tokens.refreshToken, 'new-refresh');
+  assert.equal(env.storage.getItem('accessToken'), 'new-access');
+  assert.equal(env.storage.getItem('refreshToken'), 'new-refresh');
+  const persisted = JSON.parse(env.storage.getItem('auth-storage')).state;
+  assert.equal(persisted.isAuthenticated, true);
+  assert.deepEqual(persisted.tokens, { accessToken: 'new-access', refreshToken: 'new-refresh' });
+  assert.equal((await env.api.get('/user-platforms')).ok, true);
+  assert.deepEqual(authorizations, [
+    ['/users/password', 'Bearer old-access'],
+    ['/user-platforms', 'Bearer new-access'],
+  ]);
+});
+
+/** 构造一个登录 429 响应的 adapter，headers 原样作为响应头返回。 */
+function throttled(headers) {
+  return async config => {
+    throw new axios.AxiosError('Request failed', 'ERR_BAD_REQUEST', config, null,
+      { config, data: { message: 'Too many requests' }, status: 429, statusText: 'test', headers });
+  };
+}
+
+test('a throttled login shows the wait in seconds', async t => {
+  const env = environment(t, throttled({ 'retry-after': '30' }));
+  const store = env.useAuthStore;
+  await assert.rejects(() => store.getState().login({ username: 'admin', password: 'password1' }));
+  assert.equal(store.getState().error, 'Too many login attempts. Please try again in 30 seconds.');
+  assert.equal(store.getState().isLoading, false);
+  await env.i18n.changeLanguage('zh-CN');
+  await assert.rejects(() => store.getState().login({ username: 'admin', password: 'password1' }));
+  assert.equal(store.getState().error, '登录尝试次数过多，请在30秒钟后重试。');
+});
+
+test('a throttled login of a minute or more shows rounded-up minutes', async t => {
+  for (const [retryAfter, wait] of [['120', '2 minutes'], ['61', '2 minutes'], ['60', '1 minute']]) {
+    const env = environment(t, throttled({ 'Retry-After': retryAfter }));
+    await assert.rejects(() => env.useAuthStore.getState().login({ username: 'admin', password: 'password1' }));
+    assert.equal(env.useAuthStore.getState().error, `Too many login attempts. Please try again in ${wait}.`);
+    env.cleanup();
+  }
+});
+
+test('a throttled login without a valid Retry-After falls back to the server message', async t => {
+  for (const headers of [{}, { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' }, { 'retry-after': '-5' }, { 'retry-after': '1.5' }]) {
+    const env = environment(t, throttled(headers));
+    await assert.rejects(() => env.useAuthStore.getState().login({ username: 'admin', password: 'password1' }));
+    assert.equal(env.useAuthStore.getState().error, 'Too many requests');
+    env.cleanup();
+  }
 });

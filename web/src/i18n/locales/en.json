@@ -44,6 +44,7 @@
     "show": "Show",
     "hide": "Hide",
     "loginFailed": "Login failed",
+    "tooManyAttempts": "Too many login attempts. Please try again in {{wait}}.",
     "registerFailed": "Registration failed",
     "passwordUpdatedSuccessfully": "Password updated successfully",
     "usernameUpdatedSuccessfully": "Username updated successfully",

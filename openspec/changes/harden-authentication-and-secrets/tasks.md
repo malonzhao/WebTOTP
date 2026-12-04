@@ -45,8 +45,8 @@
 
 ## 7. Web app adaptations
 
-- [ ] 7.1 Store the tokens returned by a password change in `localStorage` and the auth store. Verify with a new `web/test` case that a successful password change keeps the session and uses the new access token on the next request.
-- [ ] 7.2 Show a localized message with the remaining wait for a `429` login response, adding `auth.tooManyAttempts` to `en.json`, `zh-CN.json`, and `zh-TW.json`. Verify with a `web/test` case and `npm --prefix web run lint` and `npm --prefix web test`.
+- [x] 7.1 Store the tokens returned by a password change in `localStorage` and the auth store. Verify with a new `web/test` case that a successful password change keeps the session and uses the new access token on the next request.
+- [x] 7.2 Show a localized message with the remaining wait for a `429` login response, adding `auth.tooManyAttempts` to `en.json`, `zh-CN.json`, and `zh-TW.json`. Verify with a `web/test` case and `npm --prefix web run lint` and `npm --prefix web test`.
 
 ## 8. Integration checks and pull request
 

@@ -3,10 +3,24 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 const axios = require('axios');
+const i18next = require('i18next');
 
-// Execute the production TypeScript with real Axios and Zustand. Only browser
-// globals and the HTTP adapter are replaced; TypeScript is checked by the build.
+const locales = path.resolve(__dirname, '../src/i18n/locales');
+
+/** 用真实语言包创建独立的 i18next 实例，默认语言为 en。 */
+function createI18n() {
+  const i18n = i18next.createInstance();
+  const resources = Object.fromEntries(['en', 'zh-CN', 'zh-TW'].map(lng => [
+    lng, { translation: JSON.parse(fs.readFileSync(path.join(locales, `${lng}.json`), 'utf8')) },
+  ]));
+  i18n.init({ resources, lng: 'en', fallbackLng: 'en', interpolation: { escapeValue: false }, initAsync: false, showSupportNotice: false });
+  return i18n;
+}
+
+/** 用真实 Axios 与 Zustand 执行生产 TypeScript，只替换浏览器全局对象、HTTP adapter 与传入的模块。 */
 function setup(adapter, mocks = {}, globals = {}) {
+  const i18n = createI18n();
+  mocks = { '../i18n': { __esModule: true, default: i18n }, ...mocks };
   const cache = new Map();
   const values = new Map();
   const storage = {
@@ -47,7 +61,7 @@ function setup(adapter, mocks = {}, globals = {}) {
   const api = load(path.join(src, 'services/api/client.ts')).apiClient;
   axios.defaults.adapter = previousAdapter;
   return {
-    ...auth, storage, api,
+    ...auth, storage, api, i18n,
     loadPlatformsStore: () => load(path.join(src, 'stores/platforms.store.ts')).usePlatformsStore,
     loadStore: () => load(path.join(src, 'stores/user-platforms.store.ts')).useUserPlatformsStore,
     cleanup() { unregister(); delete global.localStorage; delete global.window; },
