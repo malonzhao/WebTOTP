@@ -20,7 +20,7 @@ const (
 	loginReasonThrottled     = "throttled"
 )
 
-// login 在限流放行后对每个请求恰好做一次密码比较，凭据有效时按读到的会话版本签发一对新令牌，仅当版本未变时把刷新令牌存为该用户的当前值。
+// login 在限流放行并预占一次失败后对每个请求恰好做一次密码比较，凭据通过校验即清除限流记录，凭据有效时按读到的会话版本签发一对新令牌，仅当版本未变时把刷新令牌存为该用户的当前值。
 func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -38,7 +38,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	invalid := unauthorized(s.catalog.Translate(lang, "auth.invalid_credentials"))
 	client := s.clientAddr(r)
 	now := s.now()
-	if wait := s.limiter.retryAfter(client, username, now); wait > 0 {
+	if wait := s.limiter.reserve(client, username, now); wait > 0 {
 		s.logLoginFailure(username, client, loginReasonThrottled)
 		w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
 		return tooManyRequests(s.catalog.Translate(lang, "auth.too_many_attempts"))
@@ -53,10 +53,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("login: %w", err)
 	}
 	if reason != "" {
-		s.limiter.recordFailure(client, username, now)
 		s.logLoginFailure(username, client, reason)
 		return invalid
 	}
+	s.limiter.recordSuccess(client, username)
 	s.upgradePasswordHash(r.Context(), user, password)
 	tokens, err := s.issueTokens(user, user.TokenVersion)
 	if err != nil {
@@ -69,7 +69,6 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	if !stored {
 		return invalid
 	}
-	s.limiter.recordSuccess(client, username)
 	s.writeJSON(w, r, http.StatusOK, tokens)
 	return nil
 }

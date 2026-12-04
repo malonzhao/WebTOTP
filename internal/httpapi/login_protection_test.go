@@ -368,6 +368,20 @@ func TestThrottledAttemptsDoNotExtendLock(t *testing.T) {
 	}
 }
 
+// peekLock 在锁内返回地址或用户名距离解锁的最长剩余时间，不修改任何记录。
+func peekLock(l *loginLimiter, address, username string, now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lockedFor(address, username, now)
+}
+
+// forceFailure 在锁内不经限流检查直接记一次失败，用于单独检查计数与淘汰。
+func forceFailure(l *loginLimiter, address, username string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.countFailure(address, username, now)
+}
+
 // TestLoginBackoffGrowth 确认退避按 30 秒、60 秒、120 秒……翻倍并封顶 15 分钟，用户名与地址两个维度一致。
 func TestLoginBackoffGrowth(t *testing.T) {
 	want := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute}
@@ -383,18 +397,22 @@ func TestLoginBackoffGrowth(t *testing.T) {
 	l := newLoginLimiter(100)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := range usernameFailureThreshold - 1 {
-		l.recordFailure(fmt.Sprintf("10.0.0.%d", i), "admin", now)
-		if wait := l.retryAfter("", "admin", now); wait != 0 {
+		if wait := l.reserve(fmt.Sprintf("10.0.0.%d", i), "admin", now); wait != 0 {
+			t.Fatalf("attempt %d was refused for %v", i+1, wait)
+		}
+		if wait := peekLock(l, "", "admin", now); wait != 0 {
 			t.Fatalf("username locked after %d failures", i+1)
 		}
 	}
 	for i, w := range want {
-		l.recordFailure(fmt.Sprintf("10.0.1.%d", i), "admin", now)
-		if wait := l.retryAfter("", "admin", now); wait != w {
+		if wait := l.reserve(fmt.Sprintf("10.0.1.%d", i), "admin", now); wait != 0 {
+			t.Fatalf("attempt %d was refused for %v", usernameFailureThreshold+i, wait)
+		}
+		if wait := peekLock(l, "", "admin", now); wait != w {
 			t.Fatalf("username failure %d: lock = %v, want %v", usernameFailureThreshold+i, wait, w)
 		}
 		now = now.Add(w)
-		if wait := l.retryAfter("", "admin", now); wait != 0 {
+		if wait := peekLock(l, "", "admin", now); wait != 0 {
 			t.Fatalf("username failure %d: still locked after %v", usernameFailureThreshold+i, w)
 		}
 	}
@@ -402,17 +420,48 @@ func TestLoginBackoffGrowth(t *testing.T) {
 	l = newLoginLimiter(100)
 	now = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := range addressFailureThreshold - 1 {
-		l.recordFailure("198.51.100.7", fmt.Sprintf("user-%d", i), now)
+		l.reserve("198.51.100.7", fmt.Sprintf("user-%d", i), now)
 	}
-	if wait := l.retryAfter("198.51.100.7", "", now); wait != 0 {
+	if wait := peekLock(l, "198.51.100.7", "", now); wait != 0 {
 		t.Fatalf("address locked after %d failures", addressFailureThreshold-1)
 	}
 	for i, w := range want[:2] {
-		l.recordFailure("198.51.100.7", fmt.Sprintf("other-%d", i), now)
-		if wait := l.retryAfter("198.51.100.7", "", now); wait != w {
+		if wait := l.reserve("198.51.100.7", fmt.Sprintf("other-%d", i), now); wait != 0 {
+			t.Fatalf("address attempt %d was refused for %v", addressFailureThreshold+i, wait)
+		}
+		if wait := peekLock(l, "198.51.100.7", "", now); wait != w {
 			t.Fatalf("address failure %d: lock = %v, want %v", addressFailureThreshold+i, wait, w)
 		}
 		now = now.Add(w)
+	}
+}
+
+// TestLoginLimiterReserveCountsBeforeComparison 确认预占在放行的同时计数、达到阈值立刻锁定，被拒绝的预占不计数也不延长锁定，凭据通过后清除两个键。
+func TestLoginLimiterReserveCountsBeforeComparison(t *testing.T) {
+	l := newLoginLimiter(100)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range usernameFailureThreshold {
+		if wait := l.reserve("198.51.100.7", "admin", now); wait != 0 {
+			t.Fatalf("reservation %d refused for %v", i+1, wait)
+		}
+	}
+	if wait := l.reserve("198.51.100.7", "admin", now); wait != baseLoginBackoff {
+		t.Fatalf("reservation after the threshold = %v, want %v", wait, baseLoginBackoff)
+	}
+	for range 50 {
+		l.reserve("198.51.100.7", "admin", now.Add(10*time.Second))
+	}
+	l.mu.Lock()
+	user, _ := l.usernames.get("admin")
+	addr, _ := l.addresses.get("198.51.100.7")
+	failures, addrFailures, lockedUntil := user.failures, len(addr.failures), user.lockedUntil
+	l.mu.Unlock()
+	if failures != usernameFailureThreshold || addrFailures != usernameFailureThreshold || !lockedUntil.Equal(now.Add(baseLoginBackoff)) {
+		t.Fatalf("refused reservations changed the records: %d/%d failures, locked until %v", failures, addrFailures, lockedUntil)
+	}
+	l.recordSuccess("198.51.100.7", "admin")
+	if wait := l.reserve("198.51.100.7", "admin", now); wait != 0 {
+		t.Fatalf("reservation after success refused for %v", wait)
 	}
 }
 
@@ -421,15 +470,15 @@ func TestLoginLimiterEvictsOldestAtCapacity(t *testing.T) {
 	l := newLoginLimiter(3)
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for range 5 {
-		l.recordFailure("a1", "u1", now)
+		forceFailure(l, "a1", "u1", now)
 	}
-	l.recordFailure("a2", "u2", now)
-	l.recordFailure("a3", "u3", now)
-	if l.retryAfter("", "u1", now) == 0 {
+	forceFailure(l, "a2", "u2", now)
+	forceFailure(l, "a3", "u3", now)
+	if peekLock(l, "", "u1", now) == 0 {
 		t.Fatal("u1 is not locked after five failures")
 	}
-	l.recordFailure("a1", "u1", now)
-	l.recordFailure("a4", "u4", now)
+	forceFailure(l, "a1", "u1", now)
+	forceFailure(l, "a4", "u4", now)
 	if n := l.usernames.len(); n != 3 {
 		t.Fatalf("username table holds %d keys, want 3", n)
 	}
@@ -447,11 +496,11 @@ func TestLoginLimiterEvictsOldestAtCapacity(t *testing.T) {
 	if _, ok := l.addresses.get("a2"); ok {
 		t.Error("address a2 was kept, want it evicted as the oldest")
 	}
-	if l.retryAfter("", "u1", now) == 0 {
+	if peekLock(l, "", "u1", now) == 0 {
 		t.Fatal("recently updated u1 lost its lock")
 	}
 	for i := range 100 {
-		l.recordFailure(fmt.Sprintf("b%d", i), fmt.Sprintf("v%d", i), now)
+		l.reserve(fmt.Sprintf("b%d", i), fmt.Sprintf("v%d", i), now)
 	}
 	if l.usernames.len() != 3 || l.addresses.len() != 3 || l.usernames.order.Len() != 3 || l.addresses.order.Len() != 3 {
 		t.Fatalf("tables grew beyond capacity: %d/%d keys", l.usernames.len(), l.addresses.len())
@@ -470,8 +519,7 @@ func TestLoginLimiterConcurrentUse(t *testing.T) {
 		wg.Go(func() {
 			for i := range 200 {
 				addr, user := fmt.Sprintf("10.0.%d.%d", g, i%7), fmt.Sprintf("user-%d", i%11)
-				l.retryAfter(addr, user, now)
-				l.recordFailure(addr, user, now)
+				l.reserve(addr, user, now)
 				if i%13 == 0 {
 					l.recordSuccess(addr, user)
 				}
@@ -481,6 +529,73 @@ func TestLoginLimiterConcurrentUse(t *testing.T) {
 	wg.Wait()
 	if l.usernames.len() > 50 || l.addresses.len() > 50 {
 		t.Fatalf("tables exceed capacity: %d/%d", l.usernames.len(), l.addresses.len())
+	}
+}
+
+// gatedVerifier 是在 gate 关闭前阻塞每次比较的 verifier，用于让并发请求同时停在密码比较处。
+type gatedVerifier struct {
+	mu    sync.Mutex
+	calls int
+	gate  chan struct{}
+}
+
+// Verify 记一次比较并阻塞到 gate 关闭，之后总是返回不匹配。
+func (g *gatedVerifier) Verify(string, string) bool {
+	g.mu.Lock()
+	g.calls++
+	g.mu.Unlock()
+	<-g.gate
+	return false
+}
+
+// count 返回已开始的比较次数。
+func (g *gatedVerifier) count() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.calls
+}
+
+// TestConcurrentWrongPasswordsAreCappedByReservation 确认并发的错误密码请求在任何比较结束前就被预占计数：同一用户名最多比较 5 次、同一地址最多比较 10 次，其余请求返回 429。
+func TestConcurrentWrongPasswordsAreCappedByReservation(t *testing.T) {
+	const n = 40
+	cases := []struct {
+		name     string
+		username func(i int) string
+		limit    int
+	}{
+		{"one username", func(int) string { return "admin" }, usernameFailureThreshold},
+		{"many usernames from one address", func(i int) string { return fmt.Sprintf("user-%d", i) }, addressFailureThreshold},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			verifier := &gatedVerifier{gate: make(chan struct{})}
+			env := newEnv(t, envOptions{configure: func(d *Deps) { d.VerifyPassword = verifier.Verify }})
+			statuses := make(chan int, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() {
+					statuses <- env.loginFrom("198.51.100.7:4000", tc.username(i), "wrong-guess").status
+				})
+			}
+			deadline := time.Now().Add(30 * time.Second)
+			for verifier.count()+len(statuses) < n && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+			blocked := verifier.count()
+			close(verifier.gate)
+			wg.Wait()
+			close(statuses)
+			counts := map[int]int{}
+			for status := range statuses {
+				counts[status]++
+			}
+			if blocked != tc.limit || verifier.count() != tc.limit {
+				t.Fatalf("%d comparisons started before any finished and %d in total, want %d", blocked, verifier.count(), tc.limit)
+			}
+			if counts[http.StatusUnauthorized] != tc.limit || counts[http.StatusTooManyRequests] != n-tc.limit {
+				t.Fatalf("statuses = %v, want %d x 401 and %d x 429", counts, tc.limit, n-tc.limit)
+			}
+		})
 	}
 }
 
@@ -727,16 +842,21 @@ func TestLoginRehashDoesNotOverwriteConcurrentPasswordChange(t *testing.T) {
 	}
 }
 
-// TestLoginDoesNotStoreRefreshTokenAfterConcurrentSessionEnd 确认密码比较期间并发的登出或改密提交后，登录不写入刷新令牌、返回无效凭据的 401 且不签发令牌。
+// TestLoginDoesNotStoreRefreshTokenAfterConcurrentSessionEnd 确认密码比较期间并发的登出或改密提交后，登录不写入刷新令牌、返回无效凭据的 401 且不签发令牌，凭据有效的这次尝试也不留下失败计数。
 func TestLoginDoesNotStoreRefreshTokenAfterConcurrentSessionEnd(t *testing.T) {
 	var env *testEnv
 	env = newEnv(t, envOptions{configure: func(d *Deps) {
 		d.VerifyPassword = func(hash, password string) bool {
-			env.exec(`UPDATE "users" SET "tokenVersion" = "tokenVersion" + 1, "refreshToken" = NULL WHERE "id" = ?`, adminID)
+			if password == "admin123" {
+				env.exec(`UPDATE "users" SET "tokenVersion" = "tokenVersion" + 1, "refreshToken" = NULL WHERE "id" = ?`, adminID)
+			}
 			return auth.VerifyPassword(hash, password)
 		}
 	}})
 	env.useFastPasswordHashes()
+	for range usernameFailureThreshold - 1 {
+		wantBody(t, env.do("POST", "/api/auth/login", map[string]any{"username": "admin", "password": "wrong"}), invalidCredentialsBody)
+	}
 	version := env.tokenVersion(adminID)
 	resp := env.do("POST", "/api/auth/login", map[string]any{"username": "admin", "password": "admin123"})
 	wantBody(t, resp, invalidCredentialsBody)
@@ -745,5 +865,15 @@ func TestLoginDoesNotStoreRefreshTokenAfterConcurrentSessionEnd(t *testing.T) {
 	}
 	if v := env.tokenVersion(adminID); v != version+1 {
 		t.Fatalf("tokenVersion = %d, want %d", v, version+1)
+	}
+	env.server.limiter.mu.Lock()
+	_, userKept := env.server.limiter.usernames.get("admin")
+	_, addrKept := env.server.limiter.addresses.get(defaultRemoteAddr)
+	env.server.limiter.mu.Unlock()
+	if userKept || addrKept {
+		t.Fatalf("a superseded login with valid credentials left limiter records: username %v, address %v", userKept, addrKept)
+	}
+	for range usernameFailureThreshold - 1 {
+		wantBody(t, env.do("POST", "/api/auth/login", map[string]any{"username": "admin", "password": "wrong"}), invalidCredentialsBody)
 	}
 }

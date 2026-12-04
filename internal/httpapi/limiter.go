@@ -43,10 +43,19 @@ func newLoginLimiter(capacity int) *loginLimiter {
 	}
 }
 
-// retryAfter 返回地址或用户名被锁定时距离解锁的最长剩余时间，均未锁定时返回 0，不修改任何记录。
-func (l *loginLimiter) retryAfter(address, username string, now time.Time) time.Duration {
+// reserve 在同一把锁内完成限流检查与预占：地址或用户名被锁定时返回距离解锁的最长剩余时间且不计数、不延长锁定，否则先把本次尝试计为一次失败并返回 0。
+func (l *loginLimiter) reserve(address, username string, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if wait := l.lockedFor(address, username, now); wait > 0 {
+		return wait
+	}
+	l.countFailure(address, username, now)
+	return 0
+}
+
+// lockedFor 返回地址或用户名被锁定时距离解锁的最长剩余时间，均未锁定时返回 0，调用方须持有 mu。
+func (l *loginLimiter) lockedFor(address, username string, now time.Time) time.Duration {
 	var wait time.Duration
 	if rec, ok := l.addresses.get(address); ok {
 		wait = max(wait, rec.lockedUntil.Sub(now))
@@ -57,10 +66,8 @@ func (l *loginLimiter) retryAfter(address, username string, now time.Time) time.
 	return wait
 }
 
-// recordFailure 记一次失败登录，键达到阈值时按超出次数设置锁定截止时刻。
-func (l *loginLimiter) recordFailure(address, username string, now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+// countFailure 为地址与用户名各记一次失败，键达到阈值时按超出次数设置锁定截止时刻，调用方须持有 mu。
+func (l *loginLimiter) countFailure(address, username string, now time.Time) {
 	addr := l.addresses.update(address)
 	kept := addr.failures[:0]
 	for _, at := range addr.failures {
@@ -79,7 +86,7 @@ func (l *loginLimiter) recordFailure(address, username string, now time.Time) {
 	}
 }
 
-// recordSuccess 在登录成功后删除地址与用户名的记录。
+// recordSuccess 在凭据校验通过后删除地址与用户名的记录，连同本次预占一并清除。
 func (l *loginLimiter) recordSuccess(address, username string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

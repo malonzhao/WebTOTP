@@ -58,16 +58,11 @@ func TestUserUpdatesBumpUpdatedAt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			token := "refresh-token"
 			steps := []struct {
 				name  string
 				apply func() error
 				check func(User) bool
 			}{
-				{"set refresh token", func() error { return db.SetRefreshToken(ctx, admin.ID, &token) },
-					func(u User) bool { return u.RefreshToken != nil && *u.RefreshToken == HashRefreshToken(token) }},
-				{"clear refresh token", func() error { return db.SetRefreshToken(ctx, admin.ID, nil) },
-					func(u User) bool { return u.RefreshToken == nil }},
 				{"set refresh token at version", func() error {
 					ok, err := db.SetRefreshTokenIfVersion(ctx, admin.ID, admin.TokenVersion, "versioned-token")
 					if err == nil && !ok {
@@ -122,11 +117,7 @@ func TestUserUpdatesUnknownAndConflict(t *testing.T) {
 	db := openLegacy(t, nil)
 	ctx := context.Background()
 	const unknown = "cunknown000000000000000000"
-	token := "x"
-	if err := db.SetRefreshToken(ctx, unknown, &token); !errors.Is(err, ErrNotFound) {
-		t.Errorf("set refresh token on unknown user: err = %v", err)
-	}
-	if ok, err := db.SetRefreshTokenIfVersion(ctx, unknown, 0, token); err != nil || ok {
+	if ok, err := db.SetRefreshTokenIfVersion(ctx, unknown, 0, "x"); err != nil || ok {
 		t.Errorf("set refresh token at version on unknown user = %v, %v; want false, nil", ok, err)
 	}
 	if ok, err := db.ReplacePasswordHash(ctx, unknown, "", "h"); err != nil || ok {
@@ -145,6 +136,14 @@ func TestUserUpdatesUnknownAndConflict(t *testing.T) {
 	}
 	if u, err := db.UpdateUsername(ctx, legacyAdminID, "admin"); err != nil || u.Username != "admin" {
 		t.Fatalf("rename to own name: %+v, %v", u, err)
+	}
+}
+
+// mustSetRefreshToken 以当前 tokenVersion 经 SetRefreshTokenIfVersion 写入 token 的哈希，未命中或出错时终止测试。
+func mustSetRefreshToken(t *testing.T, db *DB, id, token string) {
+	t.Helper()
+	if ok, err := db.SetRefreshTokenIfVersion(context.Background(), id, tokenVersionOf(t, db, id), token); err != nil || !ok {
+		t.Fatalf("SetRefreshTokenIfVersion(%s) = %v, %v", id, ok, err)
 	}
 }
 
@@ -174,14 +173,12 @@ func TestHashRefreshToken(t *testing.T) {
 	}
 }
 
-// TestSetRefreshTokenStoresHash 确认登录写入的是 sha256: 形式的哈希而不是明文，nil 清空存储值。
+// TestSetRefreshTokenStoresHash 确认登录写入的是 sha256: 形式的哈希而不是明文。
 func TestSetRefreshTokenStoresHash(t *testing.T) {
 	db := openLegacy(t, nil)
 	ctx := context.Background()
 	token := "eyJhbGciOiJIUzI1NiJ9.plain.token"
-	if err := db.SetRefreshToken(ctx, legacyAliceID, &token); err != nil {
-		t.Fatal(err)
-	}
+	mustSetRefreshToken(t, db, legacyAliceID, token)
 	stored, ok := storedRefreshToken(t, db, legacyAliceID)
 	if !ok || stored != HashRefreshToken(token) || strings.Contains(stored, token) {
 		t.Fatalf("stored refresh token = %q, want %q", stored, HashRefreshToken(token))
@@ -193,12 +190,6 @@ func TestSetRefreshTokenStoresHash(t *testing.T) {
 	if err != nil || u.RefreshToken == nil || *u.RefreshToken != stored {
 		t.Fatalf("UserByID refresh token = %v, %v", u.RefreshToken, err)
 	}
-	if err := db.SetRefreshToken(ctx, legacyAliceID, nil); err != nil {
-		t.Fatal(err)
-	}
-	if stored, ok := storedRefreshToken(t, db, legacyAliceID); ok {
-		t.Fatalf("stored refresh token = %q after clearing, want NULL", stored)
-	}
 }
 
 // TestReplaceRefreshToken 覆盖轮换：按哈希与 tokenVersion 条件替换，旧令牌不再命中，不命中时存储值与版本都不变。
@@ -207,9 +198,7 @@ func TestReplaceRefreshToken(t *testing.T) {
 	db := openLegacy(t, clock)
 	ctx := context.Background()
 	current := "current-token"
-	if err := db.SetRefreshToken(ctx, legacyAliceID, &current); err != nil {
-		t.Fatal(err)
-	}
+	mustSetRefreshToken(t, db, legacyAliceID, current)
 	bob, err := db.UserByUsername(ctx, "bob")
 	if err != nil {
 		t.Fatal(err)
@@ -274,9 +263,7 @@ func TestReplaceRefreshTokenConcurrentSingleWinner(t *testing.T) {
 	db := openLegacy(t, nil)
 	ctx := context.Background()
 	current := "shared-token"
-	if err := db.SetRefreshToken(ctx, legacyAdminID, &current); err != nil {
-		t.Fatal(err)
-	}
+	mustSetRefreshToken(t, db, legacyAdminID, current)
 	const n = 32
 	results := make([]bool, n)
 	errs := make([]error, n)
@@ -319,9 +306,7 @@ func TestRevokeRefreshToken(t *testing.T) {
 	db := openLegacy(t, clock)
 	ctx := context.Background()
 	current := "logout-token"
-	if err := db.SetRefreshToken(ctx, legacyAliceID, &current); err != nil {
-		t.Fatal(err)
-	}
+	mustSetRefreshToken(t, db, legacyAliceID, current)
 	before := snapshotTable(t, db, "users")
 	clock.Advance(time.Minute)
 	for name, tc := range map[string]struct{ id, token string }{
@@ -369,9 +354,7 @@ func TestChangePassword(t *testing.T) {
 	db := openLegacy(t, clock)
 	ctx := context.Background()
 	old := "before-change"
-	if err := db.SetRefreshToken(ctx, legacyAliceID, &old); err != nil {
-		t.Fatal(err)
-	}
+	mustSetRefreshToken(t, db, legacyAliceID, old)
 	before := snapshotTable(t, db, "users")
 	clock.Advance(time.Minute)
 	for name, tc := range map[string]struct {

@@ -240,15 +240,11 @@ func TestPrepareAppliesMigration2Once(t *testing.T) {
 				t.Fatal(err)
 			}
 			token := "kept-token"
-			if err := db.SetRefreshToken(ctx, admin.ID, &token); err != nil {
-				t.Fatal(err)
-			}
+			mustSetRefreshToken(t, db, admin.ID, token)
 			if ok, err := db.RevokeRefreshToken(ctx, admin.ID, token); err != nil || !ok {
 				t.Fatalf("RevokeRefreshToken = %v, %v", ok, err)
 			}
-			if err := db.SetRefreshToken(ctx, admin.ID, &token); err != nil {
-				t.Fatal(err)
-			}
+			mustSetRefreshToken(t, db, admin.ID, token)
 			before := snapshotTable(t, db, "users")
 			clock.Advance(time.Hour)
 			if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash}); err != nil {

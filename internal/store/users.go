@@ -58,17 +58,6 @@ func (db *DB) UserByUsername(ctx context.Context, username string) (User, error)
 	return u, nil
 }
 
-// SetRefreshToken 把用户的 refreshToken 设为 token 的哈希或以 nil 清空，并更新 updatedAt。
-func (db *DB) SetRefreshToken(ctx context.Context, id string, token *string) error {
-	var stored *string
-	if token != nil {
-		h := HashRefreshToken(*token)
-		stored = &h
-	}
-	res, err := db.sql.ExecContext(ctx, `UPDATE "users" SET "refreshToken" = ?, "updatedAt" = ? WHERE "id" = ?`, stored, db.now().UnixMilli(), id)
-	return checkAffected(res, err, "set refresh token of user %q", id)
-}
-
 // SetRefreshTokenIfVersion 仅当用户的 tokenVersion 等于 version 时把 refreshToken 设为 token 的哈希并更新 updatedAt，返回是否命中。
 func (db *DB) SetRefreshTokenIfVersion(ctx context.Context, id string, version int64, token string) (bool, error) {
 	res, err := db.sql.ExecContext(ctx,

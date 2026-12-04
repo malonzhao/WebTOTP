@@ -14,7 +14,7 @@
 - [x] 2.1 Add migration 2: add `users.tokenVersion INTEGER NOT NULL DEFAULT 0` and clear `users.refreshToken`. Verify with `go test ./internal/store/...` that it runs once, is recorded in `schema_migrations`, and that on a copy of `testdata/legacy.db` every other column of `users`, `platforms`, `user_platforms`, and `_prisma_migrations` is unchanged.
 - [x] 2.2 Store refresh tokens as `sha256:<hex>` and compare by hash in `SetRefreshToken`, `ReplaceRefreshToken`, and the new logout and password-change paths; expose `tokenVersion` on `store.User` and add store methods that increment it in the same statement as the refresh-token change. Verify with store tests for rotation, concurrent replacement (exactly one winner), and version increments.
 - [x] 2.3 Create the database directory with `0o700` and tighten an existing database file owned by the process user to `0o600`, logging a warning when that fails. Verify with tests on a temporary directory that check both modes and an existing `0o644` file.
-- [ ] 2.4 Verify rollback: copy a database migrated by this branch after creating a platform, a binding, and a password change, and start the published `ghcr.io/malonzhao/webtotp:v1.2.0` image on it with the same configuration. Record that it starts, the user signs in with the changed password, and the new binding's code matches. Keep the commands and output for the PR.
+- [x] 2.4 Verify rollback: copy a database migrated by this branch after creating a platform, a binding, and a password change, and start the published `ghcr.io/malonzhao/webtotp:v1.2.0` image on it with the same configuration. Record that it starts, the user signs in with the changed password, and the new binding's code matches. Keep the commands and output for the PR.
 
 ## 3. Tokens and sessions
 
@@ -27,7 +27,7 @@
 ## 4. Login protection
 
 - [x] 4.1 Implement client-address resolution from the peer address and `TRUSTED_PROXIES`. Verify with tests for no proxies, a trusted proxy chain, a forged header from an untrusted peer, and an unparsable header entry.
-- [ ] 4.2 Implement the in-memory login limiter (address window and username consecutive failures, 30 s doubling to 15 min, bounded maps, injectable clock) and return 429 with `Retry-After` before any password work. Verify with tests for the three throttling scenarios in the `user-auth` delta, map eviction at the bound, and that throttled attempts do not extend the lock.
+- [x] 4.2 Implement the in-memory login limiter (address window and username consecutive failures, 30 s doubling to 15 min, bounded maps, injectable clock) and return 429 with `Retry-After` before any password work. Verify with tests for the three throttling scenarios in the `user-auth` delta, map eviction at the bound, and that throttled attempts do not extend the lock.
 - [x] 4.3 Always run one bcrypt comparison per non-throttled login, using a dummy cost-12 hash for unknown and disabled users, and write a structured warning per failed or throttled login with `username`, `client_ip`, and `reason`. Verify with tests that count comparisons through an injected verifier and inspect captured log records, including that the password never appears.
 - [x] 4.4 Raise bcrypt cost to 12 and rehash on a successful login against a lower-cost hash. Verify with tests on a cost-10 hash from `testdata/legacy.db` that the stored hash changes to cost 12 and still verifies.
 
