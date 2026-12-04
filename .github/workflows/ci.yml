@@ -14,18 +14,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ inputs.ref != '' && format('ci-release-{0}', github.run_id) || format('ci-{0}', github.event.pull_request.number || github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   scope:
     runs-on: ubuntu-24.04
     outputs:
       full: ${{ steps.release.outputs.full || steps.changes.outputs.full }}
-      docs: ${{ steps.changes.outputs.docs }}
-      workflows: ${{ steps.changes.outputs.workflows }}
-      image: ${{ steps.changes.outputs.image }}
+      docs: ${{ steps.release.outputs.docs || steps.changes.outputs.docs }}
+      workflows: ${{ steps.release.outputs.workflows || steps.changes.outputs.workflows }}
+      image: ${{ steps.release.outputs.image || steps.changes.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: inputs.ref == ''
         with:
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Classify changed files and branch intent
@@ -35,7 +40,11 @@ jobs:
       - name: Require full release validation
         if: inputs.ref != ''
         id: release
-        run: echo 'full=true' >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          for output in full docs workflows image; do
+            echo "$output=true" >> "$GITHUB_OUTPUT"
+          done
 
   application:
     needs: scope
@@ -43,16 +52,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22.x
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -67,12 +76,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - run: node --test .github/scripts/*.test.cjs
+      - run: node .github/scripts/check-toolchains.cjs
       - name: Validate all workflow definitions
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -shellcheck=''
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -shellcheck=''
 
   docs:
     needs: scope
@@ -80,8 +91,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - name: Check documentation for merge conflict markers
         run: |
@@ -92,29 +104,47 @@ jobs:
   image:
     needs: scope
     if: needs.scope.outputs.image == 'true'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
+      - name: Verify native architecture
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$ARCH:$(uname -m)" in
+            amd64:x86_64|arm64:aarch64) ;;
+            *) echo 'Runner architecture does not match the target'; exit 1 ;;
+          esac
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Read the product version
         id: version
         run: |
           set -euo pipefail
           printf 'version=%s\n' "$(tr -d '\r\n' < VERSION)" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           build-args: VERSION=${{ steps.version.outputs.version }}
           push: false
           load: true
           tags: webtotp:ci
-          cache-from: type=gha,scope=webtotp-ci-amd64
-          cache-to: type=gha,mode=max,scope=webtotp-ci-amd64
+          cache-from: type=gha,scope=webtotp-ci-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=webtotp-ci-${{ matrix.arch }}
       - name: Smoke test the image
         timeout-minutes: 5
         env:
@@ -177,7 +207,8 @@ jobs:
       - name: Require all selected checks to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
+          RELEASE: ${{ inputs.ref != '' }}
         run: |
-          echo "$RESULTS" | jq -e '
+          echo "$RESULTS" | jq -e --arg release "$RELEASE" '
             .scope.result == "success" and
-            ([.[] .result] | all(. == "success" or . == "skipped"))'
+            ([.[] .result] | all(. == "success" or ($release != "true" and . == "skipped")))'

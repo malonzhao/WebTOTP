@@ -3,13 +3,13 @@ const cp = require('node:child_process');
 
 function classify(files, branch = '', release = false) {
   const prefix = branch.split('/')[0];
-  const known = ['docs', 'ci', 'feat', 'fix', 'refactor', 'build', 'deps', 'chore'];
+  const known = ['docs', 'doc', 'test', 'ci', 'feat', 'fix', 'refactor', 'build', 'deps', 'chore'];
   const isDoc = f => /\.md$/.test(f) || (f.startsWith('docs/') && /\.(txt|png|jpg|jpeg|gif|svg|webp|pdf)$/.test(f));
   const docs = files.some(isDoc);
   const workflows = files.some(f => f.startsWith('.github/'));
   const runtime = files.some(f => !(isDoc(f) || f.startsWith('.github/')));
   const image = release || ['build', 'deps'].includes(prefix) || files.some(f =>
-    f.startsWith('docker/') || f === '.dockerignore' || /(^|\/)(package\.json|package-lock\.json|\.npmrc|go\.mod|go\.sum|VERSION|Makefile)$/.test(f));
+    f.startsWith('docker/') || f === '.dockerignore' || f === 'web/.nvmrc' || /(^|\/)(package\.json|package-lock\.json|\.npmrc|go\.mod|go\.sum|VERSION|Makefile)$/.test(f));
   const full = release || runtime || image || ['feat', 'fix', 'refactor'].includes(prefix) ||
     (branch !== 'main' && !known.includes(prefix));
   return { full, docs, workflows: workflows || image, image };
