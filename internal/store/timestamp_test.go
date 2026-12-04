@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 )
@@ -45,16 +46,6 @@ func TestTimestampScanRejectsUnknown(t *testing.T) {
 	}
 }
 
-func TestTimestampValueWritesMilliseconds(t *testing.T) {
-	v, err := Timestamp{Time: time.Date(2025, 11, 20, 9, 5, 34, 111_999_999, time.UTC)}.Value()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v != int64(1763629534111) {
-		t.Fatalf("Value() = %#v, want int64 1763629534111", v)
-	}
-}
-
 func TestTimestampScanFromDatabaseColumns(t *testing.T) {
 	db := openLegacy(t, nil)
 	ctx := context.Background()
@@ -76,6 +67,85 @@ func TestTimestampScanFromDatabaseColumns(t *testing.T) {
 		}
 		if !p.CreatedAt.Equal(tc.want) {
 			t.Errorf("stored %#v: got %v, want %v", tc.stored, p.CreatedAt, tc.want)
+		}
+	}
+}
+
+func TestInstantFunctionAcceptsExactlyTheReaderFormats(t *testing.T) {
+	db := openFresh(t, nil)
+	ctx := context.Background()
+	github, err := db.PlatformByName(ctx, "GitHub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cet := time.FixedZone("CET", 3600)
+	stored := []string{
+		"2025-11-20 09:05:34",
+		"2025-11-20 09:05:34.111",
+		"2025-11-20T09:05:34.111",
+		"2025-11-20T09:05:34Z",
+		"2025-11-20T10:05:34.111+01:00",
+		"2025-11-20 10:05:34.111+01:00",
+		"2025-11-20 09:05:34.111Z",
+		"2025-11-20T10:05:34.111+01:00Z",
+		"2025-11-20 09:05",
+		"2025-11-20T09:05",
+		"2025-11-20",
+		time.UnixMilli(1763629534111).In(cet).String(),
+		time.UnixMilli(1763629534111).UTC().String() + " m=+0.000000001",
+		"yesterday",
+		"2025/11/20",
+		"2025-11-20 25:00:00",
+		" 2025-11-20 09:05:34",
+		"1763629534111x",
+	}
+	accepted := 0
+	for _, s := range stored {
+		mustExec(t, db, `UPDATE "platforms" SET "createdAt" = ? WHERE "id" = ?`, s, github.ID)
+		if n := queryInt(t, db, `SELECT count(*) FROM "platforms" WHERE "id" = ? AND typeof("createdAt") = 'text'`, github.ID); n != 1 {
+			t.Fatalf("%q is not stored as text", s)
+		}
+		var instant sql.NullInt64
+		if err := db.sql.QueryRowContext(ctx, `SELECT webtotp_instant("createdAt") FROM "platforms" WHERE "id" = ?`, github.ID).Scan(&instant); err != nil {
+			t.Fatalf("%q: %v", s, err)
+		}
+		p, readErr := db.PlatformByID(ctx, github.ID)
+		switch {
+		case readErr != nil && instant.Valid:
+			t.Errorf("%q: reader rejects it (%v) but webtotp_instant returns %d", s, readErr, instant.Int64)
+		case readErr == nil && !instant.Valid:
+			t.Errorf("%q: reader accepts it as %v but webtotp_instant returns NULL", s, p.CreatedAt)
+		case readErr == nil && p.CreatedAt.UnixMilli() != instant.Int64:
+			t.Errorf("%q: reader gives %d, webtotp_instant gives %d", s, p.CreatedAt.UnixMilli(), instant.Int64)
+		case readErr == nil:
+			accepted++
+		}
+	}
+	if accepted != 13 {
+		t.Fatalf("accepted %d stored texts, want 13", accepted)
+	}
+}
+
+func TestInstantFunctionValues(t *testing.T) {
+	db := openFresh(t, nil)
+	tests := []struct {
+		arg  any
+		want sql.NullFloat64
+	}{
+		{int64(1763629534111), sql.NullFloat64{Float64: 1763629534111, Valid: true}},
+		{1763629534111.5, sql.NullFloat64{Float64: 1763629534111.5, Valid: true}},
+		{"2025-11-20 09:05:34.111", sql.NullFloat64{Float64: 1763629534111, Valid: true}},
+		{[]byte("2025-11-20 09:05:34.111"), sql.NullFloat64{Float64: 1763629534111, Valid: true}},
+		{"yesterday", sql.NullFloat64{}},
+		{nil, sql.NullFloat64{}},
+	}
+	for _, tc := range tests {
+		var got sql.NullFloat64
+		if err := db.sql.QueryRowContext(context.Background(), `SELECT webtotp_instant(?)`, tc.arg).Scan(&got); err != nil {
+			t.Fatalf("webtotp_instant(%#v): %v", tc.arg, err)
+		}
+		if got != tc.want {
+			t.Errorf("webtotp_instant(%#v) = %+v, want %+v", tc.arg, got, tc.want)
 		}
 	}
 }

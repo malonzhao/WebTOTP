@@ -32,7 +32,7 @@ func (db *DB) ListPlatforms(ctx context.Context, limit, offset int) ([]Platform,
 	)
 	err := db.inTx(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT `+platformColumns+` FROM "platforms" ORDER BY "createdAt" DESC, rowid ASC LIMIT ? OFFSET ?`,
+			`SELECT `+platformColumns+` FROM "platforms" AS p`+orderByInstant("p", "ASC")+` LIMIT ? OFFSET ?`,
 			limit, offset)
 		if err != nil {
 			return err

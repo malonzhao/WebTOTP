@@ -2,15 +2,19 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/malonzhao/WebTOTP/internal/auth"
 )
 
 // webSpy 是记录是否被调用的 Web 处理器替身。
@@ -206,17 +210,89 @@ func TestAPIConventions_BodyNotValidJSON(t *testing.T) {
 	wantError(t, resp, http.StatusUnauthorized, "Invalid username or password")
 }
 
-// TestNonJSONContentTypeCountsAsNoBody 确认只有 application/json（忽略参数）的请求体会被解析。
-func TestNonJSONContentTypeCountsAsNoBody(t *testing.T) {
+// TestNonJSONContentTypeIsRejected 确认非空请求体只有 application/json 或 application/*+json（忽略参数）会被解析，其他类型返回 415 且不改库。
+func TestNonJSONContentTypeIsRejected(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	body := `{"username":"admin","password":"admin123"}`
-	for _, ct := range []string{"text/plain", "application/x-www-form-urlencoded", "application/vnd.api+json", "", "garbage;;"} {
-		resp := env.do("POST", "/api/auth/login", rawBody{ct, body})
-		wantValidation(t, resp, "Username must be a string", "Password must be a string")
+	before := env.snapshotAll()
+	for _, ct := range []string{"text/plain", "application/x-www-form-urlencoded", "", "garbage;;", "text/json", "application/jsonp", "application/+json", "multipart/form-data; boundary=x"} {
+		t.Run("reject "+ct, func(t *testing.T) {
+			wantError(t, env.do("POST", "/api/auth/login", rawBody{ct, body}), http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+		})
 	}
-	for _, ct := range []string{"application/json", "Application/JSON", "application/json; charset=UTF-8", "application/json;charset"} {
-		resp := env.do("POST", "/api/auth/login", rawBody{ct, body})
-		wantStatus(t, resp, http.StatusOK)
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a rejected request changed stored data")
+	}
+	for _, ct := range []string{"application/json", "Application/JSON", "application/json; charset=UTF-8", "application/json;charset",
+		"application/vnd.api+json", "application/merge-patch+json", "Application/Merge-Patch+JSON; charset=utf-8"} {
+		t.Run("accept "+ct, func(t *testing.T) {
+			wantStatus(t, env.do("POST", "/api/auth/login", rawBody{ct, body}), http.StatusOK)
+		})
+	}
+}
+
+// TestEmptyBodyCountsAsNoBody 确认空请求体无论 Content-Type 是什么、有没有，结果都与没有请求体时相同。
+func TestEmptyBodyCountsAsNoBody(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	for _, body := range []any{nil, rawBody{"", ""}, rawBody{"text/plain", ""}, rawBody{"application/x-www-form-urlencoded", ""}} {
+		wantValidation(t, env.do("POST", "/api/auth/login", body), "Username must be a string", "Password must be a string")
+		wantBody(t, env.do("POST", "/api/auth/refresh", body), invalidTokenBody)
+		resp := env.do("POST", "/api/auth/logout", body)
+		if resp.status != http.StatusOK || len(resp.body) != 0 {
+			t.Fatalf("logout with %#v: %d %q", body, resp.status, resp.body)
+		}
+	}
+}
+
+// TestAPIConventions_FormEncodedBody 对应场景 “Form-encoded body”：表单请求体的登出与平台重命名返回 415，且什么都没有改变。
+func TestAPIConventions_FormEncodedBody(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	_, refresh := env.login("admin", "admin123")
+	tok := env.access(adminID, "admin")
+	before := env.snapshotAll()
+	form := "application/x-www-form-urlencoded"
+	wantError(t, env.do("POST", "/api/auth/logout", rawBody{form, "refreshToken=" + url.QueryEscape(refresh)}),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+	wantError(t, env.do("PUT", "/api/platforms/"+githubPlatformID, rawBody{form, "name=Renamed"}, bearer(tok)...),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a form-encoded request changed stored data")
+	}
+	if name := env.do("GET", "/api/platforms/"+githubPlatformID, nil, bearer(tok)...).object(t)["name"]; name != "GitHub" {
+		t.Fatalf("platform name = %v, want GitHub", name)
+	}
+	wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), http.StatusOK)
+}
+
+// TestAPIConventions_BodyWithoutContentType 对应场景 “Body without a content type”：不带 Content-Type 的 JSON 文本返回 415，且什么都没有改变。
+func TestAPIConventions_BodyWithoutContentType(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	_, refresh := env.login("admin", "admin123")
+	tok := env.access(adminID, "admin")
+	before := env.snapshotAll()
+	wantError(t, env.do("POST", "/api/auth/login", rawBody{"", `{"username":"admin","password":"admin123"}`}),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+	wantError(t, env.do("POST", "/api/auth/logout", rawBody{"", `{"refreshToken":"` + refresh + `"}`}),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+	wantError(t, env.do("PUT", "/api/platforms/"+githubPlatformID, rawBody{"", `{"name":"Renamed"}`}, bearer(tok)...),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a request without a content type changed stored data")
+	}
+	wantStatus(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), http.StatusOK)
+}
+
+// TestJSONSuffixContentTypeIsParsed 确认 application/merge-patch+json 的请求体按 JSON 解析并生效。
+func TestJSONSuffixContentTypeIsParsed(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	resp := env.do("PUT", "/api/platforms/"+githubPlatformID, rawBody{"application/merge-patch+json", `{"name":"GitHub Merge"}`}, bearer(tok)...)
+	wantStatus(t, resp, http.StatusOK)
+	if name := resp.object(t)["name"]; name != "GitHub Merge" {
+		t.Fatalf("renamed platform name = %v", name)
+	}
+	if name := env.do("GET", "/api/platforms/"+githubPlatformID, nil, bearer(tok)...).object(t)["name"]; name != "GitHub Merge" {
+		t.Fatalf("stored platform name = %v", name)
 	}
 }
 
@@ -244,7 +320,7 @@ func TestOversizedBodyReturns413(t *testing.T) {
 	prefix := `{"username":"admin","password":"wrong"`
 	fits := prefix + strings.Repeat(" ", maxBodyBytes-len(prefix)-1) + `}`
 	wantError(t, env.do("POST", "/api/auth/login", rawBody{"application/json", fits}), http.StatusUnauthorized, "Invalid username or password")
-	wantValidation(t, env.do("POST", "/api/auth/login", rawBody{"text/plain", big}), "Username must be a string", "Password must be a string")
+	wantError(t, env.do("POST", "/api/auth/login", rawBody{"text/plain", big}), http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
 }
 
 // TestPanicReturnsGeneric500 确认处理器 panic 时返回通用 500，细节只进日志。
@@ -270,6 +346,69 @@ func TestPanicReturnsGeneric500(t *testing.T) {
 	logs := env.logs.String()
 	if !strings.Contains(logs, "panic while handling request") || !strings.Contains(logs, "boom") {
 		t.Fatalf("panic not logged: %s", logs)
+	}
+}
+
+// TestCanceledRequestIsNotLoggedAsError 确认请求在处理中途被取消时只记调试日志、不写响应，也不改库。
+func TestCanceledRequestIsNotLoggedAsError(t *testing.T) {
+	var cancel context.CancelFunc
+	env := newEnv(t, envOptions{configure: func(d *Deps) {
+		d.VerifyPassword = func(hash, password string) bool {
+			cancel()
+			return auth.VerifyPassword(hash, password)
+		}
+	}})
+	tok := env.access(adminID, "admin")
+	before := env.snapshotAll()
+	cases := []struct {
+		name, method, target, body string
+		headers                    []string
+	}{
+		{"login", "POST", "/api/auth/login", `{"username":"admin","password":"admin123"}`, nil},
+		{"password change", "PATCH", "/api/users/password",
+			`{"currentPassword":"admin123","newPassword":"changed-pass","confirmPassword":"changed-pass"}`, bearer(tok)},
+	}
+	for _, tc := range cases {
+		ctx, c := context.WithCancel(context.Background())
+		cancel = c
+		req := httptest.NewRequestWithContext(ctx, tc.method, tc.target, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		for i := 0; i+1 < len(tc.headers); i += 2 {
+			req.Header.Add(tc.headers[i], tc.headers[i+1])
+		}
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		if ctx.Err() == nil {
+			c()
+			t.Fatalf("%s: the request was not canceled mid-handler", tc.name)
+		}
+		if rec.Code != http.StatusOK || rec.Body.Len() != 0 || rec.Header().Get("Content-Type") != "" {
+			t.Errorf("%s: a response was written: %d %q %v", tc.name, rec.Code, rec.Body.String(), rec.Header())
+		}
+	}
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a canceled request changed stored data")
+	}
+	logs := env.logs.String()
+	if strings.Contains(logs, "level=ERROR") {
+		t.Fatalf("a canceled request was logged as an error: %s", logs)
+	}
+	if n := strings.Count(logs, `level=DEBUG msg="request canceled"`); n != len(cases) {
+		t.Fatalf("logged %d canceled requests at debug level, want %d: %s", n, len(cases), logs)
+	}
+}
+
+// TestDeadlineExceededIsLoggedAsError 确认 context.DeadlineExceeded 仍按未识别错误记 ERROR 并返回通用 500。
+func TestDeadlineExceededIsLoggedAsError(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/users/profile", nil)
+	env.server.writeError(rec, req, fmt.Errorf("load profile: %w", context.DeadlineExceeded))
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != `{"statusCode":500,"message":"Internal server error"}` {
+		t.Fatalf("response = %d %s", rec.Code, rec.Body.String())
+	}
+	if logs := env.logs.String(); !strings.Contains(logs, `level=ERROR msg="request failed"`) {
+		t.Fatalf("deadline exceeded not logged as an error: %s", logs)
 	}
 }
 

@@ -4,11 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"os"
 	"regexp"
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"github.com/malonzhao/WebTOTP/internal/secretbox"
 )
 
 // DefaultPort 是未设置 PORT 时监听的端口。
@@ -28,9 +29,6 @@ const MaxAccessTokenTTL = 30 * 24 * time.Hour
 
 // accessTokenTTLRange 是错误信息中描述 JWT_EXPIRES_IN 可接受范围的文字。
 const accessTokenTTLRange = "between 60s and 30d"
-
-// EncryptionKeySize 是 ENCRYPTION_KEY 按 UTF-8 编码后必须具有的字节数。
-const EncryptionKeySize = 32
 
 // bareNumberPattern 匹配不带单位、会被按毫秒解析的纯数字时长。
 var bareNumberPattern = regexp.MustCompile(`^-?[0-9]*\.?[0-9]+$`)
@@ -53,11 +51,6 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// Weaknesses 是不阻止解析、但禁止初始化新数据库的密钥弱点。
 	Weaknesses []Weakness
-}
-
-// LoadFromProcess 读取当前工作目录的 .env 并结合真实进程环境生成配置。
-func LoadFromProcess() (Config, error) {
-	return Load("", os.LookupEnv)
 }
 
 // Load 读取 dir 下的 .env，以 lookup 提供的进程环境优先，合并后校验并生成配置。
@@ -170,13 +163,13 @@ func Parse(lookup LookupFunc) (Config, error) {
 	return cfg, nil
 }
 
-// parseEncryptionKey 要求名为 name 的变量是恰好 EncryptionKeySize 字节的有效 UTF-8，错误信息点名变量而不含取值。
+// parseEncryptionKey 要求名为 name 的变量是恰好 secretbox.KeySize 字节的有效 UTF-8，错误信息点名变量而不含取值。
 func parseEncryptionKey(name, value string) ([]byte, error) {
 	switch {
 	case value == "":
 		return nil, fmt.Errorf("%s is required", name)
-	case len(value) != EncryptionKeySize:
-		return nil, fmt.Errorf("%s must be exactly %d bytes in UTF-8, got %d", name, EncryptionKeySize, len(value))
+	case len(value) != secretbox.KeySize:
+		return nil, fmt.Errorf("%s must be exactly %d bytes in UTF-8, got %d", name, secretbox.KeySize, len(value))
 	case !utf8.ValidString(value):
 		return nil, fmt.Errorf("%s must be valid UTF-8", name)
 	}

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,8 +10,14 @@ import (
 // internalErrorMessage 是 500 响应中唯一的通用消息。
 const internalErrorMessage = "Internal server error"
 
+// unsupportedMediaTypeMessage 是非空请求体的 Content-Type 不是 JSON 时的 415 消息。
+const unsupportedMediaTypeMessage = "Content-Type must be application/json"
+
 // errBodyTooLarge 表示请求体超过上限。
 var errBodyTooLarge = errors.New("request entity too large")
+
+// errUnsupportedMediaType 表示非空请求体的 Content-Type 不是 JSON。
+var errUnsupportedMediaType = errors.New("unsupported media type")
 
 // httpError 是带状态码与面向客户端消息的业务错误。
 type httpError struct {
@@ -27,7 +34,7 @@ func (e *httpError) Error() string {
 	return http.StatusText(e.status) + ": " + e.message
 }
 
-// errorBody 是业务错误、校验错误与 404 的响应体。
+// errorBody 是业务错误、校验错误、404 与 415 的响应体。
 type errorBody struct {
 	Message    any    `json:"message"`
 	Error      string `json:"error"`
@@ -81,10 +88,12 @@ func tooManyRequests(message string) error {
 	return &httpError{status: http.StatusTooManyRequests, message: message}
 }
 
-// writeError 把处理器返回的错误映射为响应，未识别的错误记入日志并返回通用 500。
+// writeError 把处理器返回的错误映射为响应，请求被取消时只记调试日志且不写响应，未识别的错误记入日志并返回通用 500。
 func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var he *httpError
 	switch {
+	case errors.Is(err, context.Canceled):
+		s.logger.Debug("request canceled", "method", r.Method, "path", r.URL.Path, "error", err)
 	case errors.As(err, &he):
 		body := errorBody{Message: he.message, Error: http.StatusText(he.status), StatusCode: he.status}
 		if he.messages != nil {
@@ -95,6 +104,8 @@ func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		s.writeJSON(w, r, http.StatusUnauthorized, guardBody{Message: "Unauthorized", StatusCode: http.StatusUnauthorized})
 	case errors.Is(err, errBodyTooLarge):
 		s.writeJSON(w, r, http.StatusRequestEntityTooLarge, statusBody{StatusCode: http.StatusRequestEntityTooLarge, Message: errBodyTooLarge.Error()})
+	case errors.Is(err, errUnsupportedMediaType):
+		s.writeJSON(w, r, http.StatusUnsupportedMediaType, errorBody{Message: unsupportedMediaTypeMessage, Error: http.StatusText(http.StatusUnsupportedMediaType), StatusCode: http.StatusUnsupportedMediaType})
 	default:
 		s.logger.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		s.writeInternalError(w, r)

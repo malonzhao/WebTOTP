@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // maxBodyBytes 是 JSON 请求体的字节上限，与 Express 默认的 100kb 相同。
@@ -33,9 +34,19 @@ type requiredString struct {
 	message string
 }
 
-// readJSONBody 读取并解析 Content-Type 为 application/json 的请求体，其他类型或没有请求体时返回空的 jsonBody。
+// readJSONBody 读取并解析 JSON 类型的请求体，没有请求体或请求体为空时返回空的 jsonBody，非空请求体的 Content-Type 不是 JSON 时返回 errUnsupportedMediaType。
 func readJSONBody(r *http.Request) (jsonBody, error) {
-	if r.Body == nil || !isJSONContentType(r.Header.Get("Content-Type")) {
+	if r.Body == nil {
+		return jsonBody{}, nil
+	}
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
+		empty, err := isEmptyBody(r.Body)
+		if err != nil {
+			return jsonBody{}, err
+		}
+		if !empty {
+			return jsonBody{}, errUnsupportedMediaType
+		}
 		return jsonBody{}, nil
 	}
 	if r.ContentLength > maxBodyBytes {
@@ -49,6 +60,20 @@ func readJSONBody(r *http.Request) (jsonBody, error) {
 		return jsonBody{}, errBodyTooLarge
 	}
 	return parseJSONBody(bytes.TrimPrefix(raw, utf8BOM))
+}
+
+// isEmptyBody 最多读取请求体的一个字节，判断请求体是否为空。
+func isEmptyBody(body io.Reader) (bool, error) {
+	var probe [1]byte
+	_, err := io.ReadFull(body, probe[:])
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, io.EOF):
+		return true, nil
+	default:
+		return false, fmt.Errorf("read request body: %w", err)
+	}
 }
 
 // parseJSONBody 按 body-parser 的 strict 模式解析请求体：空体视为没有请求体，顶层不是对象或数组即为非法 JSON。
@@ -90,7 +115,7 @@ func parseJSONBody(raw []byte) (jsonBody, error) {
 	return body, nil
 }
 
-// isJSONContentType 判断 Content-Type 的媒体类型是否为 application/json，忽略参数。
+// isJSONContentType 判断 Content-Type 的媒体类型是否为 application/json 或 application/*+json，忽略参数。
 func isJSONContentType(value string) bool {
 	if value == "" {
 		return false
@@ -99,7 +124,8 @@ func isJSONContentType(value string) bool {
 	if err != nil && !errors.Is(err, mime.ErrInvalidMediaParameter) {
 		return false
 	}
-	return mediaType == "application/json"
+	subtype, ok := strings.CutPrefix(mediaType, "application/")
+	return ok && (subtype == "json" || len(subtype) > len("+json") && strings.HasSuffix(subtype, "+json"))
 }
 
 // jsPropertyOrder 按 JavaScript 对象属性的枚举顺序排列键：数组下标形式的键按数值升序在前，其余保持插入顺序。

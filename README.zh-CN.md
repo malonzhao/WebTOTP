@@ -191,6 +191,12 @@ go test ./...
 npm --prefix web test
 ```
 
+手写的解析器带有 Go fuzz 测试，`go test ./...` 只运行它们的种子语料。要在本地对单个目标做 fuzz，运行下面的命令；Go 一次只能对一个包中的一个目标做 fuzz。发现的失败输入会写入该包的 `testdata/fuzz/`，之后作为 `go test` 的一部分运行。
+
+```bash
+go test -run '^$' -fuzz '^FuzzParseDotEnv$' -fuzztime 30s ./internal/config/
+```
+
 `make lint` 运行 `go vet`、`gofmt` 检查和 ESLint。
 
 ## 🤝 贡献

@@ -196,3 +196,65 @@ func TestPlatformTextTimestampIsReadable(t *testing.T) {
 		t.Fatalf("nested platform createdAt = %v", b.Platform.CreatedAt)
 	}
 }
+
+// insertTextPlatform 用 SQL 直接插入一个 createdAt 与 updatedAt 以文本存储的平台并返回其 id。
+func insertTextPlatform(t *testing.T, db *DB, name, createdAt string) string {
+	t.Helper()
+	id := NewID()
+	mustExec(t, db, `INSERT INTO "platforms" ("id", "name", "createdAt", "updatedAt") VALUES (?, ?, ?, ?)`, id, name, createdAt, createdAt)
+	if n := queryInt(t, db, `SELECT count(*) FROM "platforms" WHERE "id" = ? AND typeof("createdAt") = 'text'`, id); n != 1 {
+		t.Fatalf("platform %q: createdAt %q is not stored as text", name, createdAt)
+	}
+	return id
+}
+
+func TestPlatformListOrdersTextTimestampsByInstant(t *testing.T) {
+	base := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	clock := &fakeClock{now: base}
+	db := openFresh(t, clock)
+	ctx := context.Background()
+
+	seeded, _, err := db.ListPlatforms(ctx, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createAt := func(name string, at time.Time) string {
+		clock.Set(at)
+		p, err := db.CreatePlatform(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	int1 := createAt("Int1", base.Add(time.Hour))
+	int2 := createAt("Int2", base.Add(3*time.Hour))
+	int3 := createAt("Int3", base.Add(5*time.Hour))
+	textSQL := insertTextPlatform(t, db, "TextSQL", "2027-01-15 02:00:00")
+	textGo := insertTextPlatform(t, db, "TextGo", base.Add(4*time.Hour).In(time.FixedZone("CET", 3600)).String())
+	textTie := insertTextPlatform(t, db, "TextTie", "2027-01-15 01:00:00.000")
+	textRFC := insertTextPlatform(t, db, "TextRFC", "2027-01-14T23:00:00Z")
+
+	want := []string{int3, textGo, int2, textSQL, int1, textTie}
+	want = append(want, ids(seeded)...)
+	want = append(want, textRFC)
+
+	list, total, err := db.ListPlatforms(ctx, 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != len(want) || !reflect.DeepEqual(ids(list), want) {
+		t.Fatalf("list = %v (total %d), want %v", ids(list), total, want)
+	}
+	for i := 1; i < len(list); i++ {
+		if list[i].CreatedAt.After(list[i-1].CreatedAt) {
+			t.Fatalf("row %d (%v) is newer than row %d (%v)", i, list[i].CreatedAt, i-1, list[i-1].CreatedAt)
+		}
+	}
+	page, _, err := db.ListPlatforms(ctx, 3, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids(page), want[3:6]) {
+		t.Fatalf("page = %v, want %v", ids(page), want[3:6])
+	}
+}

@@ -66,8 +66,31 @@ type options struct {
 	showVersion bool
 }
 
+// serverHooks 是服务器的监听器来源与关闭超时，listener 为 nil 时在 :PORT 上监听。
+type serverHooks struct {
+	listener        net.Listener
+	shutdownTimeout time.Duration
+}
+
+// listen 返回预先提供的监听器，没有时在通配地址的 port 端口上监听。
+func (h serverHooks) listen(port int) (net.Listener, error) {
+	if h.listener != nil {
+		return h.listener, nil
+	}
+	listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	if err != nil {
+		return nil, fmt.Errorf("listen on port %d: %w", port, err)
+	}
+	return listener, nil
+}
+
 // run 第一个参数为 rotate-key 或 healthcheck 时执行对应子命令，带 --version 时向 stdout 打印版本，否则按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
 func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir string, stdout, stderr io.Writer) int {
+	return runWithHooks(ctx, args, lookup, workDir, stdout, stderr, serverHooks{shutdownTimeout: shutdownTimeout})
+}
+
+// runWithHooks 与 run 相同，但服务器的监听器与关闭超时取自 hooks。
+func runWithHooks(ctx context.Context, args []string, lookup config.LookupFunc, workDir string, stdout, stderr io.Writer, hooks serverHooks) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
 	if len(args) > 0 {
@@ -133,11 +156,11 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Error("cannot start", "error", err, "database", path)
 		return exitFailure
 	}
-	return releaseLock(logger, unlock, startServer(ctx, cfg, path, web, source, webDir, logger))
+	return releaseLock(logger, unlock, startServer(ctx, cfg, path, web, source, webDir, logger, hooks))
 }
 
 // startServer 在已持有数据库锁时打开数据库、开始监听并提供服务，直到 ctx 结束后优雅关闭，返回进程退出状态。
-func startServer(ctx context.Context, cfg config.Config, path string, web http.Handler, source webSource, webDir string, logger *slog.Logger) int {
+func startServer(ctx context.Context, cfg config.Config, path string, web http.Handler, source webSource, webDir string, logger *slog.Logger, hooks serverHooks) int {
 	db, err := openDatabase(ctx, cfg, path, logger)
 	if err != nil {
 		logger.Error("cannot start", "error", err)
@@ -150,9 +173,9 @@ func startServer(ctx context.Context, cfg config.Config, path string, web http.H
 		return closeDatabase(logger, db, exitFailure)
 	}
 
-	listener, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
+	listener, err := hooks.listen(cfg.Port)
 	if err != nil {
-		logger.Error("cannot start", "error", fmt.Errorf("listen on port %d: %w", cfg.Port, err))
+		logger.Error("cannot start", "error", err)
 		return closeDatabase(logger, db, exitFailure)
 	}
 
@@ -162,7 +185,7 @@ func startServer(ctx context.Context, cfg config.Config, path string, web http.H
 	}
 	logger.Info("server started", append([]any{"version", version, "address", listener.Addr().String(), "database", db.Path()}, webAttrs...)...)
 
-	return serve(ctx, logger, newHTTPServer(handler, logger), listener, db)
+	return serve(ctx, logger, newHTTPServer(handler, logger), listener, db, hooks.shutdownTimeout)
 }
 
 // parseArgs 解析命令行参数，只接受 --web-dir 与 --version，拒绝未知参数与多余的位置参数。
@@ -316,8 +339,8 @@ func newHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 	}
 }
 
-// serve 在 listener 上提供服务，ctx 结束后停止接收新连接、限时等待进行中的请求并关闭数据库。
-func serve(ctx context.Context, logger *slog.Logger, srv *http.Server, listener net.Listener, db *store.DB) int {
+// serve 在 listener 上提供服务，ctx 结束后停止接收新连接、在 timeout 内等待进行中的请求并关闭数据库。
+func serve(ctx context.Context, logger *slog.Logger, srv *http.Server, listener net.Listener, db *store.DB, timeout time.Duration) int {
 	serveErr := make(chan error, 1)
 	go func() {
 		serveErr <- srv.Serve(listener)
@@ -330,9 +353,9 @@ func serve(ctx context.Context, logger *slog.Logger, srv *http.Server, listener 
 	case <-ctx.Done():
 	}
 
-	logger.Info("shutting down", "timeout", shutdownTimeout.String())
+	logger.Info("shutting down", "timeout", timeout.String())
 	code := exitOK
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("in-flight requests did not finish in time", "error", err)

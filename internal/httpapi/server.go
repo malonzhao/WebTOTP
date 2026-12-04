@@ -10,16 +10,12 @@ import (
 	"time"
 
 	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/config"
 	"github.com/malonzhao/WebTOTP/internal/i18n"
+	"github.com/malonzhao/WebTOTP/internal/pathutil"
 	"github.com/malonzhao/WebTOTP/internal/secretbox"
 	"github.com/malonzhao/WebTOTP/internal/store"
 )
-
-// apiPrefix 是全部 API 路由共用的路径前缀。
-const apiPrefix = "/api"
-
-// defaultFrontendURL 是 Deps.FrontendURL 为空时允许跨域访问的来源。
-const defaultFrontendURL = "http://localhost:5173"
 
 // Deps 是构造 API 处理器所需的依赖。
 type Deps struct {
@@ -89,7 +85,7 @@ func newServer(d Deps) *server {
 		dummyPasswordHash: d.DummyPasswordHash,
 	}
 	if s.frontendURL == "" {
-		s.frontendURL = defaultFrontendURL
+		s.frontendURL = config.DefaultFrontendURL
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -116,7 +112,7 @@ func (s *server) handler(web http.Handler) http.Handler {
 		web = http.NotFoundHandler()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isAPIPath(r.URL.Path) {
+		if pathutil.IsAPIPath(r.URL.Path) {
 			api.ServeHTTP(w, r)
 			return
 		}
@@ -146,17 +142,17 @@ func (s *server) register() {
 	s.routes.Handle("POST /api/user-platforms/otp/batch", s.protected(s.batchCodes))
 	s.routes.Handle("POST /api/user-platforms/{id}/otp", s.protected(s.singleCode))
 
-	s.routes.Handle(apiPrefix+"/", s.public(routeNotFound))
+	s.routes.Handle(pathutil.APIPrefix+"/", s.public(routeNotFound))
 }
 
 // dispatch 拒绝非规范路径，去掉一个末尾斜杠后交给路由表，路由表中没有任何模式匹配时返回 JSON 404。
 func (s *server) dispatch(w http.ResponseWriter, r *http.Request) {
 	escaped := r.URL.EscapedPath()
-	if r.URL.Path == apiPrefix || cleanPath(escaped) != escaped {
+	if r.URL.Path == pathutil.APIPrefix || cleanPath(escaped) != escaped {
 		s.writeError(w, r, routeNotFound(w, r))
 		return
 	}
-	if len(escaped) > len(apiPrefix)+1 && strings.HasSuffix(escaped, "/") {
+	if len(escaped) > len(pathutil.APIPrefix)+1 && strings.HasSuffix(escaped, "/") {
 		r = r.Clone(r.Context())
 		r.URL.Path = strings.TrimSuffix(r.URL.Path, "/")
 		r.URL.RawPath = strings.TrimSuffix(r.URL.RawPath, "/")
@@ -174,18 +170,13 @@ func routeNotFound(_ http.ResponseWriter, r *http.Request) error {
 	if uri == "" {
 		uri = r.URL.RequestURI()
 	}
-	if rest, ok := strings.CutPrefix(uri, apiPrefix); ok {
+	if rest, ok := strings.CutPrefix(uri, pathutil.APIPrefix); ok {
 		uri = rest
 	}
 	if uri == "" || uri[0] == '?' {
 		uri = "/" + uri
 	}
 	return notFound("Cannot " + r.Method + " " + uri)
-}
-
-// isAPIPath 判断路径是否为 /api 或位于 /api/ 之下。
-func isAPIPath(p string) bool {
-	return p == apiPrefix || strings.HasPrefix(p, apiPrefix+"/")
 }
 
 // cleanPath 按 http.ServeMux 的规则返回规范路径，保留末尾斜杠。

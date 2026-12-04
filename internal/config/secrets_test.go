@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/malonzhao/WebTOTP/internal/auth"
+	"github.com/malonzhao/WebTOTP/internal/secretbox"
 )
 
 // exampleFiles 是相对仓库根目录、会被扫描密钥赋值的示例与文档文件。
@@ -153,8 +154,8 @@ func TestPublishedSecretsContents(t *testing.T) {
 	if IsPublishedSecret(validKey) || IsPublishedSecret("") {
 		t.Error("IsPublishedSecret reports an unpublished value")
 	}
-	if n := len(PlaceholderEncryptionKey); n != EncryptionKeySize {
-		t.Errorf("PlaceholderEncryptionKey has %d bytes, want %d", n, EncryptionKeySize)
+	if n := len(PlaceholderEncryptionKey); n != secretbox.KeySize {
+		t.Errorf("PlaceholderEncryptionKey has %d bytes, want %d", n, secretbox.KeySize)
 	}
 	for _, p := range []string{PlaceholderJWTSecret, PlaceholderJWTRefreshSecret} {
 		if len(p) < MinJWTSecretBytes {

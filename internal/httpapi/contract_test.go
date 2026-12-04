@@ -314,6 +314,7 @@ const (
 	earlierReleaseToken = "user-auth “Tokens issued by an earlier release”: a v1.2.0 token has no typ, jti, or sv and is rejected with 401; the replay no longer writes its hash back as the stored refresh token"
 	passwordChangeBody  = "user-account “Change password”: the response adds a new accessToken and refreshToken after message for the client that made the change"
 	limitCap            = "api-conventions “Malformed requests are rejected with status 400”: limit greater than 100 is rejected"
+	nonJSONBody         = "api-conventions “API routes live under the /api prefix”: a non-empty body whose Content-Type is not JSON is rejected with 415"
 )
 
 // validationBody 返回 message 为字符串数组的 400 响应体文本。
@@ -332,6 +333,9 @@ var (
 	limitCapBody = validationBody("limit must not be greater than 100")
 )
 
+// unsupportedMediaTypeBody 是非空请求体的 Content-Type 不是 JSON 时的 415 响应体文本。
+const unsupportedMediaTypeBody = `{"message":"Content-Type must be application/json","error":"Unsupported Media Type","statusCode":415}`
+
 // guardRejectionBody 是 bearer 鉴权失败时的响应体文本。
 const guardRejectionBody = `{"message":"Unauthorized","statusCode":401}`
 
@@ -341,7 +345,7 @@ var expectedDiffs = map[string]expectedDiff{
 	"login-json-scalar":                   {400, invalidJSONBody, jsonText + " (body-parser strict mode rejects a top-level scalar)"},
 	"login-json-array":                    {400, validationBody("Username must be a string", "Password must be a string"), row1},
 	"login-no-body":                       {400, validationBody("Username must be a string", "Password must be a string"), row1},
-	"login-text-plain":                    {400, validationBody("Username must be a string", "Password must be a string"), row1},
+	"login-text-plain":                    {415, unsupportedMediaTypeBody, nonJSONBody},
 	"login-missing-password":              {400, validationBody("Password must be a string"), row1},
 	"login-missing-username":              {400, validationBody("Username must be a string"), row1},
 	"login-numeric-username":              {400, validationBody("Username must be a string"), row1},
