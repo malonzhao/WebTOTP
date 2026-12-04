@@ -67,11 +67,13 @@ Rollback to v1.2.0: v1.2.0 compares the posted plaintext with the stored hash, f
 A `loginLimiter` in `internal/httpapi` keeps two bounded maps (at most 10,000 entries each; the oldest entry is evicted first):
 
 - by client address: failures within a sliding 15-minute window; threshold 10;
-- by exact username: consecutive failures; threshold 5.
+- by exact username: consecutive failures; threshold 5. The key is the SHA-256 of the submitted username, so an entry's size does not depend on how long the name is.
 
-When a key reaches its threshold, it gets `lockedUntil = now + min(30s × 2^(failures − threshold), 15m)`. A request whose address or username is locked gets 429 with `Retry-After` (whole seconds, rounded up) before any password work, and the attempt is logged with reason `throttled` but does not extend the lock. A successful login deletes both keys. The limiter takes the clock from the server's injectable `now`, so tests drive time directly.
+When a key reaches its threshold, it gets `lockedUntil = now + min(30s × 2^(failures − threshold), 15m)`. A request whose address or username is locked gets 429 with `Retry-After` (whole seconds, rounded up) before any password work, and the attempt is logged with reason `throttled` but does not extend the lock. Otherwise the same locked step counts the attempt as a failure before the password is compared, so concurrent guesses cannot run more comparisons than the thresholds allow; a password that verifies deletes both keys, as a successful login does. The limiter takes the clock from the server's injectable `now`, so tests drive time directly.
 
-Login order: validate the body, check the limiter, load the user, then always run one bcrypt comparison — against the user's hash, or against a dummy cost-12 hash generated at startup when the user is unknown or disabled. This makes the response time independent of account existence.
+Login order: validate the body, check and reserve in the limiter, load the user, then always run one bcrypt comparison — against the user's hash, or against a dummy cost-12 hash generated at startup when the user is unknown or disabled. This makes the response time independent of account existence.
+
+The failed-login log entry records the username cut at a UTF-8 character boundary to at most 128 bytes, with `username_truncated=true` when it was shortened, so a long submitted name cannot inflate the log.
 
 Alternatives considered:
 - **Per-username lockout only**: simpler, but one attacker could keep `admin` locked. The address dimension limits a single source; the username dimension still caps distributed guessing. The username lock is capped at 15 minutes to bound the denial-of-service window.
@@ -79,7 +81,7 @@ Alternatives considered:
 
 ### 6. Client address and `TRUSTED_PROXIES`
 
-`TRUSTED_PROXIES` is a comma-separated list of IP addresses and CIDR ranges parsed with `net/netip`. The client address is the TCP peer address unless the peer is trusted; then the server walks `X-Forwarded-For` from right to left and takes the first entry that is not trusted. An unparsable entry in the header ends the walk and the last trusted hop is used. The default is empty, so a deployment that exposes the port directly cannot be fooled by a forged header. README documents typical values (`172.16.0.0/12` for a Docker bridge, the proxy's address otherwise).
+`TRUSTED_PROXIES` is a comma-separated list of IP addresses and CIDR ranges parsed with `net/netip`. The client address is the TCP peer address unless the peer is trusted; then the server walks `X-Forwarded-For` from right to left and takes the first entry that is not trusted. An unparsable entry in the header ends the walk and the last trusted hop is used. The default is empty, so a deployment that exposes the port directly cannot be fooled by a forged header. README recommends listing the proxy's own address or a proxy container's fixed address, and a network range only when the server's port is not published, because direct connections to a published port can arrive from a bridge gateway inside that range.
 
 ### 7. Web responses get their own header set
 
@@ -109,7 +111,7 @@ The API keeps helmet's set except that `frame-ancestors` becomes `'none'` and `X
 
 `webtotp rotate-key` loads the configuration like the server (process environment and `.env`), reads `NEW_ENCRYPTION_KEY`, and refuses a new key that is invalid, weak, or equal to the current one. It takes an exclusive, non-blocking `flock` on `<database path>.lock`, opens the database, decrypts every binding with the current key (aborting with the count of failures if any), re-encrypts each with a fresh nonce under the new key in one transaction, verifies that each new value decrypts back to the same secret, and commits.
 
-The server takes the same exclusive lock at startup and holds it until exit, so `rotate-key` cannot run beside a server (including one in another container sharing the volume), and a server cannot start during a rotation. Keys are read from the environment, not from arguments, so they do not appear in process listings. The lock uses `syscall.Flock`; no new dependency is needed. Release builds target Linux only; a non-Unix build compiles a no-op lock.
+The server takes the same exclusive lock at startup and holds it until exit, so `rotate-key` cannot run beside a server (including one in another container sharing the volume), and a server cannot start during a rotation. Keys are read from the environment, not from arguments, so they do not appear in process listings. The lock uses `syscall.Flock`; no new dependency is needed. Release builds target Linux only; a non-Unix build compiles a no-op lock. The lock file holds no data: it is created with mode `0o644` regardless of the umask and opened read-write, falling back to read-only when the process may not write it, so a lock file left by another user (for example after `sudo webtotp rotate-key`) does not stop the server, while NFS, which needs a writable descriptor for an exclusive lock, keeps working.
 
 ### 12. Initial administrator password
 
@@ -132,6 +134,8 @@ Broader session handling is in `fix-web-session-and-code-refresh`.
 - [An attacker can delay a known username's logins by up to 15 minutes] → The address dimension stops a single source first; the cap bounds the delay; failed logins are logged for fail2ban.
 - [bcrypt cost 12 takes about four times as long as 10, close to one second on small ARM boards] → Only login and password change pay it. The dummy comparison makes unknown-user logins cost the same.
 - [Throttling resets on restart] → Acceptable for a single-process server; restarts are rare and visible.
+- [The maps are bounded by entry count, so a client that submits more than 10,000 usernames from many addresses can evict a locked username, and an IPv6 client can rotate addresses within its prefix to avoid the address window] → Memory stays bounded and failed logins are logged for fail2ban; per-prefix address keys or persistent throttling state are left for a later change.
+- [Until an account signs in once after the upgrade, its cost-10 hash compares about four times faster than the cost-12 dummy, so such accounts can be told apart from unknown usernames by timing] → The first successful sign-in rehashes to cost 12; only accounts that have not signed in since the upgrade are affected.
 - [`rotate-key` while v1.2.0 is still running on the same volume is not detected] → README says to stop the service first; the lock covers every release that ships this change.
 
 ## Migration Plan

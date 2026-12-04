@@ -130,11 +130,15 @@ The system SHALL count failed logins per client address and per username. After 
 - **THEN** its next login attempt receives status 429, while a login from a different address for an unthrottled username is processed normally
 
 ### Requirement: Failed logins are logged
-The system SHALL write one structured warning log entry for each failed or throttled login, containing the submitted username, the client address as determined by the trusted-proxy rules, and the reason (`unknown_user`, `disabled`, `wrong_password`, or `throttled`), and SHALL NOT log the submitted password.
+The system SHALL write one structured warning log entry for each failed or throttled login, containing the submitted username, the client address as determined by the trusted-proxy rules, and the reason (`unknown_user`, `disabled`, `wrong_password`, or `throttled`), and SHALL NOT log the submitted password. A submitted username longer than 128 bytes SHALL be logged as its longest prefix of at most 128 bytes that ends at a character boundary, and the entry SHALL mark it as truncated.
 
 #### Scenario: Wrong password
 - **WHEN** a login fails because the password does not match
 - **THEN** the log contains one warning entry with the username, the client address, and reason `wrong_password`, and does not contain the password
+
+#### Scenario: Overlong username
+- **WHEN** a login fails for a submitted username of 50,000 bytes
+- **THEN** the log entry contains at most the first 128 bytes of the username, ending at a character boundary, and `username_truncated=true`
 
 ### Requirement: Login timing does not reveal account existence
 The system SHALL perform a password-hash comparison of the configured cost for every login request that passes body validation and is not throttled, including requests for unknown or disabled users.
