@@ -250,7 +250,7 @@ func TestServerStartDuringRotation(t *testing.T) {
 	copyLegacyInto(t, root)
 	dbPath := databasePath(root)
 	fileBefore := readFileBytes(t, dbPath)
-	unlock, err := store.LockDatabase(dbPath)
+	unlock, err := store.LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

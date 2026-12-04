@@ -106,7 +106,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Error("cannot start", "error", err)
 		return exitFailure
 	}
-	unlock, err := store.LockDatabase(path)
+	unlock, err := store.LockDatabase(path, logger)
 	if errors.Is(err, store.ErrDatabaseLocked) {
 		logger.Error("cannot start", "error", err, "hint", "another WebTOTP server or a running rotate-key uses this database; stop it or wait for it to finish")
 		return exitFailure

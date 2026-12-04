@@ -4,6 +4,7 @@ package store
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,7 @@ func TestLockDatabaseCreatesLockFile(t *testing.T) {
 	t.Cleanup(func() { syscall.Umask(old) })
 	root := t.TempDir()
 	dbPath := filepath.Join(root, "data", "nested", "otp.db")
-	unlock, err := LockDatabase(dbPath)
+	unlock, err := LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatalf("LockDatabase: %v", err)
 	}
@@ -40,11 +41,11 @@ func TestLockDatabaseCreatesLockFile(t *testing.T) {
 // TestLockDatabaseIsExclusive 验证锁被持有时再次加锁返回可用 errors.Is 识别的 ErrDatabaseLocked 且点名锁文件，释放后可以重新加锁，unlock 可重复调用。
 func TestLockDatabaseIsExclusive(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "otp.db")
-	unlock, err := LockDatabase(dbPath)
+	unlock, err := LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatalf("first LockDatabase: %v", err)
 	}
-	_, err = LockDatabase(dbPath)
+	_, err = LockDatabase(dbPath, nil)
 	if !errors.Is(err, ErrDatabaseLocked) {
 		t.Fatalf("second LockDatabase error = %v, want ErrDatabaseLocked", err)
 	}
@@ -57,7 +58,7 @@ func TestLockDatabaseIsExclusive(t *testing.T) {
 	if err := unlock(); err != nil {
 		t.Fatalf("second unlock: %v", err)
 	}
-	again, err := LockDatabase(dbPath)
+	again, err := LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatalf("LockDatabase after unlock: %v", err)
 	}
@@ -77,7 +78,7 @@ func TestLockDatabaseReadOnlyLockFile(t *testing.T) {
 		f.Close()
 		t.Fatal("the lock file is writable, so the test cannot exercise a read-only lock file")
 	}
-	unlock, err := LockDatabase(dbPath)
+	unlock, err := LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatalf("LockDatabase on a read-only lock file: %v", err)
 	}
@@ -86,7 +87,7 @@ func TestLockDatabaseReadOnlyLockFile(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := LockDatabase(dbPath); !errors.Is(err, ErrDatabaseLocked) {
+	if _, err := LockDatabase(dbPath, nil); !errors.Is(err, ErrDatabaseLocked) {
 		t.Fatalf("second LockDatabase error = %v, want ErrDatabaseLocked", err)
 	}
 	wantMode(t, LockPath(dbPath), 0o444)
@@ -97,7 +98,7 @@ func TestLockDatabaseNewLockFileIgnoresUmask(t *testing.T) {
 	old := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(old) })
 	dbPath := filepath.Join(t.TempDir(), "otp.db")
-	unlock, err := LockDatabase(dbPath)
+	unlock, err := LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatalf("LockDatabase: %v", err)
 	}
@@ -113,7 +114,7 @@ func TestLockDatabaseNewLockFileIgnoresUmask(t *testing.T) {
 func TestLockDatabaseWritableLockFile(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "otp.db")
 	writeLockFile(t, dbPath, 0o600)
-	f, err := openLockFile(LockPath(dbPath))
+	f, err := openLockFile(LockPath(dbPath), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("openLockFile: %v", err)
 	}
@@ -123,7 +124,7 @@ func TestLockDatabaseWritableLockFile(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	unlock, err := LockDatabase(dbPath)
+	unlock, err := LockDatabase(dbPath, nil)
 	if err != nil {
 		t.Fatalf("LockDatabase on a writable lock file: %v", err)
 	}
@@ -132,7 +133,7 @@ func TestLockDatabaseWritableLockFile(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := LockDatabase(dbPath); !errors.Is(err, ErrDatabaseLocked) {
+	if _, err := LockDatabase(dbPath, nil); !errors.Is(err, ErrDatabaseLocked) {
 		t.Fatalf("second LockDatabase error = %v, want ErrDatabaseLocked", err)
 	}
 	wantMode(t, LockPath(dbPath), 0o600)
@@ -160,7 +161,7 @@ func TestLockDatabaseUnwritableDirectory(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	dbPath := filepath.Join(dir, "otp.db")
-	_, err := LockDatabase(dbPath)
+	_, err := LockDatabase(dbPath, nil)
 	if err == nil || errors.Is(err, ErrDatabaseLocked) {
 		t.Fatalf("LockDatabase error = %v, want a non-lock error", err)
 	}
