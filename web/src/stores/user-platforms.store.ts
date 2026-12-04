@@ -1,7 +1,37 @@
 import { create } from 'zustand';
 import { UserPlatformWithPlatform } from '../types';
-import { userPlatformsService, CreateUserPlatformDto, OTPResponse } from '../services/api/user-platforms';
+import { userPlatformsService, CreateUserPlatformDto, OTPResponse, BatchOTPResponse } from '../services/api/user-platforms';
+import { apiErrorMessage } from '../utils/api-error';
+import { monotonicNow, wallNow } from '../utils/clock';
 import i18n from '../i18n';
+
+/** 单次批量验证码请求最多包含的绑定数。 */
+const BATCH_SIZE = 200;
+
+/** 验证码请求失败后自动重试前的等待时长（毫秒）。 */
+const FAILURE_BACKOFF_MS = 5000;
+
+/** 响应到达时验证码已过期的情况下，下一次自动请求前的等待时长（毫秒）。 */
+const EXPIRED_RESPONSE_BACKOFF_MS = 1000;
+
+/** 一个绑定已显示的验证码，localExpiresAt 与 wallExpiresAt 分别是单调时钟与墙钟上的过期时刻。 */
+export type OTPEntry = OTPResponse & { localExpiresAt: number; wallExpiresAt: number };
+
+/** 验证码在给定单调时钟与墙钟读数下的剩余毫秒数，取两个时钟中的较小值。 */
+export function otpRemainingMs(entry: OTPEntry | undefined, monotonic: number, wall: number): number {
+  if (!entry) return -Infinity;
+  return Math.min(entry.localExpiresAt - monotonic, entry.wallExpiresAt - wall);
+}
+
+/** 验证码在给定单调时钟与墙钟读数下剩余的整秒数，下限为 0。 */
+export function otpRemainingSeconds(entry: OTPEntry | undefined, monotonic: number, wall: number): number {
+  return Math.max(0, Math.ceil(otpRemainingMs(entry, monotonic, wall) / 1000));
+}
+
+/** refreshOTPs 的选项，force 为 true 时忽略失败后的退避。 */
+export interface RefreshOptions {
+  force?: boolean;
+}
 
 interface UserPlatformsState {
   userPlatforms: UserPlatformWithPlatform[];
@@ -10,8 +40,11 @@ interface UserPlatformsState {
   currentPage: number;
   isLoading: boolean;
   isLoadingMore: boolean;
-  error: string | null;
-  otpData: Map<string, OTPResponse & { localExpiresAt: number }>;
+  listError: string | null;
+  loadMoreError: string | null;
+  codesError: string | null;
+  otpData: Map<string, OTPEntry>;
+  undecryptable: Set<string>;
   refreshingPlatforms: Set<string>;
   hasMore: boolean;
   nextPage: number | null;
@@ -19,16 +52,54 @@ interface UserPlatformsState {
   loadMoreUserPlatforms: (limit?: number) => Promise<void>;
   createUserPlatform: (data: CreateUserPlatformDto) => Promise<UserPlatformWithPlatform>;
   deleteUserPlatform: (id: string) => Promise<void>;
-  refreshOTPs: (ids: string[]) => Promise<void>;
-  clearError: () => void;
+  refreshOTPs: (ids: string[], options?: RefreshOptions) => Promise<void>;
+  dismissLoadMoreError: () => void;
   clearOTPData: (id: string) => void;
   resetUserPlatforms: () => void;
+  reloadUserPlatforms: () => Promise<void>;
+}
+
+/** 把一批验证码响应合入绑定状态。 */
+function applyBatch(
+  state: UserPlatformsState,
+  response: BatchOTPResponse,
+  localExpiresAt: number,
+  wallExpiresAt: number,
+): Partial<UserPlatformsState> {
+  const otpData = new Map(state.otpData);
+  const undecryptable = new Set(state.undecryptable);
+  const currentIds = new Set(state.userPlatforms.map(item => item.id));
+  const removed = new Set<string>();
+  for (const item of response.items) {
+    if (!currentIds.has(item.id)) continue;
+    otpData.set(item.id, {
+      token: item.token,
+      expiresIn: Math.ceil((response.expiresAt - response.serverTime) / 1000),
+      serverTime: response.serverTime,
+      expiresAt: response.expiresAt,
+      localExpiresAt,
+      wallExpiresAt,
+    });
+  }
+  for (const { id, reason } of response.unavailable ?? []) {
+    if (!currentIds.has(id)) continue;
+    otpData.delete(id);
+    if (reason === 'not_found') removed.add(id);
+    else undecryptable.add(id);
+  }
+  if (!removed.size) return { otpData, undecryptable };
+  return {
+    otpData,
+    undecryptable,
+    userPlatforms: state.userPlatforms.filter(item => !removed.has(item.id)),
+    total: Math.max(0, state.total - removed.size),
+  };
 }
 
 export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
   let activeRefresh: Promise<void> | null = null;
   let generation = 0;
-  let retryAt = 0;
+  let retryAt = -Infinity;
   let listRequest = 0;
 
   return {
@@ -38,16 +109,19 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
     currentPage: 1,
     isLoading: false,
     isLoadingMore: false,
-    error: null,
+    listError: null,
+    loadMoreError: null,
+    codesError: null,
     otpData: new Map(),
+    undecryptable: new Set(),
     refreshingPlatforms: new Set(),
-    hasMore: true,
+    hasMore: false,
     nextPage: null,
 
     loadUserPlatforms: async (page = 1, limit = 20, search = get().search) => {
       const request = ++listRequest;
       const session = generation;
-      set({ isLoading: true, isLoadingMore: false, error: null, search });
+      set({ isLoading: true, isLoadingMore: false, search });
       try {
         const { data, total, hasMore } = await userPlatformsService.findAll(page, limit, search);
         if (request !== listRequest || session !== generation) return;
@@ -58,12 +132,17 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
           isLoading: false,
           hasMore,
           nextPage: hasMore ? page + 1 : null,
+          listError: null,
+          loadMoreError: null,
+          undecryptable: new Set(),
         });
-      } catch (error: any) {
+      } catch (error) {
         if (request !== listRequest || session !== generation) return;
         set({
-          error: error.response?.data?.message || i18n.t('errors.loadUserPlatformsFailed'),
+          listError: apiErrorMessage(error, i18n.t('errors.loadUserPlatformsFailed')),
           isLoading: false,
+          hasMore: false,
+          nextPage: null,
         });
       }
     },
@@ -75,103 +154,84 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       const page = state.nextPage;
       const request = listRequest;
       const session = generation;
-      set({ isLoadingMore: true, error: null });
+      set({ isLoadingMore: true });
       try {
         const { data, total, hasMore } = await userPlatformsService.findAll(page, limit, state.search);
         if (request !== listRequest || session !== generation) return;
-        set(currentState => ({
-          userPlatforms: [...currentState.userPlatforms, ...data],
-          total,
-          currentPage: page,
-          isLoadingMore: false,
-          hasMore,
-          nextPage: hasMore ? page + 1 : null,
-        }));
-      } catch (error: any) {
+        set(currentState => {
+          const seen = new Set(currentState.userPlatforms.map(item => item.id));
+          return {
+            userPlatforms: [...currentState.userPlatforms, ...data.filter(item => !seen.has(item.id))],
+            total,
+            currentPage: page,
+            isLoadingMore: false,
+            hasMore,
+            nextPage: hasMore ? page + 1 : null,
+            loadMoreError: null,
+          };
+        });
+      } catch (error) {
         if (request !== listRequest || session !== generation) return;
         set({
-          error: error.response?.data?.message || i18n.t('errors.loadMoreFailed'),
+          loadMoreError: apiErrorMessage(error, i18n.t('errors.loadMoreFailed')),
           isLoadingMore: false,
         });
       }
     },
 
     createUserPlatform: async (data) => {
-      set({ isLoading: true, error: null });
-      try {
-        const newUserPlatform = await userPlatformsService.create(data);
-        await get().loadUserPlatforms();
-        return newUserPlatform;
-      } catch (error: any) {
-        set({
-          error: error.response?.data?.message || i18n.t('errors.createUserPlatformFailed'),
-          isLoading: false,
-        });
-        throw error;
-      }
+      const created = await userPlatformsService.create(data);
+      await get().loadUserPlatforms();
+      return created;
     },
 
     deleteUserPlatform: async (id) => {
-      set({ isLoading: true, error: null });
-      try {
-        await userPlatformsService.delete(id);
-        await get().loadUserPlatforms();
-      } catch (error: any) {
-        set({
-          error: error.response?.data?.message || i18n.t('errors.deleteUserPlatformFailed'),
-          isLoading: false,
-        });
-        throw error;
-      }
+      await userPlatformsService.delete(id);
+      await get().loadUserPlatforms();
     },
 
-    refreshOTPs: async (ids) => {
+    refreshOTPs: async (ids, options = {}) => {
+      const force = options.force === true;
       const currentGeneration = generation;
-      // Share the in-flight request, then recheck which newly loaded IDs still need data.
       if (activeRefresh) {
         await activeRefresh;
         if (generation !== currentGeneration) return;
-        return get().refreshOTPs(ids);
+        return get().refreshOTPs(ids, options);
       }
-      if (Date.now() < retryAt) return;
-      const loaded = new Set(get().userPlatforms.map(item => item.id));
-      const needed = [...new Set(ids)].filter(id => loaded.has(id) &&
-        (get().otpData.get(id)?.localExpiresAt ?? 0) <= Date.now());
-      if (!needed.length) return;
-      set({ refreshingPlatforms: new Set(needed), error: null });
+      if (!force && monotonicNow() < retryAt) return;
+      const state = get();
+      const loaded = new Set(state.userPlatforms.map(item => item.id));
+      const checkedAt = monotonicNow();
+      const checkedWall = wallNow();
+      const needed = [...new Set(ids)].filter(id => loaded.has(id) && !state.undecryptable.has(id) &&
+        otpRemainingMs(state.otpData.get(id), checkedAt, checkedWall) <= 0);
+      if (!needed.length) {
+        if (state.codesError !== null) set({ codesError: null });
+        return;
+      }
+      set({ refreshingPlatforms: new Set(needed) });
       const request = (async () => {
         try {
-          for (let start = 0; start < needed.length; start += 200) {
-            const requestedAt = Date.now();
-            const response = await userPlatformsService.generateBatchOTP(needed.slice(start, start + 200));
-            const receivedAt = Date.now();
+          for (let start = 0; start < needed.length; start += BATCH_SIZE) {
+            const requestedAt = monotonicNow();
+            const response = await userPlatformsService.generateBatchOTP(needed.slice(start, start + BATCH_SIZE));
+            const receivedAt = monotonicNow();
+            const receivedWall = wallNow();
             if (generation !== currentGeneration) return;
-            // Midpoint clock calibration estimates transit time; never count timer ticks.
-            const localExpiresAt = receivedAt + response.expiresAt - response.serverTime -
-              (receivedAt - requestedAt) / 2;
-            set(state => {
-              const otpData = new Map(state.otpData);
-              const currentIds = new Set(state.userPlatforms.map(item => item.id));
-              for (const item of response.items) {
-                if (currentIds.has(item.id)) otpData.set(item.id, {
-                  token: item.token,
-                  expiresIn: Math.ceil((response.expiresAt - response.serverTime) / 1000),
-                  serverTime: response.serverTime,
-                  expiresAt: response.expiresAt,
-                  localExpiresAt,
-                });
-              }
-              return { otpData };
-            });
+            const validity = (response.expiresAt - response.serverTime) - (receivedAt - requestedAt) / 2;
+            set(current => applyBatch(current, response, receivedAt + validity, receivedWall + validity));
           }
-          // Avoid a request loop if a slow response has already expired.
-          if (needed.some(id => (get().otpData.get(id)?.localExpiresAt ?? Infinity) <= Date.now())) {
-            retryAt = Date.now() + 1000;
+          set({ codesError: null });
+          const finishedAt = monotonicNow();
+          const finishedWall = wallNow();
+          const otpData = get().otpData;
+          if (needed.some(id => otpData.has(id) && otpRemainingMs(otpData.get(id), finishedAt, finishedWall) <= 0)) {
+            retryAt = finishedAt + EXPIRED_RESPONSE_BACKOFF_MS;
           }
-        } catch (error: any) {
+        } catch (error) {
           if (generation !== currentGeneration) return;
-          retryAt = Date.now() + 5000;
-          set({ error: error.response?.data?.message || i18n.t('errors.generateOTPFailed') });
+          retryAt = monotonicNow() + FAILURE_BACKOFF_MS;
+          set({ codesError: apiErrorMessage(error, i18n.t('errors.generateOTPFailed')) });
         } finally {
           if (generation === currentGeneration) set({ refreshingPlatforms: new Set() });
         }
@@ -181,7 +241,7 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       if (activeRefresh === request) activeRefresh = null;
     },
 
-    clearError: () => set({ error: null }),
+    dismissLoadMoreError: () => set({ loadMoreError: null }),
     clearOTPData: (id) => set(state => {
       const otpData = new Map(state.otpData);
       otpData.delete(id);
@@ -191,20 +251,28 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       generation += 1;
       listRequest += 1;
       activeRefresh = null;
-      retryAt = 0;
+      retryAt = -Infinity;
       set({
         otpData: new Map(),
+        undecryptable: new Set(),
         refreshingPlatforms: new Set(),
         userPlatforms: [],
         total: 0,
         search: '',
         currentPage: 1,
-        hasMore: true,
+        hasMore: false,
         nextPage: null,
         isLoading: false,
         isLoadingMore: false,
-        error: null,
+        listError: null,
+        loadMoreError: null,
+        codesError: null,
       });
+    },
+    reloadUserPlatforms: async () => {
+      const { search } = get();
+      get().resetUserPlatforms();
+      await get().loadUserPlatforms(1, 20, search);
     },
   };
 });

@@ -1,6 +1,7 @@
 import { apiClient } from './client';
 import { AuthTokens } from '../../types';
 import { LoginDto } from './dto/auth.dto';
+import { clearStoredTokens, readStoredTokens, writeStoredTokens } from './token-storage';
 
 export interface UpdatePasswordDto {
   currentPassword: string;
@@ -42,24 +43,15 @@ export class AuthService {
   }
 
   static setTokens(tokens: AuthTokens): void {
-    localStorage.setItem('accessToken', tokens.accessToken);
-    localStorage.setItem('refreshToken', tokens.refreshToken);
+    writeStoredTokens(tokens);
   }
 
   static getTokens(): AuthTokens | null {
-    const accessToken = localStorage.getItem('accessToken');
-    const refreshToken = localStorage.getItem('refreshToken');
-    
-    if (!accessToken || !refreshToken) {
-      return null;
-    }
-
-    return { accessToken, refreshToken };
+    return readStoredTokens();
   }
 
   static clearTokens(): void {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
+    clearStoredTokens();
   }
 
   static isAuthenticated(): boolean {

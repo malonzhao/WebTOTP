@@ -1,5 +1,41 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { AuthTokens } from '../../types';
+import { reportError } from '../../utils/report-error';
+import { AUTH_GENERATION_KEY, clearStoredTokens, readStoredTokens, writeStoredTokens } from './token-storage';
+
+/** 刷新被 401 拒绝后等待其他标签页写入新令牌的时长与轮询间隔。 */
+export const refreshRaceTiming = { waitMs: 2000, pollMs: 100 };
+
+/** 服务器无响应（网络错误、超时）或返回 5xx 时抛出的错误，不代表会话失效。 */
+export class ServerUnavailableError extends Error {
+  readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super('Server unavailable');
+    this.name = 'ServerUnavailableError';
+    this.cause = cause;
+  }
+}
+
+/** 判断错误是否为无响应或 5xx 的请求失败。 */
+export function isTransientFailure(error: unknown): boolean {
+  if (error instanceof ServerUnavailableError) {
+    return true;
+  }
+  if (!axios.isAxiosError(error)) {
+    return false;
+  }
+  const status = error.response?.status;
+  return status === undefined || status >= 500;
+}
+
+/** 把无响应或 5xx 的请求失败包装为 ServerUnavailableError，其他错误原样返回。 */
+export function asServerUnavailable(error: unknown): unknown {
+  if (error instanceof ServerUnavailableError || !isTransientFailure(error)) {
+    return error;
+  }
+  return new ServerUnavailableError(error);
+}
 
 class ApiClient {
   private client: AxiosInstance;
@@ -20,26 +56,95 @@ class ApiClient {
   }
 
   private expireAuthentication(): void {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
+    clearStoredTokens();
     window.dispatchEvent(new CustomEvent('auth-token-expired'));
+  }
+
+  private announceTokens(tokens: AuthTokens): void {
+    window.dispatchEvent(new CustomEvent('auth-tokens-refreshed', { detail: tokens }));
+  }
+
+  private adoptTokens(tokens: AuthTokens): void {
+    window.dispatchEvent(new CustomEvent('auth-tokens-adopted', { detail: tokens }));
+  }
+
+  private async revokeRefreshToken(refreshToken: string): Promise<void> {
+    try {
+      await this.client.post('/auth/logout', { refreshToken });
+    } catch (error) {
+      reportError('Failed to revoke a token refreshed after sign-out', error);
+    }
+  }
+
+  private async requestRefresh(): Promise<AuthTokens> {
+    const refreshToken = localStorage.getItem('refreshToken');
+    if (!refreshToken) {
+      this.expireAuthentication();
+      throw new Error('No refresh token available');
+    }
+
+    let data: AuthTokens;
+    try {
+      ({ data } = await this.client.post<AuthTokens>('/auth/refresh', { refreshToken }));
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        const adopted = await this.waitForOtherTabTokens(refreshToken);
+        if (adopted) {
+          this.adoptTokens(adopted);
+          return adopted;
+        }
+        this.expireAuthentication();
+      }
+      throw asServerUnavailable(error);
+    }
+
+    const stored = readStoredTokens();
+    if (!stored) {
+      await this.revokeRefreshToken(data.refreshToken);
+      this.expireAuthentication();
+      throw new Error('Session ended during token refresh');
+    }
+    if (stored.refreshToken !== refreshToken) {
+      this.adoptTokens(stored);
+      return stored;
+    }
+    writeStoredTokens(data);
+    this.announceTokens(data);
+    return data;
+  }
+
+  private waitForOtherTabTokens(sentRefreshToken: string): Promise<AuthTokens | null> {
+    return new Promise(resolve => {
+      const finish = (tokens: AuthTokens | null) => {
+        clearInterval(poll);
+        clearTimeout(timeout);
+        window.removeEventListener('storage', onStorage);
+        resolve(tokens);
+      };
+      const check = () => {
+        const stored = readStoredTokens();
+        if (!stored) {
+          finish(null);
+        } else if (stored.refreshToken !== sentRefreshToken) {
+          finish(stored);
+        }
+      };
+      const onStorage = (event: Event) => {
+        const { key } = event as StorageEvent;
+        if (key === AUTH_GENERATION_KEY || key === null) {
+          check();
+        }
+      };
+      const poll = setInterval(check, refreshRaceTiming.pollMs);
+      const timeout = setTimeout(() => finish(null), refreshRaceTiming.waitMs);
+      window.addEventListener('storage', onStorage);
+      check();
+    });
   }
 
   private refreshTokens(): Promise<AuthTokens> {
     if (!this.refreshRequest) {
-      this.refreshRequest = (async () => {
-        const refreshToken = localStorage.getItem('refreshToken');
-        if (!refreshToken) throw new Error('No refresh token available');
-
-        const { data } = await this.client.post<AuthTokens>('/auth/refresh', { refreshToken });
-        localStorage.setItem('accessToken', data.accessToken);
-        localStorage.setItem('refreshToken', data.refreshToken);
-        window.dispatchEvent(new CustomEvent('auth-tokens-refreshed', { detail: data }));
-        return data;
-      })().catch(error => {
-        this.expireAuthentication();
-        throw error;
-      }).finally(() => {
+      this.refreshRequest = this.requestRefresh().finally(() => {
         this.refreshRequest = null;
       });
     }
@@ -47,7 +152,6 @@ class ApiClient {
   }
 
   private setupInterceptors(): void {
-    // Request interceptor to add auth token
     this.client.interceptors.request.use(
       (config) => {
         const token = localStorage.getItem('accessToken');
@@ -59,31 +163,22 @@ class ApiClient {
       (error) => Promise.reject(error)
     );
 
-    // Response interceptor to handle token refresh
     this.client.interceptors.response.use(
       (response: AxiosResponse) => response,
       async (error) => {
         const originalRequest = error.config;
-
-        // Skip token refresh for authentication endpoints
-        if (error.response?.status === 401 && originalRequest &&
-            !originalRequest.url?.includes('/auth')) {
-          if (originalRequest._retry) {
-            this.expireAuthentication();
-            return Promise.reject(error);
-          }
-          originalRequest._retry = true;
-
-          // A different request may already have refreshed this access token.
-          let accessToken = localStorage.getItem('accessToken');
-          if (!accessToken || originalRequest.headers.Authorization === `Bearer ${accessToken}`) {
-            ({ accessToken } = await this.refreshTokens());
-          }
-          originalRequest.headers.Authorization = `Bearer ${accessToken}`;
-          return this.client(originalRequest);
+        if (error.response?.status !== 401 || !originalRequest ||
+            originalRequest.url?.includes('/auth') || originalRequest._retry) {
+          return Promise.reject(error);
         }
+        originalRequest._retry = true;
 
-        return Promise.reject(error);
+        let accessToken = localStorage.getItem('accessToken');
+        if (!accessToken || originalRequest.headers.Authorization === `Bearer ${accessToken}`) {
+          ({ accessToken } = await this.refreshTokens());
+        }
+        originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+        return this.client(originalRequest);
       }
     );
   }

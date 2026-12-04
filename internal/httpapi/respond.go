@@ -139,11 +139,24 @@ type batchItemView struct {
 	Token string `json:"token"`
 }
 
+// unavailableNotFound 是请求的 id 不存在或属于他人时的不可用原因。
+const unavailableNotFound = "not_found"
+
+// unavailableUndecryptable 是绑定的 secret 无法解密时的不可用原因。
+const unavailableUndecryptable = "undecryptable"
+
+// batchUnavailableView 是批量验证码中一个没有验证码的 id 及其原因。
+type batchUnavailableView struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
 // batchView 是批量验证码的响应体。
 type batchView struct {
-	Items      []batchItemView `json:"items"`
-	ServerTime int64           `json:"serverTime"`
-	ExpiresAt  int64           `json:"expiresAt"`
+	Items       []batchItemView        `json:"items"`
+	Unavailable []batchUnavailableView `json:"unavailable"`
+	ServerTime  int64                  `json:"serverTime"`
+	ExpiresAt   int64                  `json:"expiresAt"`
 }
 
 // newProfileView 把用户转换为个人资料响应体。

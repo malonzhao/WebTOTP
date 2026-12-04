@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -457,7 +458,11 @@ func TestTOTPBindings_BindingStoredByEarlierRelease(t *testing.T) {
 			}
 			resp := env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": ids}, bearer(env.access(userID, names[userID]))...)
 			wantStatus(t, resp, http.StatusOK)
-			for _, item := range resp.object(t)["items"].([]any) {
+			m := resp.object(t)
+			if len(m["items"].([]any)) != len(ids) || len(m["unavailable"].([]any)) != 0 {
+				t.Fatalf("batch of %s at %d: %s", userID, at, resp.body)
+			}
+			for _, item := range m["items"].([]any) {
 				it := item.(map[string]any)
 				if it["token"] != want[it["id"].(string)] {
 					t.Errorf("batch %s at %d: %v, want %s", it["id"], at, it["token"], want[it["id"].(string)])
@@ -497,24 +502,16 @@ func TestTOTPBindings_StoredValueIsNotPlaintext(t *testing.T) {
 	}
 }
 
-// TestTOTPBindings_SecretCannotBeDecrypted 对应场景 “Secret cannot be decrypted”。
+// TestTOTPBindings_SecretCannotBeDecrypted 对应场景 “Secret cannot be decrypted”：单码接口仍返回 500。
 func TestTOTPBindings_SecretCannotBeDecrypted(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	bob := env.access(bobID, "bob")
 	env.exec(`INSERT INTO "user_platforms" ("id", "userId", "platformId", "accountName", "encryptedSecret", "createdAt", "updatedAt") VALUES ('cgarbage', ?, ?, 'garbage', 'not-a-ciphertext', 0, 0)`, bobID, githubPlatformID)
-	for _, req := range []struct {
-		target string
-		body   any
-	}{
-		{"/api/user-platforms/" + bobUndecryptableID + "/otp", nil},
-		{"/api/user-platforms/cgarbage/otp", nil},
-		{"/api/user-platforms/otp/batch", map[string]any{"ids": []string{bobUndecryptableID}}},
-		{"/api/user-platforms/otp/batch", map[string]any{"ids": []string{"cgarbage", bobUndecryptableID}}},
-	} {
-		resp := env.do("POST", req.target, req.body, bearer(bob)...)
+	for _, target := range []string{"/api/user-platforms/" + bobUndecryptableID + "/otp", "/api/user-platforms/cgarbage/otp"} {
+		resp := env.do("POST", target, nil, bearer(bob)...)
 		wantStatus(t, resp, http.StatusInternalServerError)
 		if string(resp.body) != `{"statusCode":500,"message":"Internal server error"}` {
-			t.Fatalf("%s: body = %s", req.target, resp.body)
+			t.Fatalf("%s: body = %s", target, resp.body)
 		}
 	}
 	logs := env.logs.String()
@@ -623,7 +620,7 @@ func TestTOTPBindings_BatchSeveralOwnBindings(t *testing.T) {
 		t.Fatalf("expiresAt = %v for serverTime %d", m["expiresAt"], serverTime)
 	}
 	items := m["items"].([]any)
-	if len(items) != len(ids) || len(m) != 3 {
+	if len(items) != len(ids) || len(m) != 4 || len(m["unavailable"].([]any)) != 0 {
 		t.Fatalf("response = %s", resp.body)
 	}
 	distinct := map[string]bool{}
@@ -643,23 +640,116 @@ func TestTOTPBindings_BatchSeveralOwnBindings(t *testing.T) {
 	}
 }
 
-// TestTOTPBindings_BatchUnknownOrForeign 对应 “Generate codes in batch” 下的场景 “Any id unknown or foreign”。
+// batchResult 是批量验证码响应中的可用 id 与按原因标注的不可用 id，均按响应顺序。
+type batchResult struct {
+	items       []string
+	unavailable []string
+}
+
+// postBatch 请求批量验证码，确认 200 与响应字段集合并返回 items 的 id、不可用项的 “id:reason” 以及解析后的响应体。
+func (e *testEnv) postBatch(token string, ids []string) (batchResult, map[string]any) {
+	e.t.Helper()
+	resp := e.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": ids}, bearer(token)...)
+	wantStatus(e.t, resp, http.StatusOK)
+	m := resp.object(e.t)
+	if len(m) != 4 {
+		e.t.Fatalf("response = %s", resp.body)
+	}
+	var got batchResult
+	for _, item := range m["items"].([]any) {
+		it := item.(map[string]any)
+		if len(it) != 2 {
+			e.t.Fatalf("item = %v", it)
+		}
+		got.items = append(got.items, it["id"].(string))
+	}
+	for _, item := range m["unavailable"].([]any) {
+		it := item.(map[string]any)
+		if len(it) != 2 {
+			e.t.Fatalf("unavailable item = %v", it)
+		}
+		got.unavailable = append(got.unavailable, it["id"].(string)+":"+it["reason"].(string))
+	}
+	return got, m
+}
+
+// TestTOTPBindings_BatchUnknownOrForeign 对应 “Generate codes in batch” 下的场景 “Any id unknown or foreign”：两者同为 not_found，响应与只请求自己绑定时的形状相同。
 func TestTOTPBindings_BatchUnknownOrForeign(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	tok := env.access(adminID, "admin")
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": []string{adminOctocatID, unknownID}}, bearer(tok)...),
-		http.StatusNotFound, "User platform not found")
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": []string{adminOctocatID, aliceSlackBindingID}}, bearer(tok)...),
-		http.StatusForbidden, "Forbidden")
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": []string{aliceSlackBindingID, unknownID}}, bearer(tok)...),
-		http.StatusForbidden, "Forbidden")
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": []string{unknownID, aliceSlackBindingID}}, bearer(tok)...),
-		http.StatusNotFound, "User platform not found")
+	env.clock.Set(referenceTime)
+	ids := []string{aliceSlackBindingID, adminOctocatID, unknownID, adminGoogleID}
+	got, m := env.postBatch(tok, ids)
+	want := batchResult{
+		items:       []string{adminOctocatID, adminGoogleID},
+		unavailable: []string{aliceSlackBindingID + ":not_found", unknownID + ":not_found"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("batch = %+v, want %+v", got, want)
+	}
+	if m["serverTime"] != float64(referenceTime.UnixMilli()) {
+		t.Fatalf("serverTime = %v", m["serverTime"])
+	}
+	secrets := map[string]string{}
+	for _, b := range env.golden.LegacyBindings {
+		secrets[b.ID] = b.Secret
+	}
+	for _, item := range m["items"].([]any) {
+		it := item.(map[string]any)
+		if it["token"] != totp.Code(secrets[it["id"].(string)], referenceTime) {
+			t.Errorf("%s: token %v", it["id"], it["token"])
+		}
+	}
+
 	bob := env.access(bobID, "bob")
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": []string{bobUndecryptableID, unknownID}}, bearer(bob)...),
-		http.StatusNotFound, "User platform not found")
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": []string{bobUndecryptableID, adminOctocatID}}, bearer(bob)...),
-		http.StatusForbidden, "Forbidden")
+	for _, tc := range []struct {
+		ids  []string
+		want batchResult
+	}{
+		{[]string{unknownID, aliceSlackBindingID}, batchResult{unavailable: []string{unknownID + ":not_found", aliceSlackBindingID + ":not_found"}}},
+		{[]string{adminOctocatID, bobUndecryptableID}, batchResult{unavailable: []string{adminOctocatID + ":not_found", bobUndecryptableID + ":undecryptable"}}},
+	} {
+		got, m := env.postBatch(bob, tc.ids)
+		if !reflect.DeepEqual(got, tc.want) || len(m["items"].([]any)) != 0 {
+			t.Errorf("bob %v: %+v, want %+v", tc.ids, got, tc.want)
+		}
+	}
+	if logs := env.logs.String(); strings.Contains(logs, adminOctocatID) || strings.Contains(logs, unknownID) || strings.Contains(logs, aliceSlackBindingID) {
+		t.Fatalf("not_found ids are logged: %s", logs)
+	}
+}
+
+// TestTOTPBindings_BatchSecretThatDoesNotDecrypt 对应 “Generate codes in batch” 下的场景 “Secret that does not decrypt”：该 id 标为 undecryptable 并以 warning 级别记录绑定 id，其余 id 仍有验证码。
+func TestTOTPBindings_BatchSecretThatDoesNotDecrypt(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	bob := env.access(bobID, "bob")
+	enc, err := env.box.Encrypt("JBSWY3DPEHPK3PXP")
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	env.exec(`INSERT INTO "user_platforms" ("id", "userId", "platformId", "accountName", "encryptedSecret", "createdAt", "updatedAt") VALUES ('cgarbage', ?, ?, 'garbage', 'not-a-ciphertext', 0, 0)`, bobID, githubPlatformID)
+	env.exec(`INSERT INTO "user_platforms" ("id", "userId", "platformId", "accountName", "encryptedSecret", "createdAt", "updatedAt") VALUES ('cbobgood', ?, ?, 'good', ?, 0, 0)`, bobID, githubPlatformID, enc)
+	env.clock.Set(referenceTime)
+	got, m := env.postBatch(bob, []string{"cgarbage", "cbobgood", bobUndecryptableID})
+	want := batchResult{
+		items:       []string{"cbobgood"},
+		unavailable: []string{"cgarbage:undecryptable", bobUndecryptableID + ":undecryptable"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("batch = %+v, want %+v", got, want)
+	}
+	if token := m["items"].([]any)[0].(map[string]any)["token"]; token != "324550" {
+		t.Fatalf("token = %v", token)
+	}
+	logs := env.logs.String()
+	for _, id := range []string{"cgarbage", bobUndecryptableID} {
+		if !regexp.MustCompile(`level=WARN msg="binding secret cannot be decrypted" binding_id=` + id + ` `).MatchString(logs) {
+			t.Errorf("no warning for %s in logs: %s", id, logs)
+		}
+	}
+	if strings.Contains(logs, "cbobgood") || strings.Contains(logs, "level=ERROR") || strings.Contains(logs, env.golden.Config.EncryptionKey) {
+		t.Fatalf("logs = %s", logs)
+	}
 }
 
 // TestTOTPBindings_BatchInvalidIDList 对应场景 “Invalid id list”：录制中的每个校验分支逐字相同，另含未录制的组合。
@@ -712,8 +802,10 @@ func TestTOTPBindings_BatchInvalidIDList(t *testing.T) {
 	for i := range ids {
 		ids[i] = fmt.Sprintf("id-%d", i)
 	}
-	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": ids}, bearer(tok)...),
-		http.StatusNotFound, "User platform not found")
+	got, m := env.postBatch(tok, ids)
+	if len(got.items) != 0 || len(got.unavailable) != len(ids) || got.unavailable[199] != "id-199:not_found" || len(m["items"].([]any)) != 0 {
+		t.Fatalf("200 unknown ids: %+v", got)
+	}
 	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", rawBody{"text/plain", `{"ids":["x"]}`}, bearer(tok)...),
 		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
 	wantValidation(t, env.do("POST", "/api/user-platforms/otp/batch", rawBody{"text/plain", ""}, bearer(tok)...), all...)

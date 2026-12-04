@@ -17,20 +17,48 @@ function createI18n() {
   return i18n;
 }
 
-/** 用真实 Axios 与 Zustand 执行生产 TypeScript，只替换浏览器全局对象、HTTP adapter 与传入的模块。 */
-function setup(adapter, mocks = {}, globals = {}) {
+/** 模拟同源多个标签页共享的 localStorage：每次变更异步地向其他已连接窗口派发 storage 事件。 */
+function createStorageArea() {
+  const values = new Map();
+  const windows = new Set();
+  const notify = (source, key, oldValue, newValue) => {
+    for (const target of windows) {
+      if (target === source) continue;
+      setImmediate(() => target.dispatchEvent(Object.assign(new Event('storage'), { key, oldValue, newValue })));
+    }
+  };
+  return {
+    values,
+    connect(window) {
+      windows.add(window);
+      const storage = {
+        getItem: key => values.get(key) ?? null,
+        setItem(key, value) {
+          const oldValue = values.get(key) ?? null;
+          values.set(key, String(value));
+          if (oldValue !== String(value)) notify(window, key, oldValue, String(value));
+        },
+        removeItem(key) {
+          if (!values.has(key)) return;
+          const oldValue = values.get(key);
+          values.delete(key);
+          notify(window, key, oldValue, null);
+        },
+      };
+      return { storage, disconnect: () => windows.delete(window) };
+    },
+  };
+}
+
+/** 用真实 Axios 与 Zustand 执行生产 TypeScript，只替换浏览器全局对象、HTTP adapter 与传入的模块；传入 area 时与其他实例共享 localStorage。 */
+function setup(adapter, mocks = {}, globals = {}, { area = createStorageArea() } = {}) {
   const i18n = createI18n();
   mocks = { '../i18n': { __esModule: true, default: i18n }, ...mocks };
   const cache = new Map();
-  const values = new Map();
-  const storage = {
-    getItem: key => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, String(value)),
-    removeItem: key => values.delete(key),
-  };
+  const window = new EventTarget();
+  const { storage, disconnect } = area.connect(window);
   global.localStorage = storage;
   global.window = { localStorage: storage };
-  const window = new EventTarget();
   const previousAdapter = axios.defaults.adapter;
   axios.defaults.adapter = adapter;
 
@@ -44,8 +72,9 @@ function setup(adapter, mocks = {}, globals = {}) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
     });
     vm.runInNewContext(outputText, {
-      exports, window, localStorage: storage, CustomEvent, ...globals,
+      exports, window, localStorage: storage, CustomEvent, setTimeout, clearTimeout, setInterval, clearInterval, atob,
       console: { log() {}, warn() {}, error() {} },
+      ...globals,
       require(name) {
         if (mocks[name]) return mocks[name];
         if (name.startsWith('.')) return load(path.resolve(path.dirname(file), name + '.ts'));
@@ -58,13 +87,16 @@ function setup(adapter, mocks = {}, globals = {}) {
   const src = path.resolve(__dirname, '../src');
   const auth = load(path.join(src, 'stores/auth.store.ts'));
   const unregister = load(path.join(src, 'stores/auth-events.ts')).registerAuthEvents();
-  const api = load(path.join(src, 'services/api/client.ts')).apiClient;
+  const client = load(path.join(src, 'services/api/client.ts'));
+  Object.assign(client.refreshRaceTiming, { waitMs: 20, pollMs: 5 });
+  const api = client.apiClient;
   axios.defaults.adapter = previousAdapter;
   return {
-    ...auth, storage, api, i18n,
+    ...auth, storage, api, i18n, window, refreshRaceTiming: client.refreshRaceTiming,
+    loadModule: relative => load(path.join(src, relative)),
     loadPlatformsStore: () => load(path.join(src, 'stores/platforms.store.ts')).usePlatformsStore,
     loadStore: () => load(path.join(src, 'stores/user-platforms.store.ts')).useUserPlatformsStore,
-    cleanup() { unregister(); delete global.localStorage; delete global.window; },
+    cleanup() { unregister(); disconnect(); delete global.localStorage; delete global.window; },
   };
 }
 
@@ -77,4 +109,13 @@ function signedIn(env) {
   env.storage.setItem('refreshToken', 'old-refresh');
   env.useAuthStore.setState({ isAuthenticated: true, tokens: { accessToken: 'old-access', refreshToken: 'old-refresh' } });
 }
-module.exports = { setup, response, reject, signedIn };
+/** 等待已排队的 storage 事件与其触发的异步工作完成。 */
+async function settle() {
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+}
+/** 构造一个 payload 只含 sub 的 JWT 形式 access token。 */
+function jwtFor(sub, suffix = 'sig') {
+  const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub })}.${suffix}`;
+}
+module.exports = { setup, createStorageArea, settle, response, reject, signedIn, jwtFor };

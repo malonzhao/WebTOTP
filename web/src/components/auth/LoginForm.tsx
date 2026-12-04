@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth.store';
 import { FormErrors } from '../common/FormErrors';
+import { validateLogin } from '../../utils/validation';
 import { LoginDto } from '../../services/api/dto/auth.dto';
 
 export const LoginForm: React.FC = () => {
@@ -24,24 +25,10 @@ export const LoginForm: React.FC = () => {
   };
 
   const validateForm = (): boolean => {
+    const keys = validateLogin(formData);
     const newErrors: Partial<LoginDto> = {};
-    
-    if (!formData.username) {
-      newErrors.username = t('auth.usernameRequired');
-    } else if (formData.username.length < 3) {
-      newErrors.username = t('auth.usernameMinLength');
-    } else if (formData.username.length > 20) {
-      newErrors.username = t('auth.usernameMaxLength');
-    } else if (!/^[a-zA-Z0-9_]+$/.test(formData.username)) {
-      newErrors.username = t('auth.usernameInvalid');
-    }
-    
-    if (!formData.password) {
-      newErrors.password = t('auth.passwordRequired');
-    } else if (formData.password.length < 8) {
-      newErrors.password = t('auth.passwordMinLength');
-    }
-    
+    if (keys.username) newErrors.username = t(keys.username);
+    if (keys.password) newErrors.password = t(keys.password);
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -53,9 +40,8 @@ export const LoginForm: React.FC = () => {
     
     try {
       await login(formData);
-    } catch (error) {
-      // Error is handled by the store
-      console.error('Login failed:', error);
+    } catch {
+      return;
     }
   };
 

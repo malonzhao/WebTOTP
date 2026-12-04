@@ -5,12 +5,17 @@ import {
   ArrowPathIcon,
   DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
+  ExclamationTriangleIcon,
   PlusIcon,
   MagnifyingGlassIcon,
 } from "@heroicons/react/24/outline";
 import type { Platform, UserPlatformWithPlatform } from "../types";
-import { useUserPlatformsStore } from "../stores/user-platforms.store";
-import { usePlatformsStore } from "../stores/platforms.store";
+import { useAuthStore } from "../stores/auth.store";
+import {
+  otpRemainingSeconds,
+  useUserPlatformsStore,
+} from "../stores/user-platforms.store";
+import { isPlatformInUse, usePlatformsStore } from "../stores/platforms.store";
 import LanguageSwitcher from "../components/common/LanguageSwitcher";
 import UserSettingsDropdown from "../components/common/UserSettingsDropdown";
 import { UserSettingsForm } from "../components/auth/UserSettingsForm";
@@ -18,6 +23,9 @@ import { Modal } from "../components/common/Modal";
 import { FormErrors } from "../components/common/FormErrors";
 import { FloatingActionButton } from "../components/common/FloatingActionButton";
 import { checkSecret, SECRET_MAX_LENGTH } from "../utils/secret";
+import { apiErrorMessage } from "../utils/api-error";
+import { monotonicNow, wallNow } from "../utils/clock";
+import { copyCode } from "../utils/copy-code";
 
 const emptyBinding = { platformId: "", accountName: "", secret: "" };
 
@@ -29,20 +37,24 @@ export default function Dashboard() {
     isLoading,
     isLoadingMore,
     hasMore,
-    error,
+    listError,
+    loadMoreError,
+    codesError,
     loadUserPlatforms,
     loadMoreUserPlatforms,
+    dismissLoadMoreError,
     createUserPlatform,
     deleteUserPlatform,
     refreshOTPs,
     refreshingPlatforms,
     otpData,
+    undecryptable,
     clearOTPData,
   } = useUserPlatformsStore();
   const {
     platforms,
     isLoading: platformsLoading,
-    error: platformLoadError,
+    loadError: platformLoadError,
     loadPlatforms,
     createPlatform,
     updatePlatform,
@@ -50,7 +62,7 @@ export default function Dashboard() {
   } = usePlatformsStore();
   const [search, setSearch] = useState("");
   const [initialized, setInitialized] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(monotonicNow);
   const [notice, setNotice] = useState("");
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -58,6 +70,9 @@ export default function Dashboard() {
   const [bindOpen, setBindOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const resetSettingsDialog = useAuthStore(
+    (state: { resetSettingsDialog: () => void }) => state.resetSettingsDialog,
+  );
   const [binding, setBinding] = useState(emptyBinding);
   const platformSelectRef = useRef<HTMLSelectElement>(null);
   const [showSecret, setShowSecret] = useState(false);
@@ -96,10 +111,11 @@ export default function Dashboard() {
   useEffect(() => {
     const synchronize = () => {
       if (document.visibilityState === "hidden") return;
-      setNow((current) =>
-        Math.floor(current / 1000) === Math.floor(Date.now() / 1000)
-          ? current
-          : Date.now(),
+      const current = monotonicNow();
+      setNow((previous) =>
+        Math.floor(previous / 1000) === Math.floor(current / 1000)
+          ? previous
+          : current,
       );
       void refreshOTPs(userPlatforms.map((item) => item.id));
     };
@@ -127,12 +143,10 @@ export default function Dashboard() {
     announce(t("common.success"));
   }, [announce, t]);
   const remaining = (id: string) =>
-    Math.max(
-      0,
-      Math.ceil(
-        ((otpData.get(id)?.localExpiresAt ?? 0) - Math.max(now, Date.now())) /
-          1000,
-      ),
+    otpRemainingSeconds(
+      otpData.get(id),
+      Math.max(now, monotonicNow()),
+      wallNow(),
     );
   const openBinding = () => {
     setErrors({});
@@ -140,11 +154,14 @@ export default function Dashboard() {
     setBindOpen(true);
   };
   const refreshAll = async () => {
-    if (manualRefreshRef.current || !userPlatforms.length) return;
+    if (manualRefreshRef.current) return;
     manualRefreshRef.current = true;
     setManualRefreshPending(true);
     try {
-      await refreshOTPs(userPlatforms.map((item) => item.id));
+      await refreshOTPs(
+        userPlatforms.map((item) => item.id),
+        { force: true },
+      );
     } finally {
       manualRefreshRef.current = false;
       setManualRefreshPending(false);
@@ -180,7 +197,7 @@ export default function Dashboard() {
   const copy = async (item: UserPlatformWithPlatform) => {
     if (!remaining(item.id)) return;
     try {
-      await navigator.clipboard.writeText(otpData.get(item.id)?.token || "");
+      await copyCode(otpData.get(item.id)?.token || "");
       announce(t("dashboard.copiedAccount", { account: item.accountName }));
     } catch {
       announce(t("dashboard.copyFailed"));
@@ -207,8 +224,8 @@ export default function Dashboard() {
       closeBinding();
       setSearch("");
       announce(t("dashboard.accountAdded"));
-    } catch {
-      setFormError(useUserPlatformsStore.getState().error || t("errors.createUserPlatformFailed"));
+    } catch (error) {
+      setFormError(apiErrorMessage(error, t("errors.createUserPlatformFailed")));
     } finally {
       setBusy(false);
     }
@@ -229,8 +246,8 @@ export default function Dashboard() {
       platformSelectRef.current?.focus();
       setShowInlinePlatform(false);
       setInlinePlatformName("");
-    } catch {
-      setInlineError(usePlatformsStore.getState().error || t("errors.createPlatformFailed"));
+    } catch (error) {
+      setInlineError(apiErrorMessage(error, t("errors.createPlatformFailed")));
     } finally {
       setBusy(false);
     }
@@ -253,12 +270,15 @@ export default function Dashboard() {
       setPlatformEditor(null);
       void loadUserPlatforms();
       announce(t("common.success"));
-    } catch {
+    } catch (error) {
       setFormError(
-        t(
-          platformEditor.id
-            ? "errors.updatePlatformFailed"
-            : "errors.createPlatformFailed",
+        apiErrorMessage(
+          error,
+          t(
+            platformEditor.id
+              ? "errors.updatePlatformFailed"
+              : "errors.createPlatformFailed",
+          ),
         ),
       );
     } finally {
@@ -280,12 +300,12 @@ export default function Dashboard() {
         await loadUserPlatforms();
       }
       announce(t("dashboard.deleted"));
-    } catch {
+    } catch (error) {
       setFormError(
         t(
           deleteTarget
             ? "errors.deleteUserPlatformFailed"
-            : usePlatformsStore.getState().errorCode === "inUse"
+            : isPlatformInUse(error)
               ? "platforms.inUse"
               : "errors.deletePlatformFailed",
         ),
@@ -303,7 +323,10 @@ export default function Dashboard() {
           <div className="flex items-center gap-2">
             <LanguageSwitcher />
             <UserSettingsDropdown
-              onShowUserSettings={() => setSettingsOpen(true)}
+              onShowUserSettings={() => {
+                resetSettingsDialog();
+                setSettingsOpen(true);
+              }}
               onShowPlatformsManagement={() => setManageOpen(true)}
             />
           </div>
@@ -364,12 +387,27 @@ export default function Dashboard() {
             ? t("common.loading")
             : t("dashboard.accountCount", { count: total })}
         </p>
-        {error && (
+        {listError && (
           <div className="error-message mb-4" role="alert">
-            {error}
+            {listError}
             <button
-              className="ml-3 underline"
+              type="button"
+              className="ml-3 min-h-11 underline"
+              disabled={isLoading}
               onClick={() => void loadUserPlatforms()}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
+        )}
+        {codesError && (
+          <div className="error-message mb-4" role="alert">
+            {codesError}
+            <button
+              type="button"
+              className="ml-3 min-h-11 underline"
+              disabled={manualRefreshPending}
+              onClick={() => void refreshAll()}
             >
               {t("common.retry")}
             </button>
@@ -397,8 +435,9 @@ export default function Dashboard() {
               />
             ))}
           {userPlatforms.map((item) => {
-            const seconds = remaining(item.id);
-            const token = otpData.get(item.id)?.token;
+            const unavailable = undecryptable.has(item.id);
+            const seconds = unavailable ? 0 : remaining(item.id);
+            const token = unavailable ? undefined : otpData.get(item.id)?.token;
             return (
               <article
                 key={item.id}
@@ -449,10 +488,19 @@ export default function Dashboard() {
                   </Menu>
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
-                  <p className="select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider text-blue-700 dark:text-blue-300">
-                    {seconds && token
-                      ? token.replace(/(.{3})(?=.)/g, "$1 ")
-                      : "— — —"}
+                  <p
+                    className={`inline-flex select-text gap-x-[0.35em] whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-blue-700 dark:text-blue-300"}`}
+                    role={seconds && token ? "img" : undefined}
+                    aria-label={seconds && token ? token : undefined}
+                  >
+                    {seconds && token ? (
+                      <>
+                        <span>{token.slice(0, 3)}</span>
+                        <span>{token.slice(3)}</span>
+                      </>
+                    ) : (
+                      "— — —"
+                    )}
                   </p>
                   <button
                     type="button"
@@ -469,27 +517,37 @@ export default function Dashboard() {
                     />
                   </button>
                 </div>
-                <p
-                  className={`mt-3 text-sm tabular-nums ${seconds > 0 && seconds <= 5 ? "font-medium text-amber-800 dark:text-amber-300" : "text-gray-600 dark:text-gray-300"}`}
-                >
-                  {seconds > 0
-                    ? t(
-                        seconds <= 5
-                          ? "dashboard.expiring"
-                          : "dashboard.remaining",
-                        { count: seconds },
-                      )
-                    : t(
-                        refreshingPlatforms.has(item.id)
-                          ? "dashboard.updating"
-                          : "dashboard.waitingRetry",
-                      )}
-                </p>
+                {unavailable ? (
+                  <p className="mt-3 flex items-start gap-1.5 text-sm font-medium text-amber-800 dark:text-amber-300">
+                    <ExclamationTriangleIcon
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    {t("dashboard.codeUndecryptable")}
+                  </p>
+                ) : (
+                  <p
+                    className={`mt-3 text-sm tabular-nums ${seconds > 0 && seconds <= 5 ? "font-medium text-amber-800 dark:text-amber-300" : "text-gray-600 dark:text-gray-300"}`}
+                  >
+                    {seconds > 0
+                      ? t(
+                          seconds <= 5
+                            ? "dashboard.expiring"
+                            : "dashboard.remaining",
+                          { count: seconds },
+                        )
+                      : t(
+                          refreshingPlatforms.has(item.id)
+                            ? "dashboard.updating"
+                            : "dashboard.waitingRetry",
+                        )}
+                  </p>
+                )}
               </article>
             );
           })}
         </div>
-        {initialized && !isLoading && !userPlatforms.length && !error && (
+        {initialized && !isLoading && !userPlatforms.length && !listError && (
           <div className="rounded-xl border border-dashed border-gray-300 p-8 text-center dark:border-gray-600">
             <h3 className="font-semibold">
               {t(search ? "dashboard.noResults" : "dashboard.emptyTitle")}
@@ -505,6 +563,26 @@ export default function Dashboard() {
                 {t("dashboard.clearSearch")}
               </button>
             )}
+          </div>
+        )}
+        {loadMoreError && (
+          <div className="error-message mt-6" role="alert">
+            {loadMoreError}
+            <button
+              type="button"
+              className="ml-3 min-h-11 underline"
+              disabled={isLoading || isLoadingMore}
+              onClick={() => void loadMoreUserPlatforms()}
+            >
+              {t("common.retry")}
+            </button>
+            <button
+              type="button"
+              className="ml-3 min-h-11 underline"
+              onClick={dismissLoadMoreError}
+            >
+              {t("common.dismiss")}
+            </button>
           </div>
         )}
         {hasMore && (
@@ -545,7 +623,7 @@ export default function Dashboard() {
               {platformLoadError}
               <button
                 type="button"
-                className="ml-2 underline"
+                className="ml-2 min-h-11 underline"
                 disabled={busy || platformsLoading}
                 onClick={() => void loadPlatforms()}
               >
@@ -788,7 +866,8 @@ export default function Dashboard() {
           <div role="alert" className="error-message">
             {platformLoadError}
             <button
-              className="ml-2 underline"
+              type="button"
+              className="ml-2 min-h-11 underline"
               onClick={() => void loadPlatforms()}
             >
               {t("common.retry")}

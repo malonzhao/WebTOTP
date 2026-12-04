@@ -1,9 +1,11 @@
 import { FormErrors } from '../common/FormErrors';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth.store';
 import { UpdatePasswordDto } from '../../services/api/auth';
 import { UpdateUsernameDto } from '../../services/api/auth';
+import { validatePasswordChange } from '../../utils/validation';
+import { reportError } from '../../utils/report-error';
 
 interface UserSettingsFormProps {
   onSuccess?: () => void;
@@ -38,6 +40,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     updatePassword,
     updatePasswordLoading,
     updatePasswordError,
+    currentPasswordError,
     updatePasswordSuccess,
     clearUpdatePasswordState,
     updateUsername,
@@ -48,6 +51,11 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     user,
     loadCurrentUser
   } = useAuthStore();
+
+  const visiblePasswordErrors = useMemo(() => ({
+    ...passwordErrors,
+    currentPassword: passwordErrors.currentPassword || currentPasswordError || undefined,
+  }), [passwordErrors, currentPasswordError]);
 
   // Load user information when component mounts (execute only once)
   useEffect(() => {
@@ -64,8 +72,6 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     if (updatePasswordSuccess) {
       // Show success message and close modal after 2 seconds
       const timer = setTimeout(() => {
-        clearUpdatePasswordState();
-        // Clear form data
         setPasswordFormData({
           currentPassword: '',
           newPassword: '',
@@ -76,14 +82,12 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
       }, 2000);
       return () => clearTimeout(timer);
     }
-  }, [updatePasswordSuccess, clearUpdatePasswordState, onSuccess]);
+  }, [updatePasswordSuccess, onSuccess]);
 
   useEffect(() => {
     if (updateUsernameSuccess) {
       // Show success message and close modal after 2 seconds
       const timer = setTimeout(() => {
-        clearUpdateUsernameState();
-        // Clear form data
         setUsernameFormData({
           username: ''
         });
@@ -92,7 +96,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
       }, 2000);
       return () => clearTimeout(timer);
     }
-  }, [updateUsernameSuccess, clearUpdateUsernameState, onSuccess]);
+  }, [updateUsernameSuccess, onSuccess]);
 
   const handlePasswordInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -102,7 +106,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
       setPasswordErrors(prev => ({ ...prev, [name]: undefined }));
     }
     // Clear global error when user starts typing
-    if (updatePasswordError) {
+    if (updatePasswordError || currentPasswordError) {
       clearUpdatePasswordState();
     }
   };
@@ -128,26 +132,11 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
   };
 
   const validatePasswordForm = (): boolean => {
+    const keys = validatePasswordChange(passwordFormData);
     const newErrors: Partial<UpdatePasswordDto> = {};
-    
-    if (!passwordFormData.currentPassword) {
-      newErrors.currentPassword = t('auth.currentPasswordRequired');
-    }
-    
-    if (!passwordFormData.newPassword) {
-      newErrors.newPassword = t('auth.newPasswordRequired');
-    } else if (passwordFormData.newPassword.length < 8) {
-      newErrors.newPassword = t('auth.passwordMinLength');
-    } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/.test(passwordFormData.newPassword)) {
-      newErrors.newPassword = t('auth.passwordStrength');
-    }
-    
-    if (!passwordFormData.confirmPassword) {
-      newErrors.confirmPassword = t('auth.confirmPasswordRequired');
-    } else if (passwordFormData.newPassword !== passwordFormData.confirmPassword) {
-      newErrors.confirmPassword = t('auth.passwordsDoNotMatch');
-    }
-    
+    if (keys.currentPassword) newErrors.currentPassword = t(keys.currentPassword);
+    if (keys.newPassword) newErrors.newPassword = t(keys.newPassword);
+    if (keys.confirmPassword) newErrors.confirmPassword = t(keys.confirmPassword);
     setPasswordErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -171,27 +160,25 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (updatePasswordLoading || updatePasswordSuccess) return;
     if (!validatePasswordForm()) return;
     
     try {
       await updatePassword(passwordFormData);
     } catch (error) {
-      // Error is handled by the store
-      console.error('Password change failed:', error);
+      reportError('Password change failed', error);
     }
   };
 
   const handleUsernameSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    if (updateUsernameLoading || updateUsernameSuccess) return;
     if (!validateUsernameForm()) return;
     
     try {
       await updateUsername(usernameFormData);
     } catch (error) {
-      // Error is handled by the store
-      console.error('Username update failed:', error);
+      reportError('Username update failed', error);
     }
   };
 
@@ -283,7 +270,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
           <div className="flex space-x-4">
             <button
               type="submit"
-              disabled={updateUsernameLoading}
+              disabled={updateUsernameLoading || updateUsernameSuccess}
               className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-800 text-white font-medium py-2 px-4 rounded-md transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
             >
               {updateUsernameLoading ? t('common.loading') : t('auth.updateUsername')}
@@ -295,7 +282,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
       {/* Password Tab */}
       {activeTab === 'password' && (
         <form onSubmit={handlePasswordSubmit} className="mt-4 space-y-4" noValidate>
-          <FormErrors errors={passwordErrors} labels={{ currentPassword: t('auth.currentPassword'), newPassword: t('auth.newPassword'), confirmPassword: t('auth.confirmPassword') }} />
+          <FormErrors errors={visiblePasswordErrors} labels={{ currentPassword: t('auth.currentPassword'), newPassword: t('auth.newPassword'), confirmPassword: t('auth.confirmPassword') }} />
           {updatePasswordSuccess && (
             <div role="status" className="rounded-md bg-success-50 dark:bg-success-900/20 p-4">
               <p className="text-sm text-success-800 dark:text-success-200">
@@ -315,12 +302,12 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                 id="currentPassword"
                 name="currentPassword"
               autoComplete="current-password"
-              aria-invalid={!!passwordErrors.currentPassword}
-              aria-describedby={passwordErrors.currentPassword ? 'currentPassword-error' : undefined}
+              aria-invalid={!!visiblePasswordErrors.currentPassword}
+              aria-describedby={visiblePasswordErrors.currentPassword ? 'currentPassword-error' : undefined}
                 value={passwordFormData.currentPassword}
                 onChange={handlePasswordInputChange}
                 className={`w-full min-h-11 px-4 py-2 pr-20 border rounded-md dark:bg-gray-700 dark:text-white dark:border-gray-600 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
-                  passwordErrors.currentPassword ? 'border-red-500 dark:border-red-400' : 'border-gray-300 dark:border-gray-600'
+                  visiblePasswordErrors.currentPassword ? 'border-red-500 dark:border-red-400' : 'border-gray-300 dark:border-gray-600'
                 }`}
                 placeholder={t('auth.currentPassword')}
               />
@@ -332,8 +319,8 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                 {showPassword.current ? t('auth.hide') : t('auth.show')}
               </button>
             </div>
-            {passwordErrors.currentPassword && (
-              <p id="currentPassword-error" className="mt-1 text-sm text-danger-600 dark:text-danger-400">{passwordErrors.currentPassword}</p>
+            {visiblePasswordErrors.currentPassword && (
+              <p id="currentPassword-error" className="mt-1 text-sm text-danger-600 dark:text-danger-400">{visiblePasswordErrors.currentPassword}</p>
             )}
           </div>
 
@@ -415,7 +402,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
           <div className="flex space-x-4">
             <button
               type="submit"
-              disabled={updatePasswordLoading}
+              disabled={updatePasswordLoading || updatePasswordSuccess}
               className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-800 text-white font-medium py-2 px-4 rounded-md transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
             >
               {updatePasswordLoading ? t('common.loading') : t('auth.updatePassword')}

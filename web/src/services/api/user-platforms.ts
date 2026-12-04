@@ -14,6 +14,20 @@ export interface OTPResponse {
   expiresAt: number;
 }
 
+/** 批量验证码响应中无法给出验证码的绑定及原因。 */
+export interface UnavailableCode {
+  id: string;
+  reason: 'not_found' | 'undecryptable';
+}
+
+/** 批量验证码响应，items 与 unavailable 均按请求顺序排列。 */
+export interface BatchOTPResponse {
+  items: { id: string; token: string }[];
+  unavailable: UnavailableCode[];
+  serverTime: number;
+  expiresAt: number;
+}
+
 export class UserPlatformsService {
   async findAll(page: number = 1, limit: number = 20, search: string = ''): Promise<{ data: UserPlatformWithPlatform[]; total: number; hasMore: boolean }> {
     return apiClient.get(`/user-platforms?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`);
@@ -27,11 +41,7 @@ export class UserPlatformsService {
     return apiClient.delete(`/user-platforms/${id}`);
   }
 
-  async generateBatchOTP(ids: string[]): Promise<{
-    items: { id: string; token: string }[];
-    serverTime: number;
-    expiresAt: number;
-  }> {
+  async generateBatchOTP(ids: string[]): Promise<BatchOTPResponse> {
     return apiClient.post('/user-platforms/otp/batch', { ids });
   }
 

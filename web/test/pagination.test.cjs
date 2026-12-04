@@ -101,5 +101,98 @@ test('platform selection includes later pages and creation returns the selected 
   assert.equal(store.getState().platforms.length, 23);
   const created = await store.getState().createPlatform({ name: 'New' });
   assert.equal(created.id, 'new-platform');
-  assert.equal(store.getState().platforms.at(-1).id, created.id);
+  assert.equal(store.getState().platforms[0].id, created.id);
+});
+
+/** 模拟按创建时间倒序分页的绑定列表接口，rows 可在两次请求之间被“其他设备”修改。 */
+function bindingService(rows, calls = []) {
+  return {
+    async findAll(page, limit) {
+      calls.push(page);
+      return { data: rows.slice((page - 1) * limit, page * limit), total: rows.length, hasMore: page * limit < rows.length };
+    },
+  };
+}
+
+test('Each binding appears once: a binding added elsewhere before loading more is not shown twice', async t => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({ id: String(i) }));
+  const env = setup(undefined, {
+    '../services/api/user-platforms': { userPlatformsService: bindingService(rows) },
+    '../i18n': { __esModule: true, default: { t: key => key } },
+  });
+  t.after(() => env.cleanup());
+  const store = env.loadStore();
+  await store.getState().loadUserPlatforms();
+  rows.unshift({ id: 'elsewhere' });
+  await store.getState().loadMoreUserPlatforms();
+  const ids = Array.from(store.getState().userPlatforms, item => item.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(ids, Array.from({ length: 25 }, (_, i) => String(i)));
+  assert.equal(store.getState().total, 26);
+});
+
+test('Each binding appears once: a failed first page offers no Load more and its retry reloads the first page', async t => {
+  const calls = [];
+  const rows = Array.from({ length: 25 }, (_, i) => ({ id: String(i) }));
+  const service = bindingService(rows, calls);
+  const findAll = service.findAll;
+  let fail = true;
+  service.findAll = async (...args) => {
+    if (fail) { calls.push(args[0]); throw new Error('offline'); }
+    return findAll(...args);
+  };
+  const env = setup(undefined, {
+    '../services/api/user-platforms': { userPlatformsService: service },
+    '../i18n': { __esModule: true, default: { t: key => key } },
+  });
+  t.after(() => env.cleanup());
+  const store = env.loadStore();
+  assert.equal(store.getState().hasMore, false);
+  assert.equal(store.getState().nextPage, null);
+  await store.getState().loadUserPlatforms();
+  assert.equal(store.getState().listError, 'errors.loadUserPlatformsFailed');
+  assert.equal(store.getState().hasMore, false);
+  assert.equal(store.getState().nextPage, null);
+  await store.getState().loadMoreUserPlatforms();
+  assert.deepEqual(calls, [1]);
+  fail = false;
+  await store.getState().loadUserPlatforms();
+  assert.deepEqual(calls, [1, 1]);
+  assert.equal(store.getState().listError, null);
+  assert.equal(store.getState().hasMore, true);
+  assert.equal(store.getState().nextPage, 2);
+  fail = true;
+  await store.getState().loadUserPlatforms(1, 20, 'changed');
+  assert.equal(store.getState().hasMore, false);
+  assert.equal(store.getState().nextPage, null);
+  await store.getState().loadMoreUserPlatforms();
+  assert.deepEqual(calls, [1, 1, 1]);
+});
+
+test('platforms load in pages of 100 in API order, stop at an empty page, and a new platform comes first', async t => {
+  const calls = [];
+  const rows = Array.from({ length: 230 }, (_, index) => ({ id: String(index), name: `Platform ${index}` }));
+  let reportedTotal = rows.length;
+  const env = setup(undefined, {
+    '../services/api/platforms': { platformsService: {
+      async findAll(page, limit) {
+        calls.push([page, limit]);
+        return { platforms: rows.slice((page - 1) * limit, page * limit), total: reportedTotal };
+      },
+      async create(data) { return { id: 'new-platform', ...data }; },
+    } },
+    '../i18n': { __esModule: true, default: { t: key => key } },
+  });
+  t.after(() => env.cleanup());
+  const store = env.loadPlatformsStore();
+  await store.getState().loadPlatforms();
+  assert.deepEqual(calls, [[1, 100], [2, 100], [3, 100]]);
+  assert.deepEqual(Array.from(store.getState().platforms, p => p.id), rows.map(p => p.id));
+  calls.length = 0;
+  reportedTotal = 500;
+  await store.getState().loadPlatforms();
+  assert.deepEqual(calls, [[1, 100], [2, 100], [3, 100], [4, 100]]);
+  assert.equal(store.getState().platforms.length, 230);
+  await store.getState().createPlatform({ name: 'New' });
+  assert.deepEqual(Array.from(store.getState().platforms.slice(0, 2), p => p.id), ['new-platform', '0']);
 });

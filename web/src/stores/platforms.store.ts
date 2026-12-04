@@ -1,124 +1,67 @@
 import { create } from 'zustand';
 import { Platform } from '../types';
 import { platformsService, CreatePlatformDto, UpdatePlatformDto } from '../services/api/platforms';
+import { apiErrorMessage, errorStatus } from '../utils/api-error';
 import i18n from '../i18n';
+
+/** 平台列表每页请求的条数，等于 API 允许的最大值。 */
+export const PLATFORM_PAGE_SIZE = 100;
+
+/** 判断删除平台的错误是否因为平台仍被绑定引用。 */
+export const isPlatformInUse = (error: unknown): boolean => errorStatus(error) === 409;
 
 interface PlatformsState {
   platforms: Platform[];
   isLoading: boolean;
-  error: string | null;
-  errorCode: 'inUse' | null;
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-  };
-
-  // Actions
-  loadPlatforms: (page?: number, limit?: number) => Promise<void>;
+  loadError: string | null;
+  loadPlatforms: () => Promise<void>;
   createPlatform: (data: CreatePlatformDto) => Promise<Platform>;
   updatePlatform: (id: string, data: UpdatePlatformDto) => Promise<void>;
   deletePlatform: (id: string) => Promise<void>;
-  clearError: () => void;
 }
 
 export const usePlatformsStore = create<PlatformsState>((set) => ({
   platforms: [],
   isLoading: false,
-  error: null,
-  errorCode: null,
-  pagination: {
-    page: 1,
-    limit: 10,
-    total: 0
-  },
+  loadError: null,
 
-  loadPlatforms: async (page = 1, limit = 10) => {
-    set({ isLoading: true, error: null, errorCode: null });
+  loadPlatforms: async () => {
+    set({ isLoading: true });
     try {
-      const response = await platformsService.findAll(page, limit);
-      const allPlatforms = [...response.platforms];
-      for (let next = page + 1; allPlatforms.length < response.total; next += 1) {
-        const more = await platformsService.findAll(next, limit);
-        if (!more.platforms.length) break;
-        allPlatforms.push(...more.platforms);
+      const all: Platform[] = [];
+      for (let page = 1; ; page += 1) {
+        const { platforms, total } = await platformsService.findAll(page, PLATFORM_PAGE_SIZE);
+        all.push(...platforms);
+        if (!platforms.length || all.length >= total) break;
       }
+      set({ platforms: all, isLoading: false, loadError: null });
+    } catch (error) {
       set({
-        platforms: allPlatforms,
-        pagination: {
-          page,
-          limit,
-          total: response.total
-        },
-        isLoading: false
-      });
-    } catch (error: any) {
-      set({
-        error: error.response?.data?.message || i18n.t('errors.loadPlatformsFailed'),
-        isLoading: false
+        loadError: apiErrorMessage(error, i18n.t('errors.loadPlatformsFailed')),
+        isLoading: false,
       });
     }
   },
 
-
-  createPlatform: async (data: CreatePlatformDto) => {
-    set({ isLoading: true, error: null, errorCode: null });
-    try {
-      const newPlatform = await platformsService.create(data);
-      set(state => ({
-        platforms: [...state.platforms, newPlatform],
-        isLoading: false
-      }));
-      return newPlatform;
-    } catch (error: any) {
-      set({
-        error: error.response?.data?.message || i18n.t('errors.createPlatformFailed'),
-        isLoading: false
-      });
-      throw error;
-    }
+  createPlatform: async (data) => {
+    const created = await platformsService.create(data);
+    set(state => ({
+      platforms: [created, ...state.platforms.filter(platform => platform.id !== created.id)],
+    }));
+    return created;
   },
 
-  updatePlatform: async (id: string, data: UpdatePlatformDto) => {
-    set({ isLoading: true, error: null, errorCode: null });
-    try {
-      const updatedPlatform = await platformsService.update(id, data);
-      set(state => ({
-        platforms: state.platforms.map(p =>
-          p.id === id ? updatedPlatform : p
-        ),
-        isLoading: false
-      }));
-    } catch (error: any) {
-      set({
-        error: error.response?.data?.message || i18n.t('errors.updatePlatformFailed'),
-        isLoading: false
-      });
-      throw error;
-    }
+  updatePlatform: async (id, data) => {
+    const updated = await platformsService.update(id, data);
+    set(state => ({
+      platforms: state.platforms.map(platform => (platform.id === id ? updated : platform)),
+    }));
   },
 
-  deletePlatform: async (id: string) => {
-    set({ isLoading: true, error: null, errorCode: null });
-    try {
-      await platformsService.delete(id);
-      set(state => ({
-        platforms: state.platforms.filter(p => p.id !== id),
-        isLoading: false
-      }));
-    } catch (error: any) {
-      const inUse = error.response?.status === 409;
-      set({
-        error: inUse
-          ? i18n.t('platforms.inUse')
-          : error.response?.data?.message || i18n.t('errors.deletePlatformFailed'),
-        errorCode: inUse ? 'inUse' : null,
-        isLoading: false
-      });
-      throw error;
-    }
+  deletePlatform: async (id) => {
+    await platformsService.delete(id);
+    set(state => ({
+      platforms: state.platforms.filter(platform => platform.id !== id),
+    }));
   },
-
-
-  clearError: () => set({ error: null, errorCode: null }),
 }));

@@ -167,6 +167,53 @@ func TestBindingPagination(t *testing.T) {
 	}
 }
 
+func TestBindingsByIDs(t *testing.T) {
+	for name, open := range map[string]func(*testing.T, *fakeClock) *DB{"fresh": openFresh, "legacy": openLegacy} {
+		t.Run(name, func(t *testing.T) {
+			clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+			db := open(t, clock)
+			ctx := context.Background()
+			admin, err := db.UserByUsername(ctx, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			github, err := db.PlatformByName(ctx, "GitHub")
+			if err != nil {
+				t.Fatal(err)
+			}
+			own1 := createBinding(t, db, admin.ID, github.ID, "by-ids-1")
+			own2 := createBinding(t, db, admin.ID, github.ID, "by-ids-2")
+			other := insertUser(t, db, clock, "by-ids-other")
+			foreign := createBinding(t, db, other, github.ID, "by-ids-1")
+			const missing = "cunknown000000000000000000"
+
+			got, err := db.BindingsByIDs(ctx, admin.ID, []string{foreign.ID, own2.ID, missing, own1.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]Binding{own1.ID: own1, own2.ID: own2}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("BindingsByIDs = %+v, want %+v", got, want)
+			}
+
+			got, err = db.BindingsByIDs(ctx, other, []string{own1.ID, foreign.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, map[string]Binding{foreign.ID: foreign}) {
+				t.Fatalf("other user's BindingsByIDs = %+v", got)
+			}
+
+			for _, query := range [][]string{{missing}, {foreign.ID}, nil} {
+				got, err := db.BindingsByIDs(ctx, admin.ID, query)
+				if err != nil || got == nil || len(got) != 0 {
+					t.Fatalf("BindingsByIDs(%v) = %+v, %v, want an empty map", query, got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestBindingOrderAcrossOldAndNewRows(t *testing.T) {
 	clock := &fakeClock{}
 	db := openLegacy(t, clock)
