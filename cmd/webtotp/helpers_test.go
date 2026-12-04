@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -155,18 +157,36 @@ func emptyWorkDir(t *testing.T) string {
 	return dir
 }
 
-// freePort 让系统分配一个当前空闲的本地端口并返回其端口号。
+// testPortBase 与 testPortSpan 限定 freePort 挑选的端口区间，它低于 Linux、macOS 与 Windows 的临时端口范围，出站连接不会占用其中的端口。
+const (
+	testPortBase = 20000
+	testPortSpan = 12000
+)
+
+// nextTestPort 是 freePort 下一次尝试的端口相对 testPortBase 的偏移，从随机位置开始以免并发运行的测试进程互相撞车。
+var nextTestPort atomic.Int64
+
+// init 为 nextTestPort 设置随机起点。
+func init() {
+	nextTestPort.Store(rand.Int64N(testPortSpan))
+}
+
+// freePort 在临时端口范围之外按序挑选一个能在通配地址上监听的端口并返回其端口号。
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range testPortSpan {
+		port := testPortBase + int(nextTestPort.Add(1)%testPortSpan)
+		ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			continue
+		}
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return port
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return port
+	t.Fatalf("no free port in [%d, %d)", testPortBase, testPortBase+testPortSpan)
+	return 0
 }
 
 // start 以给定环境、工作目录与参数启动被测可执行文件，测试结束时确保其已退出。
