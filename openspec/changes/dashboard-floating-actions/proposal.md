@@ -24,11 +24,11 @@ Page-level account actions are scattered on the dashboard. "Add account" appears
 
 ### Modified Capabilities
 
-None. `openspec/specs/` contains no existing capability.
+None. No capability in `openspec/specs/` covers the account dashboard.
 
 ## Impact
 
-- Code: `apps/web/src/pages/Dashboard.tsx` (layout, card menu, empty state, new floating group) and the three locale files under `apps/web/src/i18n/locales/` (new labels for refresh-all and the group; the now-unused `dashboard.refreshOTP` key is removed).
+- Code: `web/src/pages/Dashboard.tsx` (layout, card menu, empty state, new floating group) and the three locale files under `web/src/i18n/locales/` (new labels for refresh-all and the group; the now-unused `dashboard.refreshOTP` key is removed).
 - No changes to stores, API services, backend, shared types, dependencies, Docker, CI, or version metadata.
 - Visible UI change on every viewport: the dashboard bottom area gains a fixed overlay. No extra bottom space is reserved for it, so at the very end of the page the group can partly overlap the last card's copy button, which stays usable. Card menus must still render above the group.
 - Validation: existing web tests, lint, and build, plus browser before/after screenshots, keyboard, responsive (mobile/desktop), and light/dark theme checks in an isolated dev environment.

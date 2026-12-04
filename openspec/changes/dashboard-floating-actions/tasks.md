@@ -7,7 +7,7 @@
 
 ## 2. Floating Action Button Component
 
-- [x] 2.1 Create `apps/web/src/components/common/FloatingActionButton.tsx` per design D1, D2, D4, and D5:
+- [x] 2.1 Create `web/src/components/common/FloatingActionButton.tsx` per design D1, D2, D4, and D5:
   - circular primary/secondary variants and 56/48 px sizes;
   - `aria-label`;
   - an `aria-hidden` tooltip shown on hover and focus, hoverable, and dismissed by Escape without moving focus;
@@ -26,7 +26,7 @@
   - an offline failure shows the existing error and back-off;
   - the button is announced unavailable with no accounts.
 - [x] 3.3 Remove the heading "Add account" button, the empty-state "Add account" button (keep "Clear search" for no-results), and the card menu refresh item (D8). Verify with an a11y snapshot that the heading, empty state, and card menu match the spec, and that copy and delete still work.
-- [x] 3.4 In `en.json`, `zh-CN.json`, and `zh-TW.json`, add `dashboard.pageActions` and `dashboard.refreshAllCodes`, and remove `dashboard.refreshOTP`. Verify with `grep -rn "refreshOTP\"" apps/web/src` (no hits) and a valid JSON parse of each file. Switching languages must change the group label, both button names, and the tooltips.
+- [x] 3.4 In `en.json`, `zh-CN.json`, and `zh-TW.json`, add `dashboard.pageActions` and `dashboard.refreshAllCodes`, and remove `dashboard.refreshOTP`. Verify with `grep -rn "refreshOTP\"" web/src` (no hits) and a valid JSON parse of each file. Switching languages must change the group label, both button names, and the tooltips.
 
 ## 4. Layering and Focus Visibility
 

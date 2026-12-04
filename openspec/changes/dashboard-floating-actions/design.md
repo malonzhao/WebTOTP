@@ -4,9 +4,9 @@
 
 See proposal.md for motivation and specs/account-dashboard-actions/spec.md for the behavior contract.
 
-Planning starts on `feat/dashboard-floating-actions`. It was branched from remote `main` at `16eb8bf926353f16be79f4ea80720738b090bd91`. The application code at that commit is identical to `37fc615` (PR #5), which recorded the accepted dashboard UX; `16eb8bf` changed only README and OpenSpec archive files. `gh` was not authenticated during planning, so the CI result of `16eb8bf` was not re-queried. Recheck it before opening the PR.
+Planning started on `feat/dashboard-floating-actions`, branched from remote `main` at `16eb8bf926353f16be79f4ea80720738b090bd91`, whose application code matched the accepted dashboard UX of PR #5. Before the PR, the branch was rebased onto `432a5297b611403c6749587fa2c94626735dda50`, which rewrote the backend in Go and moved the web app from `apps/web` to `web`. Between the two bases, `Dashboard.tsx` and the user-platforms store changed only an import path, so the state below still holds.
 
-Current state (`apps/web/src/pages/Dashboard.tsx`):
+Current state (`web/src/pages/Dashboard.tsx`):
 - The heading block renders a `btn-primary` "Add account" button. The empty state renders either "Add account" or "Clear search", depending on the search query.
 - Each card's Headless UI `Menu` contains "Refresh OTP", which calls `refreshOTPs([item.id])` and is disabled while `refreshingPlatforms` contains the item. It also contains "Delete binding" and the bound date.
 - An effect calls `refreshOTPs(allLoadedIds)` every 250 ms and on `visibilitychange`, `pageshow`, and `online`. `refreshOTPs` fetches only codes whose `localExpiresAt` has passed, shares an in-flight request, backs off 5 s after a failure, and batches by 200. A manual refresh of a still-valid code is therefore a no-op today. The user accepted keeping that semantic.
@@ -31,7 +31,7 @@ The UI approach was evaluated with `ui-ux-pro-max` against these rules: icon-but
 ## Decisions
 
 ### D1. A small reusable `FloatingActionButton` component
-Add `apps/web/src/components/common/FloatingActionButton.tsx`. It renders one circular icon button plus its tooltip. Props: label, icon, `variant` (`primary` | `secondary`, which sets both size and colors), `unavailable`, `busy`, and `onActivate`. `Dashboard.tsx` renders the group and wires the actions.
+Add `web/src/components/common/FloatingActionButton.tsx`. It renders one circular icon button plus its tooltip. Props: label, icon, `variant` (`primary` | `secondary`, which sets both size and colors), `unavailable`, `busy`, and `onActivate`. `Dashboard.tsx` renders the group and wires the actions.
 - *Why:* `Dashboard.tsx` is already about 870 lines, and the tooltip needs local state for hover, focus, and Escape. Isolating it keeps the dashboard diff to layout and wiring.
 - *Alternative:* inline JSX in `Dashboard.tsx`. Rejected because it would duplicate tooltip state for two buttons.
 
@@ -78,10 +78,10 @@ At the user's request, `<main>` keeps its existing `py-6 sm:py-8` with no extra 
 
 ### D9. Verification without new dependencies
 Adding jsdom or Testing Library would need new dependencies, which require user approval, so no component tests are added. Coverage instead:
-- The unchanged store tests, `pnpm -F @webotp/web lint`, and `pnpm -F @webotp/web build`.
+- The unchanged store tests, `make lint`, and `make build`.
 - Browser acceptance in an isolated local dev environment through Chrome DevTools MCP, with before and after screenshots of the same states: list, empty, no-results, card menu open, mobile 375 px, desktop 1280 px, light and dark themes, and all three languages.
 - Keyboard checks (focus order, tooltip on focus, Escape, Enter and Space, focus retained while busy) and network observation of refresh requests.
-- The local environment must use its own SQLite file and must not overwrite an existing `apps/api/.env`.
+- The local environment must use its own SQLite file and must not overwrite an existing `.env`.
 
 ## Risks / Trade-offs
 
