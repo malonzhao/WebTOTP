@@ -47,7 +47,7 @@ Alternative: keep tag-before-build and extend the recovery rules to allow moving
 
 - Every third-party `uses:` reference becomes `owner/repo@<40-hex SHA> # vX.Y.Z`. A test in `.github/scripts/` fails when a workflow references an action without a full SHA; references starting with `./` (the repository's own reusable workflows) are exempt.
 - `FROM` lines in the Dockerfile use `image:tag@sha256:<digest>`. The actionlint image in `ci.yml` uses a digest.
-- `.github/dependabot.yml` covers `github-actions` (`/`), `docker` (`/docker`), `gomod` (`/`), and `npm` (`/web`), weekly, with grouped minor and patch updates so routine bumps arrive as few PRs. The `docker` group excludes `golang` and `node`: their updates arrive as separate PRs, because each needs a manual commit that updates `go.mod`'s `toolchain` line or `web/.nvmrc` (decision 5), and grouping them would also block the unrelated distroless digest updates.
+- `.github/dependabot.yml` covers `github-actions` (`/`), `docker` (`/docker`), `gomod` (`/`), and `npm` (`/web`), weekly, with grouped minor and patch updates so routine bumps arrive as few PRs. The `docker` group excludes `golang` and `node`: their updates arrive as separate PRs, because each needs a manual commit that updates `go.mod`'s `toolchain` line or `web/.nvmrc` (decision 5), and grouping them would also block the unrelated distroless digest updates. Every ecosystem ignores major-version updates, so Dependabot proposes only minor and patch updates and digest refreshes; a major upgrade is planned as its own change.
 
 ### 5. Toolchain consistency
 
