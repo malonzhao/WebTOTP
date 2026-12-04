@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      packages: write
+      packages: read
     outputs:
       image: ${{ steps.image.outputs.name }}
       release: ${{ steps.image.outputs.release }}
@@ -37,7 +37,7 @@ jobs:
       sha: ${{ steps.image.outputs.sha }}
       existing: ${{ steps.existing.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -53,9 +53,32 @@ jobs:
           echo "IMAGE=ghcr.io/${image_owner}/webtotp" >> "$GITHUB_ENV"
           echo "name=ghcr.io/${image_owner}/webtotp" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - name: Summarize the release
         if: steps.image.outputs.release == 'true'
-      - uses: docker/login-action@v3
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+          SHA: ${{ steps.image.outputs.sha }}
+          CREATE_TAG: ${{ steps.image.outputs.create_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$CREATE_TAG" == true ]]; then
+            tag_state='created after validation and both architecture image builds succeed'
+          else
+            tag_state='already exists at this commit'
+          fi
+          {
+            echo "### Release $TAG"
+            echo
+            echo "- Version tag: \`$TAG\`"
+            echo "- Commit: \`$SHA\`"
+            echo "- Tag: $tag_state"
+            echo
+            echo 'Releases run one at a time and only the newest queued release waits: an older waiting run is replaced, ends as cancelled, and publishes nothing. After merging several VERSION changes, check the Release runs for cancelled ones.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        if: steps.image.outputs.release == 'true'
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         if: steps.image.outputs.release == 'true'
         with:
           registry: ghcr.io
@@ -70,15 +93,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # A retry reuses the existing version image instead of overwriting it.
           if docker buildx imagetools inspect "$IMAGE:$TAG" 2> "$RUNNER_TEMP/image-inspect-error"; then
             echo 'image=true' >> "$GITHUB_OUTPUT"
           else
             cat "$RUNNER_TEMP/image-inspect-error" >&2
-            # Network/auth failures must not be treated as a missing image.
             grep -Eqi 'manifest unknown|not found' "$RUNNER_TEMP/image-inspect-error" || exit 1
             releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
-            # Do not rebuild an image belonging to an existing release.
             if grep -Fxq "$TAG" <<< "$releases"; then
               echo 'Release exists but its image cannot be read'; exit 1
             fi
@@ -92,9 +112,21 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.sha }}
 
-  tag:
+  build:
     needs: [prepare, validate]
-    if: needs.prepare.outputs.create_tag == 'true'
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.validate.result == 'success' && needs.prepare.outputs.existing != 'true' }}
+    uses: ./.github/workflows/build-images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      image: ${{ needs.prepare.outputs.image }}
+
+  tag:
+    needs: [prepare, validate, build]
+    if: ${{ !cancelled() && needs.prepare.outputs.create_tag == 'true' && needs.prepare.result == 'success' && needs.validate.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.existing == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -133,21 +165,9 @@ jobs:
           fi
           echo "$TAG already points at $SHA; leaving it unchanged"
 
-  build:
-    needs: [prepare, validate, tag]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.validate.result == 'success' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') && needs.prepare.outputs.existing != 'true' }}
-    uses: ./.github/workflows/build-images.yml
-    permissions:
-      contents: read
-      packages: write
-    with:
-      sha: ${{ needs.prepare.outputs.sha }}
-      tag: ${{ needs.prepare.outputs.tag }}
-      image: ${{ needs.prepare.outputs.image }}
-
   publish:
-    needs: [prepare, validate, tag, build]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.validate.result == 'success' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') && (needs.build.result == 'success' || needs.prepare.outputs.existing == 'true') }}
+    needs: [prepare, validate, build, tag]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.validate.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.prepare.outputs.existing == 'true')) && (needs.tag.result == 'success' || (needs.tag.result == 'skipped' && needs.prepare.outputs.create_tag != 'true')) }}
     uses: ./.github/workflows/publish-release.yml
     permissions:
       contents: write
