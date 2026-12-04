@@ -41,7 +41,7 @@ docker run -d --name webtotp \
 
 Open a browser and visit http://localhost:8080 to use the application. Sign in as `admin` with the `ADMIN_PASSWORD` you set before the first start, or with the generated password from the log, read with `docker logs webtotp 2>&1 | grep 'initial administrator password generated'` (see `ADMIN_PASSWORD` below). Change the password right after signing in.
 
-> Upgrading from v1.2.0 or earlier: every user signs in again once after the upgrade. A deployment that still uses a published example value for `ENCRYPTION_KEY`, `JWT_SECRET`, or `JWT_REFRESH_SECRET`, or whose JWT secrets are shorter than 32 bytes or equal, keeps starting but logs a warning for each problem. Replace the JWT secrets with generated values (users sign in again afterwards), and replace `ENCRYPTION_KEY` with the `webtotp rotate-key` command, which re-encrypts the stored secrets; changing `ENCRYPTION_KEY` by itself leaves the stored secrets unreadable. A `JWT_EXPIRES_IN` outside 60 seconds to 30 days now stops the server from starting. `ADMIN_PASSWORD` is ignored for an existing database.
+> Upgrading from v1.2.0 or earlier: every user signs in again once after the upgrade. A deployment that still uses a published example value for `ENCRYPTION_KEY`, `JWT_SECRET`, or `JWT_REFRESH_SECRET`, or whose JWT secrets are shorter than 32 bytes or equal, keeps starting but logs a warning for each problem. Replace the JWT secrets with generated values (users sign in again afterwards), and replace `ENCRYPTION_KEY` with the `webtotp rotate-key` command, which re-encrypts the stored secrets (see Rotating the encryption key below); changing `ENCRYPTION_KEY` by itself leaves the stored secrets unreadable. A `JWT_EXPIRES_IN` outside 60 seconds to 30 days now stops the server from starting. `ADMIN_PASSWORD` is ignored for an existing database.
 
 > Upgrading from an earlier image (`ghcr.io/malonzhao/webotp`, or `web-otp` before v1.0.4): pull `ghcr.io/malonzhao/webtotp` first, then stop and remove the old container and start the new image with the same data directory and your existing `ENCRYPTION_KEY`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` values.
 
@@ -87,6 +87,39 @@ openssl rand -hex 32   # JWT_REFRESH_SECRET
 - **`ADMIN_PASSWORD`**: the password of the `admin` account, used only when the server initializes a new database, and at least 12 characters. When it is unset, the server generates a random 20-character password and logs it once, in a line containing `msg="initial administrator password generated"`, `username=admin`, and `password=` followed by the password. When running the executable, read it from standard error; with Docker, run `docker logs webtotp`. Change the password right after signing in. On a database that is already initialized, `ADMIN_PASSWORD` is ignored even when set, and no stored password changes.
 - **`TRUSTED_PROXIES`**: a comma-separated list of IP addresses or CIDR ranges of reverse proxies. It decides the client address used for login throttling and in logs: `X-Forwarded-For` is honored only for requests from these addresses. The default is empty, which ignores `X-Forwarded-For`. An entry that is not an IP address or CIDR range stops the server from starting. For a reverse proxy that reaches the server over a Docker bridge network, use `172.16.0.0/12`; otherwise use the proxy's own address.
 - **`JWT_EXPIRES_IN`**: must be between 60 seconds and 30 days. A number without a unit is read as milliseconds, so `1800` is rejected; write `1800s`.
+
+**Rotating the encryption key**
+
+`webtotp rotate-key` re-encrypts every stored secret from the current `ENCRYPTION_KEY` to `NEW_ENCRYPTION_KEY` in one transaction and reports how many it re-encrypted. It reads both keys and `DATABASE_URL` the way the server does, from the environment and from `.env` in the working directory. It refuses a `NEW_ENCRYPTION_KEY` that is not exactly 32 bytes, that equals a published example value, or that equals `ENCRYPTION_KEY`. If any stored secret does not decrypt with `ENCRYPTION_KEY`, it reports how many and changes nothing. The server must be stopped: while a server uses the database, the command exits with a message to stop it first, and a server started during a rotation exits with a message that the database is in use. Both hold the lock file `otp.db.lock` next to the database; leave it in place.
+
+With the executable, from the directory that holds your `.env`:
+
+```bash
+# 1. Stop the server, then back up the database (here the default location)
+cp ~/.otp/otp.db ~/.otp/otp.db.backup
+# 2. Generate the new key and keep it for step 4
+openssl rand -hex 16
+# 3. Re-encrypt; ENCRYPTION_KEY still holds the current key
+NEW_ENCRYPTION_KEY=<new key> ./webtotp rotate-key
+# 4. In .env, set ENCRYPTION_KEY to the new key, then start the server again
+./webtotp
+```
+
+With Docker Compose, from the `docker` directory:
+
+```bash
+# 1. Stop the server and back up the database (with sudo when the data directory belongs to root)
+docker compose stop webtotp
+cp data/otp.db data/otp.db.backup
+# 2. Generate the new key and keep it for step 4
+openssl rand -hex 16
+# 3. Re-encrypt in a one-off container that uses the service's ENCRYPTION_KEY and data volume
+docker compose run --rm -e NEW_ENCRYPTION_KEY=<new key> webtotp rotate-key
+# 4. In docker-compose.yaml, set ENCRYPTION_KEY to the new key, then start the server again
+docker compose up -d
+```
+
+A successful run logs a line containing `msg="encryption key rotated"` and `reencrypted=` followed by the count. Check that the codes shown after the restart match your other authenticator, then delete the backup, since it can still be read with the old key.
 
 ## 🚀 Development
 

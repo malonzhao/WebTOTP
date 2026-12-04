@@ -41,7 +41,7 @@ docker run -d --name webtotp \
 
 打开浏览器并访问 http://localhost:8080 即可使用应用。以 `admin` 登录，密码是首次启动前设置的 `ADMIN_PASSWORD`；未设置时使用日志中生成的密码，可用 `docker logs webtotp 2>&1 | grep 'initial administrator password generated'` 查看（见下文 `ADMIN_PASSWORD`）。登录后请立即修改密码。
 
-> 从 v1.2.0 或更早版本升级：升级后所有用户需要重新登录一次。如果已有部署的 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 仍是公开的示例值，或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，服务器仍会启动，但会为每个问题记录一条警告。请把 JWT 密钥换成新生成的值（之后用户需要重新登录），并用 `webtotp rotate-key` 命令更换 `ENCRYPTION_KEY`，该命令会重新加密已存储的密钥；只修改 `ENCRYPTION_KEY` 会导致已存储的密钥无法解密。`JWT_EXPIRES_IN` 超出 60 秒到 30 天的范围时，服务器现在会拒绝启动。对已有数据库，`ADMIN_PASSWORD` 不生效。
+> 从 v1.2.0 或更早版本升级：升级后所有用户需要重新登录一次。如果已有部署的 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 仍是公开的示例值，或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，服务器仍会启动，但会为每个问题记录一条警告。请把 JWT 密钥换成新生成的值（之后用户需要重新登录），并用 `webtotp rotate-key` 命令更换 `ENCRYPTION_KEY`，该命令会重新加密已存储的密钥（见下文“轮换加密密钥”）；只修改 `ENCRYPTION_KEY` 会导致已存储的密钥无法解密。`JWT_EXPIRES_IN` 超出 60 秒到 30 天的范围时，服务器现在会拒绝启动。对已有数据库，`ADMIN_PASSWORD` 不生效。
 
 > 从旧镜像升级（`ghcr.io/malonzhao/webotp`，v1.0.4 之前为 `web-otp`）：先拉取 `ghcr.io/malonzhao/webtotp`，再停止并删除旧容器，然后沿用同一数据目录和原有的 `ENCRYPTION_KEY`、`JWT_SECRET`、`JWT_REFRESH_SECRET` 值启动新镜像。
 
@@ -87,6 +87,39 @@ openssl rand -hex 32   # JWT_REFRESH_SECRET
 - **`ADMIN_PASSWORD`**：`admin` 账号的密码，仅在服务器初始化新数据库时使用，至少 12 个字符。未设置时，服务器生成一个 20 个字符的随机密码，并只在日志中记录一次，该行包含 `msg="initial administrator password generated"`、`username=admin`，以及 `password=` 加上密码。直接运行可执行文件时从标准错误输出查看；使用 Docker 时运行 `docker logs webtotp` 查看。登录后请立即修改密码。对已初始化的数据库，即使设置了 `ADMIN_PASSWORD` 也会被忽略，已存储的密码不会改变。
 - **`TRUSTED_PROXIES`**：以逗号分隔的反向代理 IP 地址或 CIDR 范围，决定登录限流和日志中使用的客户端地址：只有来自这些地址的请求才采信 `X-Forwarded-For`。默认为空，即忽略 `X-Forwarded-For`。其中某项不是 IP 地址或 CIDR 范围时，服务器会拒绝启动。反向代理经 Docker bridge 网络访问服务器时写 `172.16.0.0/12`，其他情况写代理自身的地址。
 - **`JWT_EXPIRES_IN`**：必须介于 60 秒到 30 天之间。不带单位的数字按毫秒计，因此 `1800` 会被拒绝，应写成 `1800s`。
+
+**轮换加密密钥**
+
+`webtotp rotate-key` 在一个事务里把全部已存储的密钥从当前的 `ENCRYPTION_KEY` 改为用 `NEW_ENCRYPTION_KEY` 加密，并报告重新加密的条数。它与服务器以相同方式读取这两个密钥和 `DATABASE_URL`：先读环境变量，再读工作目录下的 `.env`。`NEW_ENCRYPTION_KEY` 不是恰好 32 字节、等于公开的示例值或等于 `ENCRYPTION_KEY` 时，命令会拒绝执行。只要有一个已存储的密钥无法用 `ENCRYPTION_KEY` 解密，命令就报告无法解密的条数，且不做任何修改。服务器必须先停止：服务器正在使用数据库时，命令退出并提示先停止服务器；轮换期间启动的服务器会退出并提示数据库正在使用。两者都使用数据库旁的锁文件 `otp.db.lock`，请保留该文件。
+
+直接运行可执行文件时，在 `.env` 所在目录执行：
+
+```bash
+# 1. 停止服务器，然后备份数据库（此处为默认位置）
+cp ~/.otp/otp.db ~/.otp/otp.db.backup
+# 2. 生成新密钥，保留到第 4 步使用
+openssl rand -hex 16
+# 3. 重新加密；此时 ENCRYPTION_KEY 仍是当前密钥
+NEW_ENCRYPTION_KEY=<新密钥> ./webtotp rotate-key
+# 4. 把 .env 中的 ENCRYPTION_KEY 改为新密钥，然后重新启动服务器
+./webtotp
+```
+
+使用 Docker Compose 时，在 `docker` 目录执行：
+
+```bash
+# 1. 停止服务器并备份数据库（数据目录属于 root 时加 sudo）
+docker compose stop webtotp
+cp data/otp.db data/otp.db.backup
+# 2. 生成新密钥，保留到第 4 步使用
+openssl rand -hex 16
+# 3. 在一次性容器中重新加密，该容器沿用服务的 ENCRYPTION_KEY 和数据卷
+docker compose run --rm -e NEW_ENCRYPTION_KEY=<新密钥> webtotp rotate-key
+# 4. 把 docker-compose.yaml 中的 ENCRYPTION_KEY 改为新密钥，然后重新启动服务器
+docker compose up -d
+```
+
+成功时日志中有一行包含 `msg="encryption key rotated"`，以及 `reencrypted=` 加上条数。重启后确认显示的验证码与其他验证器一致，然后删除备份，因为备份仍可用旧密钥解密。
 
 ## 🚀 开发
 
