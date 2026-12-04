@@ -2,7 +2,7 @@
 
 ## 1. Ordering
 
-- [ ] 1.1 Order platforms and bindings by the `createdAt` instant through the registered `webtotp_instant` function per design decision 1, keeping each table's tie-break. Verify with store tests that insert integer rows and text rows with earlier instants, one of them in Go's `time.Time.String` format, and assert chronological order, the bindings tie scenario, and the default platform order of a new installation; and that `go test ./internal/store/... ./internal/httpapi/...` passes.
+- [x] 1.1 Order platforms and bindings by the `createdAt` instant through the registered `webtotp_instant` function per design decision 1, keeping each table's tie-break. Verify with store tests that insert integer rows and text rows with earlier instants, one of them in Go's `time.Time.String` format, and assert chronological order, the bindings tie scenario, and the default platform order of a new installation; and that `go test ./internal/store/... ./internal/httpapi/...` passes.
 
 ## 2. Request handling
 

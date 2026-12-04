@@ -67,6 +67,9 @@ func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database %q: %w", path, err)
 	}
+	if err := registerFunctions(); err != nil {
+		return nil, fmt.Errorf("open database %q: %w", abs, err)
+	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, fmt.Errorf("open database %q: create parent directory: %w", abs, err)
 	}

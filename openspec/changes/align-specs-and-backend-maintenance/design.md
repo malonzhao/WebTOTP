@@ -32,7 +32,7 @@ The store registers a deterministic scalar function `webtotp_instant(x)` with th
 
 Alternative: an SQL `CASE` expression with `julianday()`. Rejected because `julianday()` cannot parse the Go `time.Time.String` format that the reader accepts, so those rows would sort last while being read correctly.
 
-The tables hold at most thousands of rows per user, so the loss of index use for ordering is acceptable; `EXPLAIN QUERY PLAN` is recorded in the tests' comments for reference.
+The tables hold at most thousands of rows per user, so the loss of index use for ordering is acceptable; `EXPLAIN QUERY PLAN` is recorded in the commit message for reference.
 
 Alternative: a migration that converts text timestamps to integers. Rejected; it rewrites rows that v1.1.0 created, which the data-compatibility requirement avoids.
 

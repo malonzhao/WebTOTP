@@ -308,3 +308,73 @@ func TestConcurrentAccessOnSingleConnection(t *testing.T) {
 		t.Fatalf("total = %d, err = %v", total, err)
 	}
 }
+
+// setBindingCreatedAtText 把绑定的 createdAt 改写为文本存储的 createdAt。
+func setBindingCreatedAtText(t *testing.T, db *DB, id, createdAt string) {
+	t.Helper()
+	mustExec(t, db, `UPDATE "user_platforms" SET "createdAt" = ? WHERE "id" = ?`, createdAt, id)
+	if n := queryInt(t, db, `SELECT count(*) FROM "user_platforms" WHERE "id" = ? AND typeof("createdAt") = 'text'`, id); n != 1 {
+		t.Fatalf("binding %s: createdAt %q is not stored as text", id, createdAt)
+	}
+}
+
+func TestBindingListOrdersTextTimestampsByInstant(t *testing.T) {
+	base := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	clock := &fakeClock{now: base}
+	db := openFresh(t, clock)
+	ctx := context.Background()
+	admin, err := db.UserByUsername(ctx, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	github, err := db.PlatformByName(ctx, "GitHub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	createAt := func(account string, at time.Time) string {
+		clock.Set(at)
+		return createBinding(t, db, admin.ID, github.ID, account).ID
+	}
+	int1 := createAt("int-1", base.Add(time.Hour))
+	int2 := createAt("int-2", base.Add(3*time.Hour))
+	int3 := createAt("int-3", base.Add(5*time.Hour))
+	tieFirst := createAt("tie-first", base.Add(6*time.Hour))
+	tieSecond := createAt("tie-second", base.Add(6*time.Hour))
+	clock.Set(base.Add(10 * time.Hour))
+	textSQL := createBinding(t, db, admin.ID, github.ID, "text-sql").ID
+	textGo := createBinding(t, db, admin.ID, github.ID, "text-go").ID
+	textTie := createBinding(t, db, admin.ID, github.ID, "text-tie").ID
+	textRFC := createBinding(t, db, admin.ID, github.ID, "text-rfc").ID
+	setBindingCreatedAtText(t, db, textSQL, "2027-01-15 02:00:00")
+	setBindingCreatedAtText(t, db, textGo, base.Add(4*time.Hour).In(time.FixedZone("CET", 3600)).String())
+	setBindingCreatedAtText(t, db, textTie, "2027-01-15 01:00:00.000")
+	setBindingCreatedAtText(t, db, textRFC, "2027-01-14T23:00:00Z")
+
+	want := []string{tieSecond, tieFirst, int3, textGo, int2, textSQL, textTie, int1, textRFC}
+	list, total, err := db.ListBindings(ctx, admin.ID, "", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != len(want) || !reflect.DeepEqual(ids(list), want) {
+		t.Fatalf("list = %v (total %d), want %v", ids(list), total, want)
+	}
+	for i := 1; i < len(list); i++ {
+		if list[i].CreatedAt.After(list[i-1].CreatedAt) {
+			t.Fatalf("row %d (%v) is newer than row %d (%v)", i, list[i].CreatedAt, i-1, list[i-1].CreatedAt)
+		}
+	}
+	page, _, err := db.ListBindings(ctx, admin.ID, "", 3, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids(page), want[3:6]) {
+		t.Fatalf("page = %v, want %v", ids(page), want[3:6])
+	}
+	searched, _, err := db.ListBindings(ctx, admin.ID, "text-", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids(searched), []string{textGo, textSQL, textTie, textRFC}) {
+		t.Fatalf("search = %v", ids(searched))
+	}
+}

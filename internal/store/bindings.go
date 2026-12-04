@@ -47,7 +47,7 @@ func (db *DB) ListBindings(ctx context.Context, userID, search string, limit, of
 	err := db.inTx(ctx, func(tx *sql.Tx) error {
 		pageArgs := append(append([]any{}, args...), limit, offset)
 		rows, err := tx.QueryContext(ctx,
-			bindingSelect+where+` ORDER BY b."createdAt" DESC, b.rowid DESC LIMIT ? OFFSET ?`,
+			bindingSelect+where+orderByInstant("b", "DESC")+` LIMIT ? OFFSET ?`,
 			pageArgs...)
 		if err != nil {
 			return err
