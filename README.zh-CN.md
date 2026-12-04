@@ -21,58 +21,90 @@
 
 **快速开始**
 
-首次启动前，请把 `docker/docker-compose.yaml`（或下面 `docker run` 命令）中 `ENCRYPTION_KEY`、`JWT_SECRET`、`JWT_REFRESH_SECRET` 的 `CHANGE_ME_` 值，替换为按"环境变量"一节生成的值。服务器拒绝用示例值创建新数据库。
+推荐在本仓库的 `docker` 目录中使用 Docker Compose 运行。Compose 从 git 忽略的 `docker/.env` 读取密钥，并把数据库保存在命名卷 `webtotp-data` 中：
 
 ```bash
-# 使用 Docker Compose 运行（推荐）：
-cd docker && docker compose -f docker-compose.yaml up -d
+cd docker
+cp .env.example .env
+# 把 .env 中的每个 CHANGE_ME_ 值替换为生成的密钥（见"环境变量"）
+docker compose up -d
 ```
 
+`docker/.env` 缺少 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 时，Compose 会停止并给出点名该变量的提示；其中任何一个仍是 `CHANGE_ME_` 值时，服务器拒绝创建新数据库，容器会反复重启，`docker logs webtotp` 会点名需要修改的变量。`docker compose down -v` 会删除该卷以及其中存储的所有账号。
+
+也可以使用 Docker 运行，并把数据库保存在挂载到 `/root/.otp` 的主机目录中：
+
 ```bash
-# 也可以使用 Docker 运行：
-docker run -d --name webtotp \
+docker run -d --name webtotp --restart unless-stopped \
   -e ENCRYPTION_KEY=CHANGE_ME_32_BYTE_ENCRYPTION_KEY \
   -e JWT_SECRET=CHANGE_ME_JWT_SECRET_AT_LEAST_32_BYTES \
   -e JWT_REFRESH_SECRET=CHANGE_ME_JWT_REFRESH_SECRET_AT_LEAST_32_BYTES \
   -p 8080:8080 \
-  -v $(pwd)/data:/root/.otp \
+  -v "$(pwd)/data:/root/.otp" \
   ghcr.io/malonzhao/webtotp:latest
 ```
 
+首次启动前，请把 `CHANGE_ME_` 值替换为生成的密钥。镜像设置了 `DATABASE_URL=file:/root/.otp/otp.db`，位于挂载目录之内；请不要设置 `DATABASE_URL`，让数据库保持在该目录中。
+
 打开浏览器并访问 http://localhost:8080 即可使用应用。以 `admin` 登录，密码是首次启动前设置的 `ADMIN_PASSWORD`；未设置时使用日志中生成的密码，可用 `docker logs webtotp 2>&1 | grep 'initial administrator password generated'` 查看（见下文 `ADMIN_PASSWORD`）。登录后请立即修改密码。
 
-> 从 v1.2.0 或更早版本升级：升级后所有用户需要重新登录一次。如果已有部署的 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 仍是公开的示例值，或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，服务器仍会启动，但会为每个问题记录一条警告。请把 JWT 密钥换成新生成的值（之后用户需要重新登录），并用 `webtotp rotate-key` 命令更换 `ENCRYPTION_KEY`，该命令会重新加密已存储的密钥（见下文“轮换加密密钥”）；只修改 `ENCRYPTION_KEY` 会导致已存储的密钥无法解密。`JWT_EXPIRES_IN` 超出 60 秒到 30 天的范围时，服务器现在会拒绝启动。对已有数据库，`ADMIN_PASSWORD` 不生效。如果你在本仓库的检出目录中用示例值运行 Docker Compose，更新检出后 `docker/docker-compose.yaml` 中的这些值会被替换为 `CHANGE_ME_` 占位值；使用占位的 `ENCRYPTION_KEY` 时，服务器无法读取已存储的密钥，`rotate-key` 会报告无法解密的条数且不做任何修改。启动更新后的服务之前，请把此前使用的 `ENCRYPTION_KEY` 填回该文件（`git log -p docker/docker-compose.yaml` 可查到之前的值），并设置新的 JWT 密钥，再用 `rotate-key` 更换 `ENCRYPTION_KEY`。
+**把使用 `docker/data` 的 Compose 部署迁移到命名卷**
+
+早期的 `docker/docker-compose.yaml` 直接写有密钥，并挂载 `docker/data`，而 git 跟踪其中的 `otp.db`。更新检出时会替换 `docker/docker-compose.yaml`，并删除被跟踪的 `docker/data/otp.db`；该文件有本地修改时，git 会拒绝更新。因此请在更新之前保存好这两者。在 `docker` 目录中执行：
+
+```bash
+# 1. 更新之前：停止服务，记下 ENCRYPTION_KEY、JWT_SECRET 和 JWT_REFRESH_SECRET 的值，
+#    并备份数据库（文件属于 root 时用 sudo 复制，再用 sudo chown "$USER" ~/otp.db.backup
+#    把副本交给当前用户）
+docker compose down
+grep -E 'ENCRYPTION_KEY|JWT_SECRET|JWT_REFRESH_SECRET' docker-compose.yaml
+cp data/otp.db ~/otp.db.backup
+# 2. 还原这两个被跟踪的文件，使更新能够替换它们，然后更新
+git checkout -- docker-compose.yaml data/otp.db
+git pull
+# 3. 创建 .env，并把三个变量设为第 1 步记下的值
+cp .env.example .env
+# 4. 创建容器及其数据卷，把数据库复制进卷，然后启动
+docker compose create
+docker compose cp ~/otp.db.backup webtotp:/root/.otp/otp.db
+docker compose up -d
+```
+
+用原有账号登录，确认验证码与其他验证器一致后，删除 `~/otp.db.backup`。如果跳过备份，服务会在空卷上启动：服务器要么拒绝 `CHANGE_ME_` 值，要么创建新的管理员。如果记下的值是公开的示例值，之后请按下一条说明更换。
+
+> 从 v1.2.0 或更早版本升级：升级后所有用户需要重新登录一次。如果已有部署的 `ENCRYPTION_KEY`、`JWT_SECRET` 或 `JWT_REFRESH_SECRET` 仍是公开的示例值，或 JWT 密钥短于 32 字节，或两个 JWT 密钥相同，服务器仍会启动，但会为每个问题记录一条警告。请把 JWT 密钥换成新生成的值（之后用户需要重新登录），并用 `webtotp rotate-key` 命令更换 `ENCRYPTION_KEY`，该命令会重新加密已存储的密钥（见下文“轮换加密密钥”）；只修改 `ENCRYPTION_KEY` 会导致已存储的密钥无法解密。`JWT_EXPIRES_IN` 超出 60 秒到 30 天的范围时，服务器现在会拒绝启动。对已有数据库，`ADMIN_PASSWORD` 不生效。如果你在本仓库的检出目录中运行 Docker Compose，请先按上文迁移部署；使用 `CHANGE_ME_` 占位值作为 `ENCRYPTION_KEY` 时，服务器无法读取已存储的密钥，`rotate-key` 会报告无法解密的条数且不做任何修改。如果已经更新而没有记下原来的值，`git log -p docker/docker-compose.yaml` 可查到之前的示例值。请把此前使用的 `ENCRYPTION_KEY` 写入 `docker/.env`，在其中设置新的 JWT 密钥，再用 `rotate-key` 更换 `ENCRYPTION_KEY`。
 
 > 从旧镜像升级（`ghcr.io/malonzhao/webotp`，v1.0.4 之前为 `web-otp`）：先拉取 `ghcr.io/malonzhao/webtotp`，再停止并删除旧容器，然后沿用同一数据目录和原有的 `ENCRYPTION_KEY`、`JWT_SECRET`、`JWT_REFRESH_SECRET` 值启动新镜像。
 
 > 从 v1.1.0 或更早版本升级：v1.1.0 之后的版本以单个 Go 服务器取代 Node.js 服务器和 nginx。无需额外步骤，拉取新镜像后沿用同一数据目录和环境变量启动即可。由 v1.1.0 或更早版本创建的数据库在升级后仍可被 v1.1.0 镜像使用，包括升级后新增的数据，因此可以切换回去。由更新版本首次创建的数据库不能用于 v1.1.0 或更早版本。镜像不含 shell，因此带 shell 的 `docker exec` 和 shell 形式的命令覆盖不可用。
 
+**容器用户、健康检查与版本**
+
+- **非特权进程**：容器以 root 启动。在打开数据库和端口之前，服务器把数据库目录及其中的 `otp.db`、`otp.db-journal`、`otp.db.lock` 交给 UID 和 GID 65532，然后切换到该用户，且不保留附加组。已有的数据卷和挂载目录无需手动处理。目录中的其他文件保持不变，符号链接不会被跟随。用 `-v` 挂载的主机目录中，这些文件随后在主机上属于 UID 65532。v1.2.0 及更早的镜像以 root 运行，仍能读取这些文件，因此切换回去无需改动。
+- **`--user`**：如需自行管理文件属主，用 `--user UID:GID` 启动容器（Compose 中为 `user: "UID:GID"`）。此时服务器以该用户运行，不更改任何属主；无法写入该目录时，进程退出并给出点名数据库路径的提示。请先把目录交给该用户，例如先运行 `sudo chown -R 1000:1000 data`，再运行 `docker run --user 1000:1000 ...`。
+- **健康检查**：镜像每 30 秒运行一次 `webtotp healthcheck`。`PORT` 上的服务器在 3 秒内应答发往 `127.0.0.1` 的 API 请求时即为成功；它不检查数据库文件。`docker ps` 会显示状态，服务器就绪后 `docker inspect --format '{{.State.Health.Status}}' webtotp` 输出 `healthy`。
+- **版本**：`docker run --rm ghcr.io/malonzhao/webtotp:latest --version` 输出镜像的版本，`server started` 日志条目中的 `version=` 后面也是该版本。
+- **固定镜像版本**：`latest` 会随每次发布移动。如需自行决定何时升级，请使用 [Releases](https://github.com/malonzhao/WebTOTP/releases) 中的发布标签，例如 `vX.Y.Z`：使用 Compose 时在 `docker/.env` 中设置 `WEBTOTP_TAG=vX.Y.Z`，使用 `docker run` 时运行 `ghcr.io/malonzhao/webtotp:vX.Y.Z`。
+
 **环境变量**
-```dotenv
-# 用于加密已存储 OTP 密钥的密钥：恰好 32 字节，须妥善保管
-ENCRYPTION_KEY=CHANGE_ME_32_BYTE_ENCRYPTION_KEY
 
-# 用于签署访问令牌的密钥：至少 32 字节
-JWT_SECRET=CHANGE_ME_JWT_SECRET_AT_LEAST_32_BYTES
+Docker Compose 从 `docker/.env` 读取这些变量（见 `docker/.env.example`），`docker run` 通过 `-e` 传入，可执行文件从环境变量以及工作目录下的 `.env` 读取。
 
-# 用于签署刷新令牌的密钥：至少 32 字节，且与 JWT_SECRET 不同
-# 未设置时使用由 JWT_SECRET 派生的密钥，并记录警告
-JWT_REFRESH_SECRET=CHANGE_ME_JWT_REFRESH_SECRET_AT_LEAST_32_BYTES
-
-# admin 账号的密码，仅在首次创建数据库时使用：至少 12 个字符
-# 未设置时生成随机密码，并在日志中记录一次
-# ADMIN_PASSWORD=
-
-# 访问令牌的有效期，介于 60s 到 30d 之间：数字加单位，例如 1800s、30m 或 1h
-# 不带单位的数字按毫秒计，因此 1800 会被拒绝，应写成 1800s
-JWT_EXPIRES_IN=1800s
-
-# 可信反向代理的 IP 地址或 CIDR 范围，以逗号分隔；默认为空
-# TRUSTED_PROXIES=
-
-# SQLite 数据库文件的位置
-DATABASE_URL=file:${HOME}/.otp/otp.db
-```
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ENCRYPTION_KEY` | 必填 | 用于加密已存储 OTP 密钥的密钥：恰好 32 字节，须妥善保管。 |
+| `JWT_SECRET` | 必填 | 用于签署访问令牌的密钥：至少 32 字节。 |
+| `JWT_REFRESH_SECRET` | 由 `JWT_SECRET` 派生，并记录警告 | 用于签署刷新令牌的密钥：至少 32 字节，且与 `JWT_SECRET` 不同。 |
+| `ADMIN_PASSWORD` | 生成并在日志中记录一次 | `admin` 账号的密码，仅在首次创建数据库时使用：至少 12 个字符。 |
+| `JWT_EXPIRES_IN` | `1800s` | 访问令牌的有效期，介于 60s 到 30d 之间：数字加单位，例如 `1800s`、`30m` 或 `1h`。 |
+| `TRUSTED_PROXIES` | 空 | 可信反向代理的 IP 地址或 CIDR 范围，以逗号分隔。 |
+| `DATABASE_URL` | 主目录下的 `.otp/otp.db`（`HOME`，Windows 上为 `USERPROFILE`）；镜像中为 `file:/root/.otp/otp.db` | SQLite 数据库文件的位置，可带 `file:` 前缀。在容器中请不要设置，或保持在挂载的 `/root/.otp` 之下。 |
+| `PORT` | `8080` | HTTP 服务器的端口，`webtotp healthcheck` 也探测该端口。在容器中请发布同一端口。 |
+| `WEB_DIR` | 可执行文件内嵌的 Web 应用 | 改为从该目录提供 Web 应用，作用同 `--web-dir`。在镜像中，该目录须对 UID 65532 可读。 |
+| `FRONTEND_URL` | `http://localhost:5173` | 允许跨域访问 API 的来源；仅当 Web 应用由其他来源提供时需要。 |
+| `NEW_ENCRYPTION_KEY` | 未设置 | 仅由 `webtotp rotate-key` 读取：用于重新加密已存储密钥的新密钥（见"轮换加密密钥"）。 |
+| `WEBTOTP_RUN_AS` | 镜像中为 `65532:65532`；其他环境未设置 | 服务器以 root 启动时切换到的 `UID:GID`（见上文"容器用户"）。只从进程环境读取。设为空值会让服务器继续以 root 运行，不推荐。 |
+| `WEBTOTP_TAG` | `latest` | 仅用于 Docker Compose：要运行的镜像标签。 |
 
 用 OpenSSL 生成密钥，每条命令单独运行一次，使两个 JWT 密钥互不相同：
 
@@ -110,9 +142,9 @@ unset NEW_ENCRYPTION_KEY
 使用 Docker Compose 时，在 `docker` 目录执行：
 
 ```bash
-# 1. 停止服务器并备份数据库（数据目录属于 root 时加 sudo）
+# 1. 停止服务器，从已停止的容器中复制出数据库作为备份
 docker compose stop webtotp
-cp data/otp.db data/otp.db.backup
+docker compose cp webtotp:/root/.otp/otp.db ~/otp.db.backup
 # 2. 在当前 shell 中生成新密钥，并记下它供第 4 步使用
 export NEW_ENCRYPTION_KEY="$(openssl rand -hex 16)"
 echo "$NEW_ENCRYPTION_KEY"
@@ -121,7 +153,7 @@ echo "$NEW_ENCRYPTION_KEY"
 #    （Docker 需要 sudo 时，用 sudo --preserve-env=NEW_ENCRYPTION_KEY docker compose ... 保留该变量）
 docker compose run --rm -e NEW_ENCRYPTION_KEY webtotp rotate-key
 unset NEW_ENCRYPTION_KEY
-# 4. 把 docker-compose.yaml 中的 ENCRYPTION_KEY 改为新密钥，然后重新启动服务器
+# 4. 把 .env 中的 ENCRYPTION_KEY 改为新密钥，然后重新启动服务器
 docker compose up -d
 ```
 

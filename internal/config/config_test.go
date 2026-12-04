@@ -241,6 +241,51 @@ func TestParsePort(t *testing.T) {
 	}
 }
 
+// TestLoadPort 验证 LoadPort 先查进程环境再查 .env、缺省为 DefaultPort、不要求任何密钥变量，并在取值非法时点名 PORT。
+func TestLoadPort(t *testing.T) {
+	tests := []struct {
+		name    string
+		dotEnv  string
+		env     map[string]string
+		want    int
+		wantErr string
+	}{
+		{name: "unset everywhere", want: DefaultPort},
+		{name: "process environment", env: map[string]string{"PORT": "9000"}, want: 9000},
+		{name: "dotenv", dotEnv: "PORT=3000\n", want: 3000},
+		{name: "process environment wins", dotEnv: "PORT=3000\n", env: map[string]string{"PORT": "9000"}, want: 9000},
+		{name: "empty process value", dotEnv: "PORT=3000\n", env: map[string]string{"PORT": ""}, want: DefaultPort},
+		{name: "dotenv expansion", dotEnv: "BASE=70\nPORT=${BASE}00\n", want: 7000},
+		{name: "invalid in dotenv", dotEnv: "PORT=eighty\n", wantErr: "PORT"},
+		{name: "invalid in process environment", env: map[string]string{"PORT": "0"}, wantErr: "PORT"},
+		{name: "malformed dotenv", dotEnv: "PORT\n", wantErr: DotEnvFileName},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.dotEnv != "" {
+				dir = writeDotEnv(t, tc.dotEnv)
+			}
+			port, err := LoadPort(dir, mapLookup(tc.env))
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatalf("LoadPort = %d, want an error", port)
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error %q does not contain %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadPort error: %v", err)
+			}
+			if port != tc.want {
+				t.Fatalf("LoadPort = %d, want %d", port, tc.want)
+			}
+		})
+	}
+}
+
 func TestParseOptionalVariables(t *testing.T) {
 	cfg, err := Parse(mapLookup(baseEnv(nil)))
 	if err != nil {

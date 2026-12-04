@@ -192,7 +192,13 @@ func freePort(t *testing.T) int {
 // start 以给定环境、工作目录与参数启动被测可执行文件，测试结束时确保其已退出。
 func start(t *testing.T, env testEnv, workDir string, args ...string) *process {
 	t.Helper()
-	cmd := exec.Command(binaryPath(t), args...)
+	return startBinary(t, binaryPath(t), env, workDir, args...)
+}
+
+// startBinary 以给定环境、工作目录与参数启动 bin 处的可执行文件，测试结束时确保其已退出。
+func startBinary(t *testing.T, bin string, env testEnv, workDir string, args ...string) *process {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
 	cmd.Env = env.list()
 	cmd.Dir = workDir
 	p := &process{cmd: cmd, stderr: &syncBuffer{}, done: make(chan struct{})}

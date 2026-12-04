@@ -60,7 +60,7 @@ func TestUnknownArgumentFails(t *testing.T) {
 		args []string
 		want string
 	}{
-		{args: []string{"--version"}, want: "version"},
+		{args: []string{"--verbose"}, want: "verbose"},
 		{args: []string{"serve"}, want: "serve"},
 	}
 	for _, c := range cases {

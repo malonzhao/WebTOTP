@@ -86,15 +86,15 @@ func TestRotateKeyRejectsArguments(t *testing.T) {
 	}
 }
 
-// TestHelpListsBothUsages 验证 --help 以状态 0 退出并同时列出服务器与 rotate-key 两种用法。
-func TestHelpListsBothUsages(t *testing.T) {
+// TestHelpListsAllUsages 验证 --help 以状态 0 退出并列出服务器、rotate-key、healthcheck 与 --version 四种用法。
+func TestHelpListsAllUsages(t *testing.T) {
 	for _, arg := range []string{"--help", "-h"} {
 		p := start(t, testEnv{}, emptyWorkDir(t), arg)
 		if code := p.waitExit(t); code != exitOK {
 			t.Fatalf("%s: exit status = %d, want 0\n%s", arg, code, p.stderr.String())
 		}
 		out := p.stderr.String()
-		for _, want := range []string{"webtotp [--web-dir DIR]", "webtotp rotate-key", "NEW_ENCRYPTION_KEY"} {
+		for _, want := range []string{"webtotp [--web-dir DIR]", "webtotp rotate-key", "NEW_ENCRYPTION_KEY", "webtotp healthcheck", "3 seconds", "webtotp --version"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: output does not contain %q\n%s", arg, want, out)
 			}

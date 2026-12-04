@@ -1,5 +1,6 @@
 WEB_DIST := web/dist
 BUNDLE_DIR := internal/webui/bundle
+APP_VERSION := $(shell cat VERSION)
 
 .DEFAULT_GOAL := build
 
@@ -20,11 +21,11 @@ dev-api:
 dev-web:
 	npm --prefix web run dev
 
-# 构建 Web 应用、复制到内嵌目录并编译 bin/webtotp。
+# 构建 Web 应用、复制到内嵌目录并编译注入 VERSION 版本号的 bin/webtotp。
 build:
 	npm --prefix web run build
 	$(MAKE) bundle
-	CGO_ENABLED=0 go build -o bin/webtotp ./cmd/webtotp
+	CGO_ENABLED=0 go build -ldflags "-X main.version=$(APP_VERSION)" -o bin/webtotp ./cmd/webtotp
 
 # 用 web/dist 的构建产物替换内嵌目录的内容，保留 .gitkeep。
 bundle:
