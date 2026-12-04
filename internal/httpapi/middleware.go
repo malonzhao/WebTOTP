@@ -13,9 +13,9 @@ import (
 	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
-// securityHeaderValues 是早期版本经 helmet 在每个 API 响应上发送的安全响应头。
+// securityHeaderValues 是每个 API 响应上的安全响应头，沿用 helmet 的头集合并完全拒绝被嵌入框架。
 var securityHeaderValues = [][2]string{
-	{"Content-Security-Policy", "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests"},
+	{"Content-Security-Policy", "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'none';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests"},
 	{"Cross-Origin-Opener-Policy", "same-origin"},
 	{"Cross-Origin-Resource-Policy", "same-origin"},
 	{"Origin-Agent-Cluster", "?1"},
@@ -24,7 +24,7 @@ var securityHeaderValues = [][2]string{
 	{"X-Content-Type-Options", "nosniff"},
 	{"X-Dns-Prefetch-Control", "off"},
 	{"X-Download-Options", "noopen"},
-	{"X-Frame-Options", "SAMEORIGIN"},
+	{"X-Frame-Options", "DENY"},
 	{"X-Permitted-Cross-Domain-Policies", "none"},
 	{"X-Xss-Protection", "0"},
 }
@@ -161,7 +161,7 @@ func (s *server) protected(h userHandlerFunc) http.Handler {
 	})
 }
 
-// authenticate 校验 bearer 访问令牌并从库中读取当前仍启用的用户。
+// authenticate 校验 bearer 访问令牌并从库中读取当前仍启用、会话版本与令牌一致的用户。
 func (s *server) authenticate(r *http.Request) (store.User, error) {
 	token, ok := bearerToken(r.Header.Get("Authorization"))
 	if !ok {
@@ -178,7 +178,7 @@ func (s *server) authenticate(r *http.Request) (store.User, error) {
 	if err != nil {
 		return store.User{}, fmt.Errorf("authenticate request: %w", err)
 	}
-	if !user.IsActive {
+	if !user.IsActive || claims.Version != user.TokenVersion {
 		return store.User{}, errGuardRejected
 	}
 	return user, nil

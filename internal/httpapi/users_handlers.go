@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/malonzhao/WebTOTP/internal/auth"
 	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
@@ -18,7 +17,7 @@ func (s *server) profile(w http.ResponseWriter, r *http.Request, user store.User
 	return nil
 }
 
-// changePassword 校验当前密码后保存新密码的哈希，不做任何强度检查。
+// changePassword 校验当前密码后保存新密码的哈希、结束该用户的全部会话并为本客户端签发新令牌对，不做任何强度检查。
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request, user store.User) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -36,24 +35,32 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, user sto
 	if next != confirm {
 		return badRequestText(passwordRejectedMessage)
 	}
-	if !auth.VerifyPassword(user.PasswordHash, current) {
+	if !s.verifyPassword(user.PasswordHash, current) {
 		return unauthorized("Invalid current password")
 	}
-	if auth.VerifyPassword(user.PasswordHash, next) {
+	if s.verifyPassword(user.PasswordHash, next) {
 		return badRequestText(passwordRejectedMessage)
 	}
-	hash, err := auth.HashPassword(next)
+	hash, err := s.hashPassword(next)
 	if err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
-	err = s.store.UpdatePassword(r.Context(), user.ID, hash)
-	if errors.Is(err, store.ErrNotFound) {
-		return notFound("User not found")
-	}
+	tokens, err := s.issueTokens(user, user.TokenVersion+1)
 	if err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
-	s.writeJSON(w, r, http.StatusOK, messageView{Message: "Password updated successfully"})
+	changed, err := s.store.ChangePassword(r.Context(), user.ID, user.TokenVersion, hash, tokens.RefreshToken)
+	if err != nil {
+		return fmt.Errorf("change password: %w", err)
+	}
+	if !changed {
+		return unauthorized(s.catalog.Translate(languageOf(r), "auth.invalid_token"))
+	}
+	s.writeJSON(w, r, http.StatusOK, passwordChangedView{
+		Message:      "Password updated successfully",
+		AccessToken:  tokens.AccessToken,
+		RefreshToken: tokens.RefreshToken,
+	})
 	return nil
 }
 

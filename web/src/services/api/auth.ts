@@ -12,7 +12,7 @@ export interface UpdateUsernameDto {
   username: string;
 }
 
-export interface UpdatePasswordResponse {
+export interface UpdatePasswordResponse extends AuthTokens {
   message: string;
 }
 
@@ -41,7 +41,6 @@ export class AuthService {
     return apiClient.patch<any>('/users/username', updateUsernameDto);
   }
 
-  // Helper methods for token management
   static setTokens(tokens: AuthTokens): void {
     localStorage.setItem('accessToken', tokens.accessToken);
     localStorage.setItem('refreshToken', tokens.refreshToken);

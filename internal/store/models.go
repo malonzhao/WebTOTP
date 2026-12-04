@@ -9,6 +9,7 @@ type User struct {
 	PasswordHash string
 	IsActive     bool
 	RefreshToken *string
+	TokenVersion int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }

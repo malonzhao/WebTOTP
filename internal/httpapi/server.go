@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"path"
 	"strings"
 	"time"
@@ -30,6 +31,16 @@ type Deps struct {
 	Now         func() time.Time
 	Logger      *slog.Logger
 	Web         http.Handler
+	// TrustedProxies 是允许以 X-Forwarded-For 声明客户端地址的对端范围。
+	TrustedProxies []netip.Prefix
+	// HashPassword 计算新密码的哈希，为空时使用 auth.HashPassword。
+	HashPassword func(password string) (string, error)
+	// VerifyPassword 判断密码是否与哈希匹配，为空时使用 auth.VerifyPassword。
+	VerifyPassword func(hash, password string) bool
+	// PasswordCost 是登录成功后无需重哈希的最低 bcrypt cost，为零时使用 auth.PasswordCost。
+	PasswordCost int
+	// DummyPasswordHash 是未知或停用用户登录时比较的哈希，为空时使用 auth.DummyPasswordHash。
+	DummyPasswordHash string
 }
 
 // server 持有各处理器共享的依赖与路由表。
@@ -42,6 +53,13 @@ type server struct {
 	now         func() time.Time
 	logger      *slog.Logger
 	routes      *http.ServeMux
+
+	trustedProxies    []netip.Prefix
+	limiter           *loginLimiter
+	hashPassword      func(password string) (string, error)
+	verifyPassword    func(hash, password string) bool
+	passwordCost      int
+	dummyPasswordHash string
 }
 
 // New 返回整个站点的处理器：/api 及其子路径走 API，其余交给 Deps.Web，Web 为空时返回 404。
@@ -62,6 +80,13 @@ func newServer(d Deps) *server {
 		now:         d.Now,
 		logger:      d.Logger,
 		routes:      http.NewServeMux(),
+
+		trustedProxies:    d.TrustedProxies,
+		limiter:           newLoginLimiter(loginLimiterCapacity),
+		hashPassword:      d.HashPassword,
+		verifyPassword:    d.VerifyPassword,
+		passwordCost:      d.PasswordCost,
+		dummyPasswordHash: d.DummyPasswordHash,
 	}
 	if s.frontendURL == "" {
 		s.frontendURL = defaultFrontendURL
@@ -71,6 +96,15 @@ func newServer(d Deps) *server {
 	}
 	if s.logger == nil {
 		s.logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if s.hashPassword == nil {
+		s.hashPassword = auth.HashPassword
+	}
+	if s.verifyPassword == nil {
+		s.verifyPassword = auth.VerifyPassword
+	}
+	if s.passwordCost == 0 {
+		s.passwordCost = auth.PasswordCost
 	}
 	return s
 }

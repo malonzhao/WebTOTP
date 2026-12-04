@@ -22,6 +22,7 @@ import (
 	"github.com/malonzhao/WebTOTP/internal/i18n"
 	"github.com/malonzhao/WebTOTP/internal/secretbox"
 	"github.com/malonzhao/WebTOTP/internal/store"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // legacyDBPath 是只读夹具 legacy.db 的位置。
@@ -174,6 +175,21 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// testHashPassword 以 bcrypt 最低 cost 计算 `$2b$` 格式的密码哈希，供不检查 cost 的测试快速建库与改密。
+func testHashPassword(password string) (string, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		return "", err
+	}
+	hash[2] = 'b'
+	return string(hash), nil
+}
+
+// testDummyPasswordHash 是测试环境默认注入的低 cost dummy 哈希，进程内只生成一次。
+var testDummyPasswordHash = sync.OnceValues(func() (string, error) {
+	return testHashPassword("test-dummy-password-never-submitted")
+})
+
 // envOptions 是 newEnv 的可选项。
 type envOptions struct {
 	fresh          bool
@@ -181,6 +197,8 @@ type envOptions struct {
 	accessLifetime int64
 	web            http.Handler
 	start          time.Time
+	equalSecrets   bool
+	configure      func(*Deps)
 }
 
 // testEnv 是一个处理器测试环境：数据库副本、假时钟、令牌、日志与处理器。
@@ -195,6 +213,7 @@ type testEnv struct {
 	box     *secretbox.Box
 	logs    *syncBuffer
 	deps    Deps
+	server  *server
 	handler http.Handler
 }
 
@@ -217,7 +236,7 @@ func newEnv(t *testing.T, opts envOptions) *testEnv {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Prepare(context.Background(), store.PrepareOptions{HashPassword: auth.HashPassword}); err != nil {
+	if err := db.Prepare(context.Background(), store.PrepareOptions{HashPassword: testHashPassword}); err != nil {
 		t.Fatalf("prepare store: %v", err)
 	}
 	raw, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
@@ -230,9 +249,13 @@ func newEnv(t *testing.T, opts envOptions) *testEnv {
 	if lifetime == 0 {
 		lifetime = 1800
 	}
+	refreshSecret := g.Config.JWTRefreshSecret
+	if opts.equalSecrets {
+		refreshSecret = g.Config.JWTSecret
+	}
 	tokens := auth.NewTokens(auth.TokenConfig{
 		AccessSecret:          g.Config.JWTSecret,
-		RefreshSecret:         g.Config.JWTRefreshSecret,
+		RefreshSecret:         refreshSecret,
 		AccessLifetimeSeconds: lifetime,
 		Now:                   clock.Now,
 	})
@@ -244,20 +267,32 @@ func newEnv(t *testing.T, opts envOptions) *testEnv {
 	if err != nil {
 		t.Fatalf("i18n: %v", err)
 	}
+	dummy, err := testDummyPasswordHash()
+	if err != nil {
+		t.Fatalf("dummy password hash: %v", err)
+	}
 	logs := &syncBuffer{}
 	deps := Deps{
-		Store:       db,
-		Tokens:      tokens,
-		Box:         box,
-		Catalog:     catalog,
-		FrontendURL: opts.frontendURL,
-		Now:         clock.Now,
-		Logger:      slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Web:         opts.web,
+		Store:             db,
+		Tokens:            tokens,
+		Box:               box,
+		Catalog:           catalog,
+		FrontendURL:       opts.frontendURL,
+		Now:               clock.Now,
+		Logger:            slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Web:               opts.web,
+		HashPassword:      testHashPassword,
+		PasswordCost:      bcrypt.MinCost,
+		DummyPasswordHash: dummy,
 	}
+	if opts.configure != nil {
+		opts.configure(&deps)
+	}
+	srv := newServer(deps)
+	srv.register()
 	return &testEnv{
 		t: t, golden: g, path: path, db: db, raw: raw, clock: clock, tokens: tokens, box: box,
-		logs: logs, deps: deps, handler: New(deps),
+		logs: logs, deps: deps, server: srv, handler: srv.handler(deps.Web),
 	}
 }
 
@@ -355,14 +390,63 @@ func bearer(token string) []string {
 	return []string{"Authorization", "Bearer " + token}
 }
 
-// access 直接签发某用户的访问令牌。
+// access 按库中当前的会话版本直接签发某用户的访问令牌，用户不存在时版本取 0。
 func (e *testEnv) access(userID, username string) string {
 	e.t.Helper()
-	tok, err := e.tokens.IssueAccess(userID, username)
+	tok, err := e.tokens.IssueAccess(userID, username, e.tokenVersionOrZero(userID))
 	if err != nil {
 		e.t.Fatalf("issue access token: %v", err)
 	}
 	return tok
+}
+
+// refresh 按库中当前的会话版本直接签发某用户的刷新令牌，不写入库，用户不存在时版本取 0。
+func (e *testEnv) refresh(userID, username string) string {
+	e.t.Helper()
+	tok, err := e.tokens.IssueRefresh(userID, username, e.tokenVersionOrZero(userID))
+	if err != nil {
+		e.t.Fatalf("issue refresh token: %v", err)
+	}
+	return tok
+}
+
+// tokenVersion 读取库中某用户的 tokenVersion。
+func (e *testEnv) tokenVersion(userID string) int64 {
+	e.t.Helper()
+	var v int64
+	if err := e.raw.QueryRow(`SELECT "tokenVersion" FROM "users" WHERE "id" = ?`, userID).Scan(&v); err != nil {
+		e.t.Fatalf("read token version: %v", err)
+	}
+	return v
+}
+
+// tokenVersionOrZero 读取库中某用户的 tokenVersion，用户不存在时返回 0。
+func (e *testEnv) tokenVersionOrZero(userID string) int64 {
+	e.t.Helper()
+	if e.count(`SELECT count(*) FROM "users" WHERE "id" = ?`, userID) == 0 {
+		return 0
+	}
+	return e.tokenVersion(userID)
+}
+
+// passwordHash 读取库中某用户的密码哈希。
+func (e *testEnv) passwordHash(userID string) string {
+	e.t.Helper()
+	var h string
+	if err := e.raw.QueryRow(`SELECT "password" FROM "users" WHERE "id" = ?`, userID).Scan(&h); err != nil {
+		e.t.Fatalf("read password hash: %v", err)
+	}
+	return h
+}
+
+// wantRefreshRejected 断言刷新端点以无效令牌的 401 拒绝 token。
+func (e *testEnv) wantRefreshRejected(token string) {
+	e.t.Helper()
+	resp := e.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": token})
+	wantStatus(e.t, resp, http.StatusUnauthorized)
+	if string(resp.body) != `{"message":"Invalid token","error":"Unauthorized","statusCode":401}` {
+		e.t.Fatalf("refresh rejection body = %s", resp.body)
+	}
 }
 
 // login 通过 API 登录并返回令牌对。
@@ -385,6 +469,20 @@ func (e *testEnv) storedRefreshToken(userID string) *string {
 		return nil
 	}
 	return &v.String
+}
+
+// storeRefreshToken 以哈希形式把 token 写成某用户存储的 refreshToken，模拟该用户当前持有它。
+func (e *testEnv) storeRefreshToken(userID, token string) {
+	e.t.Helper()
+	e.exec(`UPDATE "users" SET "refreshToken" = ? WHERE "id" = ?`, store.HashRefreshToken(token), userID)
+}
+
+// wantStoredRefreshToken 断言某用户存储的 refreshToken 是 token 的哈希。
+func (e *testEnv) wantStoredRefreshToken(userID, token string) {
+	e.t.Helper()
+	if stored := e.storedRefreshToken(userID); stored == nil || *stored != store.HashRefreshToken(token) {
+		e.t.Fatalf("stored refresh token of %s = %v, want the hash of the issued token", userID, stored)
+	}
 }
 
 // exec 在测试连接上执行一条 SQL。

@@ -44,6 +44,7 @@
     "show": "显示",
     "hide": "隐藏",
     "loginFailed": "登录失败",
+    "tooManyAttempts": "登录尝试次数过多，请在{{wait}}后重试。",
     "registerFailed": "注册失败",
     "passwordUpdatedSuccessfully": "密码更新成功",
     "usernameUpdatedSuccessfully": "用户名修改成功",

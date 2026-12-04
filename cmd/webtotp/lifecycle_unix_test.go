@@ -37,7 +37,7 @@ func (p *process) stop(t *testing.T, sig syscall.Signal) {
 // assertSeededLogin 断言种子账号可以登录并列出四个默认平台，返回登录得到的令牌对。
 func assertSeededLogin(t *testing.T, port int) tokenPair {
 	t.Helper()
-	tokens := login(t, baseURL(port), store.SeedUsername, store.SeedPassword)
+	tokens := login(t, baseURL(port), store.SeedUsername, testAdminPassword)
 	names := platformNames(t, baseURL(port), tokens.AccessToken)
 	want := slices.Sorted(slices.Values(store.SeedPlatforms))
 	if got := slices.Sorted(slices.Values(names)); !slices.Equal(got, want) {
@@ -86,7 +86,7 @@ func TestGracefulShutdown(t *testing.T) {
 			tokens := assertSeededLogin(t, port)
 			p.stop(t, sig)
 			assertSingleFileDatabase(t, filepath.Join(root, "data", "otp.db"))
-			assertNotContains(t, p.stderr.String(), testEncryptionKey, testJWTSecret, testRefreshSecret, tokens.AccessToken, tokens.RefreshToken)
+			assertNotContains(t, p.stderr.String(), testEncryptionKey, testJWTSecret, testRefreshSecret, testAdminPassword, tokens.AccessToken, tokens.RefreshToken)
 		})
 	}
 }
@@ -185,8 +185,8 @@ func TestWithoutWebBundle(t *testing.T) {
 	p.stop(t, syscall.SIGTERM)
 }
 
-// TestRefreshSecretFallback 验证未设置 JWT_REFRESH_SECRET 时照常启动、记录警告且不输出回退值本身。
-func TestRefreshSecretFallback(t *testing.T) {
+// TestRefreshSecretDerived 验证未设置 JWT_REFRESH_SECRET 时照常启动、记录点名该变量的警告，签发的 refresh token 用派生密钥签名且旧回退常量无法校验。
+func TestRefreshSecretDerived(t *testing.T) {
 	port := freePort(t)
 	env := baseEnv(t, t.TempDir(), port)
 	delete(env, "JWT_REFRESH_SECRET")
@@ -202,18 +202,23 @@ func TestRefreshSecretFallback(t *testing.T) {
 		}
 	}
 	if !warned {
-		t.Errorf("missing warning about the JWT_REFRESH_SECRET fallback")
+		t.Errorf("missing warning naming JWT_REFRESH_SECRET")
 	}
-	refreshTokens := auth.NewTokens(auth.TokenConfig{AccessSecret: testJWTSecret, RefreshSecret: config.DefaultRefreshSecret})
-	if _, err := refreshTokens.VerifyRefresh(tokens.RefreshToken); err != nil {
-		t.Errorf("refresh token is not signed with the fallback secret: %v", err)
+	derivedKey := config.DeriveRefreshSecret(testJWTSecret)
+	derived := auth.NewTokens(auth.TokenConfig{AccessSecret: testJWTSecret, RefreshSecret: derivedKey})
+	if _, err := derived.VerifyRefresh(tokens.RefreshToken); err != nil {
+		t.Errorf("refresh token is not signed with the derived key: %v", err)
 	}
-	assertNotContains(t, out, config.DefaultRefreshSecret, testEncryptionKey, testJWTSecret, tokens.AccessToken, tokens.RefreshToken)
+	oldFallback := auth.NewTokens(auth.TokenConfig{AccessSecret: testJWTSecret, RefreshSecret: "default-refresh-secret"})
+	if _, err := oldFallback.VerifyRefresh(tokens.RefreshToken); err == nil {
+		t.Errorf("refresh token verifies under the earlier public fallback value")
+	}
+	assertNotContains(t, out, derivedKey, testEncryptionKey, testJWTSecret, testAdminPassword, tokens.AccessToken, tokens.RefreshToken)
 }
 
 // TestDotEnvInWorkingDirectory 验证工作目录的 .env 补足缺失变量，且进程环境中的 PORT 优先于 .env。
 func TestDotEnvInWorkingDirectory(t *testing.T) {
-	const dotEnvSecret = "jwt-secret-only-in-dotenv-77aa"
+	const dotEnvSecret = "jwt-secret-only-in-dotenv-77aa-0123456789"
 	port := freePort(t)
 	dotEnvPort := freePort(t)
 	workDir := emptyWorkDir(t)

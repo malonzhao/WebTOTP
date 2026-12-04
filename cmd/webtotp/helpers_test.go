@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -22,11 +24,14 @@ import (
 // testEncryptionKey 是测试用的 32 字节 ENCRYPTION_KEY。
 const testEncryptionKey = "enc-key-0123456789abcdefghijklmn"
 
-// testJWTSecret 是测试用的 JWT_SECRET。
-const testJWTSecret = "jwt-access-secret-9f8e7d6c5b4a"
+// testJWTSecret 是测试用、不构成弱点的 JWT_SECRET。
+const testJWTSecret = "jwt-access-secret-9f8e7d6c5b4a-0123456789"
 
-// testRefreshSecret 是测试用的 JWT_REFRESH_SECRET。
-const testRefreshSecret = "jwt-refresh-secret-1a2b3c4d5e6f"
+// testRefreshSecret 是测试用、不构成弱点的 JWT_REFRESH_SECRET。
+const testRefreshSecret = "jwt-refresh-secret-1a2b3c4d5e6f-0123456789"
+
+// testAdminPassword 是测试用、满足长度要求的 ADMIN_PASSWORD。
+const testAdminPassword = "cmd-test-admin-password-42"
 
 // readyTimeout 是等待子进程开始监听的上限。
 const readyTimeout = 20 * time.Second
@@ -138,6 +143,7 @@ func baseEnv(t *testing.T, root string, port int) testEnv {
 		"ENCRYPTION_KEY":     testEncryptionKey,
 		"JWT_SECRET":         testJWTSecret,
 		"JWT_REFRESH_SECRET": testRefreshSecret,
+		"ADMIN_PASSWORD":     testAdminPassword,
 	}
 }
 
@@ -151,18 +157,36 @@ func emptyWorkDir(t *testing.T) string {
 	return dir
 }
 
-// freePort 让系统分配一个当前空闲的本地端口并返回其端口号。
+// testPortBase 与 testPortSpan 限定 freePort 挑选的端口区间，它低于 Linux、macOS 与 Windows 的临时端口范围，出站连接不会占用其中的端口。
+const (
+	testPortBase = 20000
+	testPortSpan = 12000
+)
+
+// nextTestPort 是 freePort 下一次尝试的端口相对 testPortBase 的偏移，从随机位置开始以免并发运行的测试进程互相撞车。
+var nextTestPort atomic.Int64
+
+// init 为 nextTestPort 设置随机起点。
+func init() {
+	nextTestPort.Store(rand.Int64N(testPortSpan))
+}
+
+// freePort 在临时端口范围之外按序挑选一个能在通配地址上监听的端口并返回其端口号。
 func freePort(t *testing.T) int {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range testPortSpan {
+		port := testPortBase + int(nextTestPort.Add(1)%testPortSpan)
+		ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			continue
+		}
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return port
 	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return port
+	t.Fatalf("no free port in [%d, %d)", testPortBase, testPortBase+testPortSpan)
+	return 0
 }
 
 // start 以给定环境、工作目录与参数启动被测可执行文件，测试结束时确保其已退出。
@@ -289,8 +313,8 @@ type tokenPair struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
-// login 用给定账号登录并返回令牌对，状态码不是 200 时终止测试。
-func login(t *testing.T, base, username, password string) tokenPair {
+// postLogin 用给定账号请求登录并返回状态码与响应体。
+func postLogin(t *testing.T, base, username, password string) (int, []byte) {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"username": username, "password": password})
 	if err != nil {
@@ -305,8 +329,15 @@ func login(t *testing.T, base, username, password string) tokenPair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("login status = %d, body %s", resp.StatusCode, raw)
+	return resp.StatusCode, raw
+}
+
+// login 用给定账号登录并返回令牌对，状态码不是 200 时终止测试。
+func login(t *testing.T, base, username, password string) tokenPair {
+	t.Helper()
+	status, raw := postLogin(t, base, username, password)
+	if status != http.StatusOK {
+		t.Fatalf("login status = %d, body %s", status, raw)
 	}
 	var tokens tokenPair
 	if err := json.Unmarshal(raw, &tokens); err != nil {

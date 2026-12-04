@@ -294,9 +294,8 @@ func TestConcurrentAccessOnSingleConnection(t *testing.T) {
 			if _, _, err := db.ListPlatforms(ctx, 10, 0); err != nil {
 				errs <- err
 			}
-			token := fmt.Sprintf("token-%d", i)
-			if err := db.SetRefreshToken(ctx, legacyAliceID, &token); err != nil {
-				errs <- err
+			if ok, err := db.SetRefreshTokenIfVersion(ctx, legacyAliceID, 0, fmt.Sprintf("token-%d", i)); err != nil || !ok {
+				errs <- fmt.Errorf("set refresh token %d = %v, %w", i, ok, err)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/malonzhao/WebTOTP/internal/auth"
@@ -46,8 +47,8 @@ const writeTimeout = 60 * time.Second
 // idleTimeout 是 keep-alive 连接空闲等待下一个请求的上限。
 const idleTimeout = 120 * time.Second
 
-// usageText 是命令行用法说明。
-const usageText = "usage: webtotp [--web-dir DIR]"
+// usageText 是命令行用法说明，列出启动服务器与轮换加密密钥两种用法。
+const usageText = "usage: webtotp [--web-dir DIR] starts the server; webtotp rotate-key re-encrypts the stored secrets from ENCRYPTION_KEY to NEW_ENCRYPTION_KEY (both read from the environment or .env) while the server is stopped"
 
 // webSource 描述 Web 应用的来源，用于启动日志。
 type webSource string
@@ -64,9 +65,13 @@ type options struct {
 	webDir string
 }
 
-// run 按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
+// run 第一个参数为 rotate-key 时轮换加密密钥，否则按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
 func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir string, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+
+	if len(args) > 0 && args[0] == rotateKeyCommand {
+		return runRotateKey(ctx, args[1:], lookup, workDir, logger)
+	}
 
 	opts, err := parseArgs(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -83,8 +88,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Error("cannot start", "error", err)
 		return exitFailure
 	}
-	if cfg.RefreshSecretIsFallback {
-		logger.Warn("JWT_REFRESH_SECRET is not set; signing refresh tokens with the built-in fallback secret of earlier releases")
+	if cfg.RefreshSecretDerived {
+		logger.Warn("JWT_REFRESH_SECRET is not set; signing refresh tokens with a key derived from JWT_SECRET; set JWT_REFRESH_SECRET to its own random value of at least 32 bytes")
 	}
 
 	web, source, webDir, err := resolveWeb(opts.webDir, cfg.WebDir)
@@ -96,7 +101,26 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Warn("no web app is available: the executable contains no web bundle and no web directory was given; serving the API only")
 	}
 
-	db, err := openDatabase(ctx, cfg.DatabaseURL, homeDirFrom(lookup))
+	path, err := store.ResolveDatabasePath(cfg.DatabaseURL, homeDirFrom(lookup))
+	if err != nil {
+		logger.Error("cannot start", "error", err)
+		return exitFailure
+	}
+	unlock, err := store.LockDatabase(path, logger)
+	if errors.Is(err, store.ErrDatabaseLocked) {
+		logger.Error("cannot start", "error", err, "hint", "another WebTOTP server or a running rotate-key uses this database; stop it or wait for it to finish")
+		return exitFailure
+	}
+	if err != nil {
+		logger.Error("cannot start", "error", err)
+		return exitFailure
+	}
+	return releaseLock(logger, unlock, startServer(ctx, cfg, path, web, source, webDir, logger))
+}
+
+// startServer 在已持有数据库锁时打开数据库、开始监听并提供服务，直到 ctx 结束后优雅关闭，返回进程退出状态。
+func startServer(ctx context.Context, cfg config.Config, path string, web http.Handler, source webSource, webDir string, logger *slog.Logger) int {
+	db, err := openDatabase(ctx, cfg, path, logger)
 	if err != nil {
 		logger.Error("cannot start", "error", err)
 		return exitFailure
@@ -173,20 +197,60 @@ func homeDirFrom(lookup config.LookupFunc) func() (string, error) {
 	}
 }
 
-// openDatabase 解析数据库路径、打开数据库并完成 schema 准备，失败时关闭已打开的连接。
-func openDatabase(ctx context.Context, databaseURL string, homeDir func() (string, error)) (*store.DB, error) {
-	path, err := store.ResolveDatabasePath(databaseURL, homeDir)
+// openDatabase 打开 path 处的数据库、按是否为新库检查密钥与管理员密码，再完成 schema 准备，失败时关闭已打开的连接。
+func openDatabase(ctx context.Context, cfg config.Config, path string, logger *slog.Logger) (*store.DB, error) {
+	db, err := store.Open(ctx, path, store.Options{Logger: logger})
 	if err != nil {
 		return nil, err
 	}
-	db, err := store.Open(ctx, path, store.Options{})
+	initialized, err := db.Initialized(ctx)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
-	if err := db.Prepare(ctx, store.PrepareOptions{HashPassword: auth.HashPassword}); err != nil {
+	if err := checkFirstRun(cfg, initialized, logger); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	err = db.Prepare(ctx, store.PrepareOptions{
+		HashPassword:  auth.HashPassword,
+		AdminPassword: cfg.AdminPassword,
+		OnAdminPasswordGenerated: func(password string) {
+			logger.Warn("initial administrator password generated",
+				"username", store.SeedUsername,
+				"password", password,
+				"hint", "sign in and change this password now; this is the only time it is logged, and setting ADMIN_PASSWORD before the first start avoids it")
+		},
+	})
+	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
+}
+
+// checkFirstRun 在新库上拒绝密钥弱点与过短的 ADMIN_PASSWORD，在已初始化的库上为每个弱点记一条警告并说明 ADMIN_PASSWORD 被忽略。
+func checkFirstRun(cfg config.Config, initialized bool, logger *slog.Logger) error {
+	if initialized {
+		for _, w := range cfg.Weaknesses {
+			logger.Warn("weak secret", "problem", w.Problem, "variables", strings.Join(w.Variables, ","), "remedy", w.Remedy)
+		}
+		if cfg.AdminPassword != "" {
+			logger.Info("ADMIN_PASSWORD is ignored because the database is already initialized; no stored password was changed")
+		}
+		return nil
+	}
+	var errs []error
+	if len(cfg.Weaknesses) > 0 {
+		problems := make([]string, 0, len(cfg.Weaknesses))
+		for _, w := range cfg.Weaknesses {
+			problems = append(problems, w.Problem)
+		}
+		errs = append(errs, fmt.Errorf("refusing to initialize a new database with weak secrets: %s; generate ENCRYPTION_KEY with `openssl rand -hex 16` and each JWT secret with `openssl rand -hex 32`", strings.Join(problems, "; ")))
+	}
+	if cfg.AdminPassword != "" {
+		if err := store.CheckAdminPassword(cfg.AdminPassword); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // newHandler 用配置与数据库构造整个站点的 HTTP 处理器。
@@ -204,14 +268,20 @@ func newHandler(cfg config.Config, db *store.DB, web http.Handler, logger *slog.
 		RefreshSecret:         cfg.JWTRefreshSecret,
 		AccessLifetimeSeconds: config.TokenLifetimeSeconds(cfg.AccessTokenTTL),
 	})
+	dummy, err := auth.DummyPasswordHash()
+	if err != nil {
+		return nil, err
+	}
 	return httpapi.New(httpapi.Deps{
-		Store:       db,
-		Tokens:      tokens,
-		Box:         box,
-		Catalog:     catalog,
-		FrontendURL: cfg.FrontendURL,
-		Logger:      logger,
-		Web:         web,
+		Store:             db,
+		Tokens:            tokens,
+		Box:               box,
+		Catalog:           catalog,
+		FrontendURL:       cfg.FrontendURL,
+		Logger:            logger,
+		Web:               web,
+		TrustedProxies:    cfg.TrustedProxies,
+		DummyPasswordHash: dummy,
 	}), nil
 }
 
@@ -259,6 +329,15 @@ func serve(ctx context.Context, logger *slog.Logger, srv *http.Server, listener 
 	code = closeDatabase(logger, db, code)
 	if code == exitOK {
 		logger.Info("server stopped")
+	}
+	return code
+}
+
+// releaseLock 释放数据库锁，失败时记日志并返回失败状态，否则原样返回 code。
+func releaseLock(logger *slog.Logger, unlock func() error, code int) int {
+	if err := unlock(); err != nil {
+		logger.Error("release database lock", "error", err)
+		return exitFailure
 	}
 	return code
 }

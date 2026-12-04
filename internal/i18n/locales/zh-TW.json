@@ -7,7 +7,8 @@
     "token_expired": "令牌已過期",
     "password_updated": "密碼更新成功",
     "invalid_current_password": "當前密碼錯誤",
-    "password_too_weak": "密碼強度不足"
+    "password_too_weak": "密碼強度不足",
+    "too_many_attempts": "登入嘗試次數過多，請稍後再試"
   },
   "platforms": {
     "not_found": "平台不存在",

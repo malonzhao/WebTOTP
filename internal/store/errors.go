@@ -72,3 +72,15 @@ func checkAffected(res sql.Result, err error, format string, args ...any) error 
 	}
 	return nil
 }
+
+// affectedAny 处理条件写语句的结果，返回是否影响了至少一行。
+func affectedAny(res sql.Result, err error, format string, args ...any) (bool, error) {
+	if err != nil {
+		return false, wrapRowError(err, format, args...)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, wrapRowError(err, format, args...)
+	}
+	return n > 0, nil
+}

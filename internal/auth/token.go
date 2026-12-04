@@ -1,20 +1,29 @@
 package auth
 
 import (
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"strconv"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
 // RefreshLifetimeSeconds 是刷新令牌的固定有效秒数（7 天）。
 const RefreshLifetimeSeconds int64 = 7 * 24 * 60 * 60
+
+// 令牌声明 typ 的取值。
+const (
+	TypeAccess  = "access"
+	TypeRefresh = "refresh"
+)
+
+// tokenIDBytes 是 jti 所含随机字节数。
+const tokenIDBytes = 16
 
 // encodedHeader 是 `{"alg":"HS256","typ":"JWT"}` 的 base64url 编码。
 var encodedHeader = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
@@ -26,6 +35,9 @@ var ErrInvalidToken = errors.New("auth: invalid token")
 type Claims struct {
 	Subject   string `json:"sub"`
 	Username  string `json:"username"`
+	Type      string `json:"typ"`
+	ID        string `json:"jti"`
+	Version   int64  `json:"sv"`
 	IssuedAt  int64  `json:"iat"`
 	ExpiresAt int64  `json:"exp"`
 }
@@ -60,18 +72,18 @@ func NewTokens(cfg TokenConfig) *Tokens {
 	}
 }
 
-// IssueAccess 用 JWT_SECRET 签发配置有效期的访问令牌。
-func (t *Tokens) IssueAccess(userID, username string) (string, error) {
-	token, err := sign(t.accessSecret, newClaims(userID, username, t.now().Unix(), t.accessLifetimeSeconds))
+// IssueAccess 用 JWT_SECRET 签发配置有效期、携带会话版本 version 的访问令牌。
+func (t *Tokens) IssueAccess(userID, username string, version int64) (string, error) {
+	token, err := t.issue(t.accessSecret, TypeAccess, userID, username, version, t.accessLifetimeSeconds)
 	if err != nil {
 		return "", fmt.Errorf("auth: issue access token: %w", err)
 	}
 	return token, nil
 }
 
-// IssueRefresh 用 JWT_REFRESH_SECRET 签发 7 天有效的刷新令牌。
-func (t *Tokens) IssueRefresh(userID, username string) (string, error) {
-	token, err := sign(t.refreshSecret, newClaims(userID, username, t.now().Unix(), RefreshLifetimeSeconds))
+// IssueRefresh 用刷新密钥签发 7 天有效、携带会话版本 version 的刷新令牌。
+func (t *Tokens) IssueRefresh(userID, username string, version int64) (string, error) {
+	token, err := t.issue(t.refreshSecret, TypeRefresh, userID, username, version, RefreshLifetimeSeconds)
 	if err != nil {
 		return "", fmt.Errorf("auth: issue refresh token: %w", err)
 	}
@@ -80,7 +92,7 @@ func (t *Tokens) IssueRefresh(userID, username string) (string, error) {
 
 // VerifyAccess 校验访问令牌并返回其声明。
 func (t *Tokens) VerifyAccess(token string) (Claims, error) {
-	claims, err := t.verify(token, t.accessSecret)
+	claims, err := t.verify(token, t.accessSecret, TypeAccess)
 	if err != nil {
 		return Claims{}, fmt.Errorf("auth: verify access token: %w", err)
 	}
@@ -89,16 +101,38 @@ func (t *Tokens) VerifyAccess(token string) (Claims, error) {
 
 // VerifyRefresh 校验刷新令牌并返回其声明。
 func (t *Tokens) VerifyRefresh(token string) (Claims, error) {
-	claims, err := t.verify(token, t.refreshSecret)
+	claims, err := t.verify(token, t.refreshSecret, TypeRefresh)
 	if err != nil {
 		return Claims{}, fmt.Errorf("auth: verify refresh token: %w", err)
 	}
 	return claims, nil
 }
 
-// newClaims 组装 exp 为 iat 加有效秒数的声明。
-func newClaims(userID, username string, issuedAt, lifetimeSeconds int64) Claims {
-	return Claims{Subject: userID, Username: username, IssuedAt: issuedAt, ExpiresAt: saturatingAdd(issuedAt, lifetimeSeconds)}
+// issue 以当前时刻和新的 jti 组装声明并签名。
+func (t *Tokens) issue(secret []byte, kind, userID, username string, version, lifetimeSeconds int64) (string, error) {
+	id, err := newTokenID()
+	if err != nil {
+		return "", err
+	}
+	issuedAt := t.now().Unix()
+	return sign(secret, Claims{
+		Subject:   userID,
+		Username:  username,
+		Type:      kind,
+		ID:        id,
+		Version:   version,
+		IssuedAt:  issuedAt,
+		ExpiresAt: saturatingAdd(issuedAt, lifetimeSeconds),
+	})
+}
+
+// newTokenID 返回 16 个 crypto/rand 随机字节的无填充 base64url 编码。
+func newTokenID() (string, error) {
+	b := make([]byte, tokenIDBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate token id: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // saturatingAdd 返回 a 与 b 之和，溢出时取 int64 的上限或下限。
@@ -114,61 +148,16 @@ func saturatingAdd(a, b int64) int64 {
 
 // sign 以 HS256 把声明序列化并签名为紧凑格式的 JWT。
 func sign(secret []byte, c Claims) (string, error) {
-	signingString := encodedHeader + "." + base64.RawURLEncoding.EncodeToString(c.marshalPayload())
+	payload, err := json.Marshal(c)
+	if err != nil {
+		return "", fmt.Errorf("encode claims: %w", err)
+	}
+	signingString := encodedHeader + "." + base64.RawURLEncoding.EncodeToString(payload)
 	sig, err := jwt.SigningMethodHS256.Sign(signingString, secret)
 	if err != nil {
 		return "", fmt.Errorf("sign token: %w", err)
 	}
 	return signingString + "." + base64.RawURLEncoding.EncodeToString(sig), nil
-}
-
-// marshalPayload 按 sub、username、iat、exp 的顺序输出与 JSON.stringify 一致的 payload。
-func (c Claims) marshalPayload() []byte {
-	b := make([]byte, 0, 64+len(c.Subject)+len(c.Username))
-	b = append(b, `{"sub":`...)
-	b = appendJSString(b, c.Subject)
-	b = append(b, `,"username":`...)
-	b = appendJSString(b, c.Username)
-	b = append(b, `,"iat":`...)
-	b = strconv.AppendInt(b, c.IssuedAt, 10)
-	b = append(b, `,"exp":`...)
-	b = strconv.AppendInt(b, c.ExpiresAt, 10)
-	return append(b, '}')
-}
-
-// appendJSString 按 JSON.stringify 的转义规则追加一个 JSON 字符串字面量。
-func appendJSString(b []byte, s string) []byte {
-	const hexDigits = "0123456789abcdef"
-	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "\uFFFD")
-	}
-	b = append(b, '"')
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '"':
-			b = append(b, '\\', '"')
-		case '\\':
-			b = append(b, '\\', '\\')
-		case '\b':
-			b = append(b, '\\', 'b')
-		case '\f':
-			b = append(b, '\\', 'f')
-		case '\n':
-			b = append(b, '\\', 'n')
-		case '\r':
-			b = append(b, '\\', 'r')
-		case '\t':
-			b = append(b, '\\', 't')
-		default:
-			if c < 0x20 {
-				b = append(b, '\\', 'u', '0', '0', hexDigits[c>>4], hexDigits[c&0x0f])
-			} else {
-				b = append(b, c)
-			}
-		}
-	}
-	return append(b, '"')
 }
 
 // numericDate 是只接受 JSON 数字的时间声明。
@@ -202,11 +191,14 @@ func (d *numericDate) unix() int64 {
 
 // tokenClaims 是解析令牌时使用的声明结构。
 type tokenClaims struct {
-	Subject   string       `json:"sub"`
-	Username  string       `json:"username"`
-	IssuedAt  *numericDate `json:"iat"`
-	ExpiresAt *numericDate `json:"exp"`
-	NotBefore *numericDate `json:"nbf"`
+	Subject   string          `json:"sub"`
+	Username  string          `json:"username"`
+	Type      json.RawMessage `json:"typ"`
+	ID        json.RawMessage `json:"jti"`
+	Version   json.RawMessage `json:"sv"`
+	IssuedAt  *numericDate    `json:"iat"`
+	ExpiresAt *numericDate    `json:"exp"`
+	NotBefore *numericDate    `json:"nbf"`
 }
 
 // GetExpirationTime 实现 jwt.Claims。
@@ -227,8 +219,37 @@ func (c *tokenClaims) GetSubject() (string, error) { return c.Subject, nil }
 // GetAudience 实现 jwt.Claims。
 func (c *tokenClaims) GetAudience() (jwt.ClaimStrings, error) { return nil, nil }
 
-// verify 只接受以 secret 签名、未过期且 sub 非空的 HS256 令牌。
-func (t *Tokens) verify(token string, secret []byte) (Claims, error) {
+// stringClaim 把原始声明解析为 JSON 字符串，缺失或不是字符串时返回 false。
+func stringClaim(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 || raw[0] != '"' {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// integerClaim 把原始声明解析为不含小数点与指数的 JSON 整数，缺失或不是整数时返回 false。
+func integerClaim(raw json.RawMessage) (int64, bool) {
+	if len(raw) == 0 {
+		return 0, false
+	}
+	for i, c := range raw {
+		if (c < '0' || c > '9') && !(i == 0 && c == '-') {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(string(raw), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// verify 只接受以 secret 签名、未过期、typ 等于 kind 且带有 sub、jti 与整数 sv 的 HS256 令牌。
+func (t *Tokens) verify(token string, secret []byte, kind string) (Claims, error) {
 	parser := jwt.NewParser(
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithTimeFunc(t.now),
@@ -244,9 +265,23 @@ func (t *Tokens) verify(token string, secret []byte) (Claims, error) {
 	if parsed.Subject == "" {
 		return Claims{}, fmt.Errorf("%w: missing subject", ErrInvalidToken)
 	}
+	if typ, ok := stringClaim(parsed.Type); !ok || typ != kind {
+		return Claims{}, fmt.Errorf("%w: token type is not %s", ErrInvalidToken, kind)
+	}
+	id, ok := stringClaim(parsed.ID)
+	if !ok || id == "" {
+		return Claims{}, fmt.Errorf("%w: missing token id", ErrInvalidToken)
+	}
+	version, ok := integerClaim(parsed.Version)
+	if !ok {
+		return Claims{}, fmt.Errorf("%w: session version is not an integer", ErrInvalidToken)
+	}
 	return Claims{
 		Subject:   parsed.Subject,
 		Username:  parsed.Username,
+		Type:      kind,
+		ID:        id,
+		Version:   version,
 		IssuedAt:  parsed.IssuedAt.unix(),
 		ExpiresAt: parsed.ExpiresAt.unix(),
 	}, nil

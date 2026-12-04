@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,6 +17,9 @@ import (
 // busyTimeoutMillis 是每个连接等待数据库锁的毫秒数。
 const busyTimeoutMillis = 5000
 
+// ErrDatabaseNotFound 表示数据库文件不存在。
+var ErrDatabaseNotFound = errors.New("database file does not exist")
+
 // DB 是对单个 SQLite 数据库文件的访问句柄，所有仓储方法都挂在它上面。
 type DB struct {
 	sql   *sql.DB
@@ -23,10 +28,11 @@ type DB struct {
 	newID func() string
 }
 
-// Options 是 Open 的可选注入项，零值使用系统时钟与 NewID。
+// Options 是 Open 的可选注入项，零值使用系统时钟、NewID 与丢弃输出的 logger。
 type Options struct {
-	Now   func() time.Time
-	NewID func() string
+	Now    func() time.Time
+	NewID  func() string
+	Logger *slog.Logger
 }
 
 // ResolveDatabasePath 把 DATABASE_URL 解析成绝对文件路径，空串时使用 homeDir 返回目录下的 .otp/otp.db。
@@ -55,13 +61,13 @@ func ResolveDatabasePath(databaseURL string, homeDir func() (string, error)) (st
 	return abs, nil
 }
 
-// Open 打开 path 处的数据库文件，必要时创建父目录，并确认连接可用。
+// Open 打开 path 处的数据库文件，必要时以 0700 创建父目录，确认连接可用后收紧数据库文件的权限。
 func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("open database %q: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, fmt.Errorf("open database %q: create parent directory: %w", abs, err)
 	}
 	conn, err := sql.Open("sqlite", dataSourceName(abs))
@@ -75,6 +81,11 @@ func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 	if err := probe(ctx, conn); err != nil {
 		return nil, errors.Join(fmt.Errorf("open database %q: %w", abs, err), conn.Close())
 	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	restrictFileMode(abs, logger)
 	db := &DB{sql: conn, path: abs, now: opts.Now, newID: opts.NewID}
 	if db.now == nil {
 		db.now = time.Now
@@ -83,6 +94,25 @@ func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 		db.newID = NewID
 	}
 	return db, nil
+}
+
+// OpenExisting 与 Open 相同，但 path 处没有数据库文件时返回包装 ErrDatabaseNotFound 的错误，且不创建任何文件或目录。
+func OpenExisting(ctx context.Context, path string, opts Options) (*DB, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("open database %q: %w", path, err)
+	}
+	info, err := os.Stat(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("open database %q: %w", abs, ErrDatabaseNotFound)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open database %q: %w", abs, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("open database %q: not a regular file", abs)
+	}
+	return Open(ctx, abs, opts)
 }
 
 // dataSourceName 构造驱动使用的 file: URI，对路径做百分号转义并设置外键与忙等待超时。

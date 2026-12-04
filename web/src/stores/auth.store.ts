@@ -1,6 +1,24 @@
+import { AxiosHeaders } from 'axios';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import i18n from '../i18n';
 import { authService, AuthService } from '../services/api/auth';
+
+/** 把登录 429 响应的 Retry-After 转成本地化的等待提示，无有效整数秒时返回 null。 */
+const throttledLoginMessage = (error: any): string | null => {
+  if (error?.response?.status !== 429) {
+    return null;
+  }
+  const retryAfter = String(AxiosHeaders.from(error.response.headers).get('Retry-After') ?? '').trim();
+  const seconds = Number(retryAfter);
+  if (!/^\d+$/.test(retryAfter) || !Number.isSafeInteger(seconds)) {
+    return null;
+  }
+  const unit = seconds < 60 ? 'second' : 'minute';
+  const value = seconds < 60 ? seconds : Math.ceil(seconds / 60);
+  const wait = new Intl.NumberFormat(i18n.language, { style: 'unit', unit, unitDisplay: 'long' }).format(value);
+  return i18n.t('auth.tooManyAttempts', { wait });
+};
 
 export const useAuthStore: any = create(
   persist(
@@ -29,7 +47,7 @@ export const useAuthStore: any = create(
           });
         } catch (error: any) {
           set({
-            error: error.response?.data?.message || 'Login failed',
+            error: throttledLoginMessage(error) ?? (error.response?.data?.message || 'Login failed'),
             isLoading: false
           });
           throw error;
@@ -78,8 +96,11 @@ export const useAuthStore: any = create(
           updatePasswordSuccess: false,
         });
         try {
-          await authService.updatePassword(updatePasswordDto);
+          const { accessToken, refreshToken } = await authService.updatePassword(updatePasswordDto);
+          const tokens = { accessToken, refreshToken };
+          AuthService.setTokens(tokens);
           set({
+            tokens,
             updatePasswordLoading: false,
             updatePasswordSuccess: true,
           });
@@ -133,7 +154,6 @@ export const useAuthStore: any = create(
       }),
 
       handleTokenExpired: () => {
-        // Clear all authentication state when token expires
         AuthService.clearTokens();
         set({
           isAuthenticated: false,
@@ -152,14 +172,11 @@ export const useAuthStore: any = create(
   )
 );
 let authInitialization: Promise<void> | null = null;
-// Initialize auth state from localStorage
 export const initializeAuthState = (): Promise<void> => {
-  // Prevent execution when window is undefined (server-side check)
   if (typeof window === 'undefined') {
     return Promise.resolve();
   }
 
-  // Every caller waits for the same startup validation, including StrictMode.
   if (authInitialization) {
     return authInitialization;
   }
@@ -171,7 +188,6 @@ export const initializeAuthState = (): Promise<void> => {
         return;
       }
       const user = await authService.getCurrentUser();
-      // The profile request may have refreshed or cleared the tokens.
       const tokens = AuthService.getTokens();
       if (!tokens) {
         useAuthStore.getState().handleTokenExpired();

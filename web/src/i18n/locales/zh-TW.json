@@ -44,6 +44,7 @@
     "show": "顯示",
     "hide": "隱藏",
     "loginFailed": "登入失敗",
+    "tooManyAttempts": "登入嘗試次數過多，請於 {{wait}}後重試。",
     "registerFailed": "註冊失敗",
     "passwordUpdatedSuccessfully": "密碼更新成功",
     "usernameUpdatedSuccessfully": "用戶名修改成功",

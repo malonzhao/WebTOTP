@@ -76,6 +76,11 @@ func conflict(message string) error {
 	return &httpError{status: http.StatusConflict, message: message}
 }
 
+// tooManyRequests 返回 429 错误。
+func tooManyRequests(message string) error {
+	return &httpError{status: http.StatusTooManyRequests, message: message}
+}
+
 // writeError 把处理器返回的错误映射为响应，未识别的错误记入日志并返回通用 500。
 func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var he *httpError

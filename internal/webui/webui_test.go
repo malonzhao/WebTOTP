@@ -124,7 +124,7 @@ func TestContentTypeTable(t *testing.T) {
 
 func TestDeepLinkFallsBackToIndex(t *testing.T) {
 	h := New(testBundle())
-	for _, p := range []string{"/dashboard/settings", "/login", "/platforms/42", "/apiary", "/missing.js"} {
+	for _, p := range []string{"/some/client/route", "/dashboard/settings", "/login", "/platforms/42", "/apiary", "/missing.js", "/assetsx/a.js", "/foo/bar.baz", "/a..b"} {
 		t.Run(p, func(t *testing.T) {
 			assertIndex(t, serve(t, h, http.MethodGet, p))
 		})
@@ -151,8 +151,32 @@ func TestHashedAssetImmutable(t *testing.T) {
 	}
 }
 
-func TestMissingAssetFallsBackToIndex(t *testing.T) {
-	assertIndex(t, serve(t, New(testBundle()), http.MethodGet, "/assets/missing.js"))
+func TestMissingAssetReturns404(t *testing.T) {
+	h := New(testBundle())
+	for _, p := range []string{"/assets/missing.js", "/assets/missing-abc123.js", "/assets/nested/missing.css", "/assets/nested", "/assets/nested/", "/x/../assets/missing.js"} {
+		for _, m := range []string{http.MethodGet, http.MethodHead} {
+			t.Run(m+" "+p, func(t *testing.T) {
+				assertNotFound(t, serve(t, h, m, p))
+			})
+		}
+	}
+}
+
+// assertNotFound 断言响应为 404 的纯文本错误，且不是入口页也不带缓存策略。
+func assertNotFound(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), indexBody) {
+		t.Fatal("body is index.html")
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "" {
+		t.Fatalf("Cache-Control = %q, want unset", got)
+	}
 }
 
 func TestPlainFileHasNoCacheControl(t *testing.T) {
@@ -167,15 +191,86 @@ func TestPlainFileHasNoCacheControl(t *testing.T) {
 
 func TestDirectoryFallsBackToIndex(t *testing.T) {
 	h := New(testBundle())
-	for _, p := range []string{"/assets", "/assets/", "/assets/nested", "/assets/nested/"} {
+	for _, p := range []string{"/assets", "/assets/"} {
 		t.Run(p, func(t *testing.T) {
 			assertIndex(t, serve(t, h, http.MethodGet, p))
 		})
 	}
 }
 
-func TestPlaceholderNotServed(t *testing.T) {
-	assertIndex(t, serve(t, New(testBundle()), http.MethodGet, "/.gitkeep"))
+func TestDotPathsReturn404(t *testing.T) {
+	h := New(testBundle())
+	paths := []string{"/.gitkeep", "/.env", "/.git/config", "/assets/.hidden.js", "/foo/.bar", "/.well-known/x", "/foo/./.bar", "/assets/../.gitkeep"}
+	for _, m := range []string{http.MethodGet, http.MethodHead} {
+		for _, p := range paths {
+			t.Run(m+" "+p, func(t *testing.T) {
+				assertNotFound(t, serve(t, h, m, p))
+			})
+		}
+	}
+}
+
+func TestDotFileInWebDirNotServed(t *testing.T) {
+	web := t.TempDir()
+	writeFile(t, filepath.Join(web, "index.html"), indexBody)
+	writeFile(t, filepath.Join(web, ".env"), "JWT_SECRET=TOP-SECRET")
+	writeFile(t, filepath.Join(web, ".git", "config"), "TOP-SECRET-GIT")
+	writeFile(t, filepath.Join(web, "assets", ".hidden.js"), "TOP-SECRET-JS")
+	writeFile(t, filepath.Join(web, "foo", ".bar"), "TOP-SECRET-BAR")
+	h, err := FromDir(web)
+	if err != nil {
+		t.Fatalf("FromDir: %v", err)
+	}
+	for _, m := range []string{http.MethodGet, http.MethodHead} {
+		for _, p := range []string{"/.env", "/.git/config", "/assets/.hidden.js", "/foo/.bar"} {
+			t.Run(m+" "+p, func(t *testing.T) {
+				rec := serve(t, h, m, p)
+				assertNotFound(t, rec)
+				if strings.Contains(rec.Body.String(), "TOP-SECRET") {
+					t.Fatalf("leaked content: %q", rec.Body.String())
+				}
+			})
+		}
+	}
+}
+
+func TestEncodedDotPathOverRealServer(t *testing.T) {
+	web := t.TempDir()
+	writeFile(t, filepath.Join(web, "index.html"), indexBody)
+	writeFile(t, filepath.Join(web, ".env"), "JWT_SECRET=TOP-SECRET")
+	writeFile(t, filepath.Join(web, ".git", "config"), "TOP-SECRET-GIT")
+	writeFile(t, filepath.Join(web, "assets", ".hidden.js"), "TOP-SECRET-JS")
+	h, err := FromDir(web)
+	if err != nil {
+		t.Fatalf("FromDir: %v", err)
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	for _, p := range []string{"/.env", "/%2eenv", "/%2Eenv", "/%2egit/config", "/.git%2fconfig", "/assets/%2ehidden.js", "/assets%2f%2ehidden.js", "/foo/%2e%2e/%2eenv"} {
+		resp := getOpaque(t, srv.URL, p)
+		body := readBody(t, resp)
+		if strings.Contains(body, "TOP-SECRET") {
+			t.Fatalf("GET %s leaked content: %q", p, body)
+		}
+		if resp.StatusCode != http.StatusNotFound || body == indexBody {
+			t.Fatalf("GET %s: status = %d, body = %q, want 404", p, resp.StatusCode, body)
+		}
+	}
+}
+
+// getOpaque 以不经客户端规范化的原始路径 p 向 base 发出 GET 请求。
+func getOpaque(t *testing.T, base, p string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.URL.Opaque = "//" + req.URL.Host + p
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", p, err)
+	}
+	return resp
 }
 
 func TestHeadMatchesGet(t *testing.T) {
@@ -257,16 +352,118 @@ func TestAPIPathsNeverGetIndex(t *testing.T) {
 	}
 }
 
-func TestNoSecurityHeaders(t *testing.T) {
-	h := New(testBundle())
-	forbidden := []string{"X-Content-Type-Options", "Content-Security-Policy", "X-Frame-Options", "Strict-Transport-Security", "Referrer-Policy", "Access-Control-Allow-Origin"}
-	for _, p := range []string{"/", "/dashboard", "/assets/app-abc123.js", "/favicon.svg"} {
-		rec := serve(t, h, http.MethodGet, p)
-		for _, k := range forbidden {
-			if v := rec.Header().Get(k); v != "" {
-				t.Errorf("%s: %s = %q", p, k, v)
-			}
+// wantSecurityHeaders 是 Web 页面每个响应都必须逐字携带的安全响应头。
+var wantSecurityHeaders = map[string]string{
+	"Content-Security-Policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self' data:; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'",
+	"X-Frame-Options":         "DENY",
+	"X-Content-Type-Options":  "nosniff",
+	"Referrer-Policy":         "no-referrer",
+}
+
+// assertSecurityHeaders 断言 header 中每个安全响应头都只出现一次且值逐字一致。
+func assertSecurityHeaders(t *testing.T, header http.Header) {
+	t.Helper()
+	for k, want := range wantSecurityHeaders {
+		if got := header.Values(k); len(got) != 1 || got[0] != want {
+			t.Errorf("%s = %q, want [%q]", k, got, want)
 		}
+	}
+	if csp := header.Get("Content-Security-Policy"); strings.Contains(csp, "upgrade-insecure-requests") {
+		t.Errorf("Content-Security-Policy contains upgrade-insecure-requests: %q", csp)
+	}
+	for _, k := range []string{"Strict-Transport-Security", "Access-Control-Allow-Origin"} {
+		if v := header.Get(k); v != "" {
+			t.Errorf("%s = %q, want unset", k, v)
+		}
+	}
+}
+
+// failingIndexFS 是能报告 index.html 存在但打开它时失败的文件系统。
+type failingIndexFS struct {
+	fstest.MapFS
+}
+
+// Open 对 index.html 返回权限错误，其余文件委托给内存文件系统。
+func (f failingIndexFS) Open(name string) (fs.File, error) {
+	if name == "index.html" {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrPermission}
+	}
+	return f.MapFS.Open(name)
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	bundle := New(testBundle())
+	unavailable := New(fstest.MapFS{})
+	broken := New(failingIndexFS{testBundle()})
+	cases := []struct {
+		name   string
+		h      http.Handler
+		method string
+		path   string
+		status int
+	}{
+		{"entry page", bundle, http.MethodGet, "/", http.StatusOK},
+		{"entry page by name", bundle, http.MethodGet, "/index.html", http.StatusOK},
+		{"hashed asset", bundle, http.MethodGet, "/assets/app-abc123.js", http.StatusOK},
+		{"static file", bundle, http.MethodGet, "/favicon.svg", http.StatusOK},
+		{"deep link", bundle, http.MethodGet, "/some/client/route", http.StatusOK},
+		{"missing asset", bundle, http.MethodGet, "/assets/missing.js", http.StatusNotFound},
+		{"dot file", bundle, http.MethodGet, "/.env", http.StatusNotFound},
+		{"api path", bundle, http.MethodGet, "/api/unknown", http.StatusNotFound},
+		{"method not allowed", bundle, http.MethodPost, "/", http.StatusMethodNotAllowed},
+		{"unavailable bundle", unavailable, http.MethodGet, "/", http.StatusNotFound},
+		{"unavailable bundle deep link", unavailable, http.MethodGet, "/dashboard", http.StatusNotFound},
+		{"internal error", broken, http.MethodGet, "/dashboard", http.StatusInternalServerError},
+		{"head entry page", bundle, http.MethodHead, "/", http.StatusOK},
+		{"head hashed asset", bundle, http.MethodHead, "/assets/app-abc123.js", http.StatusOK},
+		{"head deep link", bundle, http.MethodHead, "/some/client/route", http.StatusOK},
+		{"head missing asset", bundle, http.MethodHead, "/assets/missing.js", http.StatusNotFound},
+		{"head unavailable bundle", unavailable, http.MethodHead, "/", http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := serve(t, tc.h, tc.method, tc.path)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			assertSecurityHeaders(t, rec.Header())
+		})
+	}
+}
+
+func TestSecurityHeadersOverRealServer(t *testing.T) {
+	srv := httptest.NewServer(New(testBundle()))
+	defer srv.Close()
+	cases := []struct {
+		method, path, rangeHeader, ifNoneMatch string
+		status                                 int
+	}{
+		{http.MethodGet, "/", "", "", http.StatusOK},
+		{http.MethodHead, "/", "", "", http.StatusOK},
+		{http.MethodGet, "/assets/app-abc123.js", "", "", http.StatusOK},
+		{http.MethodGet, "/assets/app-abc123.js", "bytes=1000-2000", "", http.StatusRequestedRangeNotSatisfiable},
+		{http.MethodGet, "/assets/missing.js", "", "", http.StatusNotFound},
+		{http.MethodPut, "/", "", "", http.StatusMethodNotAllowed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.method+" "+tc.path+" "+tc.rangeHeader, func(t *testing.T) {
+			req, err := http.NewRequest(tc.method, srv.URL+tc.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.rangeHeader != "" {
+				req.Header.Set("Range", tc.rangeHeader)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+			}
+			readBody(t, resp)
+			if resp.StatusCode != tc.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+			}
+			assertSecurityHeaders(t, resp.Header)
+		})
 	}
 }
 
@@ -300,7 +497,7 @@ func TestEmbedded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read embedded bundle: %v", err)
 	}
-	onlyPlaceholder := len(entries) == 1 && entries[0].Name() == placeholderName
+	onlyPlaceholder := len(entries) == 1 && entries[0].Name() == ".gitkeep"
 	_, statErr := fs.Stat(bundle, "bundle/index.html")
 	if available != (statErr == nil) {
 		t.Fatalf("available = %v, index.html stat error = %v", available, statErr)
@@ -319,6 +516,7 @@ func TestEmbedded(t *testing.T) {
 	if rec := serve(t, h, http.MethodGet, "/.gitkeep"); rec.Code != http.StatusNotFound {
 		t.Fatalf("GET /.gitkeep status = %d, want 404", rec.Code)
 	}
+	assertSecurityHeaders(t, rec.Header())
 }
 
 // assertBodyNotEmpty 断言响应为 200 且有响应体。
@@ -423,9 +621,7 @@ func TestPathTraversal(t *testing.T) {
 				if strings.Contains(rec.Body.String(), "TOP-SECRET") || strings.Contains(rec.Body.String(), "root:") {
 					t.Fatalf("leaked content: %q", rec.Body.String())
 				}
-				if rec.Code != http.StatusOK || rec.Body.String() != indexBody {
-					t.Fatalf("status = %d, body = %q, want index.html fallback", rec.Code, rec.Body.String())
-				}
+				assertIndexOrNotFound(t, rec.Code, rec.Body.String())
 			})
 		}
 	}
@@ -443,22 +639,23 @@ func TestEncodedTraversalOverRealServer(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	for _, p := range []string{"/%2e%2e/secret.txt", "/..%2fsecret.txt", "/%2e%2e%2fsecret.txt", "/..%5csecret.txt", "/%5c..%5csecret.txt"} {
-		req, err := http.NewRequest(http.MethodGet, srv.URL, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.URL.Opaque = "//" + req.URL.Host + p
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("GET %s: %v", p, err)
-		}
+		resp := getOpaque(t, srv.URL, p)
 		body := readBody(t, resp)
 		if strings.Contains(body, "TOP-SECRET") {
 			t.Fatalf("GET %s leaked content", p)
 		}
-		if resp.StatusCode != http.StatusOK || body != indexBody {
-			t.Fatalf("GET %s: status = %d, body = %q", p, resp.StatusCode, body)
-		}
+		assertIndexOrNotFound(t, resp.StatusCode, body)
+	}
+}
+
+// assertIndexOrNotFound 断言响应要么是 200 的入口页，要么是正文不含入口页的 404。
+func assertIndexOrNotFound(t *testing.T, status int, body string) {
+	t.Helper()
+	switch {
+	case status == http.StatusOK && body == indexBody:
+	case status == http.StatusNotFound && !strings.Contains(body, indexBody):
+	default:
+		t.Fatalf("status = %d, body = %q, want index.html or 404", status, body)
 	}
 }
 
