@@ -531,6 +531,40 @@ var sessionEnds = map[string]sessionEnd{
 // limiterReset 是重放在每条交互前清空登录限流记录的有意差异说明。
 const limiterReset = "user-auth “Login attempts are throttled”: the recording posts more wrong passwords for admin and from one address than the thresholds allow, so without clearing the limiter login-lang-zh and the later failed logins, and then relogin-first, would answer 429 where v1.1.0 answered 401 or 200; the replay clears the limiter before every exchange to compare each exchange with v1.1.0 on its own, and login_protection_test.go covers the throttling itself"
 
+// longestLoginFailureStreak 按录制顺序统计每个提交用户名的连续 401 登录次数（200 登录清零），返回最长一段的用户名与次数。
+func longestLoginFailureStreak(t *testing.T, exchanges []exchange) (string, int) {
+	t.Helper()
+	streaks := map[string]int{}
+	longestUser, longest := "", 0
+	for _, ex := range exchanges {
+		if ex.Request.Path != "/api/auth/login" || ex.Request.Body == nil {
+			continue
+		}
+		var creds struct {
+			Username any `json:"username"`
+			Password any `json:"password"`
+		}
+		if err := json.Unmarshal(ex.Request.Body, &creds); err != nil {
+			t.Fatalf("%s: parse login body: %v", ex.Name, err)
+		}
+		username, userOK := creds.Username.(string)
+		_, passwordOK := creds.Password.(string)
+		if !userOK || !passwordOK {
+			continue
+		}
+		switch ex.Response.Status {
+		case http.StatusUnauthorized:
+			streaks[username]++
+			if streaks[username] > longest {
+				longestUser, longest = username, streaks[username]
+			}
+		case http.StatusOK:
+			delete(streaks, username)
+		}
+	}
+	return longestUser, longest
+}
+
 // replayRequest 向重放服务器发送一个不在录制中的请求，token 非空时带上 bearer 头。
 func replayRequest(t *testing.T, client *http.Client, method, url, token, body string) replayResult {
 	t.Helper()
@@ -672,12 +706,8 @@ func TestContractReplay(t *testing.T) {
 	claimsChecked := 0
 	var summary []string
 	exact := 0
-	failedLogins := 0
 	for _, ex := range cf.Exchanges {
 		seen[ex.Name] = true
-		if ex.Request.Path == "/api/auth/login" && ex.Response.Status == http.StatusUnauthorized {
-			failedLogins++
-		}
 		env.server.limiter.reset()
 		env.clock.Advance(time.Duration(ex.WaitBeforeMs)*time.Millisecond + replayStep)
 		got := send(t, client, srv.URL, ex, vars)
@@ -769,10 +799,11 @@ func TestContractReplay(t *testing.T) {
 	if claimsChecked == 0 {
 		t.Errorf("no recorded token was compared with an issued one")
 	}
-	if failedLogins <= usernameFailureThreshold {
-		t.Errorf("limiter reset declared but the recording has only %d failed logins", failedLogins)
+	streakUser, streak := longestLoginFailureStreak(t, cf.Exchanges)
+	if streak <= usernameFailureThreshold {
+		t.Errorf("limiter reset declared but no submitted username fails more than %d logins in a row in the recording (longest: %q with %d); the limiterReset declaration is stale", usernameFailureThreshold, streakUser, streak)
 	}
-	summary = append(summary, fmt.Sprintf("%-40s cleared before each exchange; %d recorded logins answer 401  %s", "login limiter", failedLogins, limiterReset))
+	summary = append(summary, fmt.Sprintf("%-40s cleared before each exchange; %q fails %d logins in a row in the recording  %s", "login limiter", streakUser, streak, limiterReset))
 	for _, k := range slices.Sorted(maps.Keys(intendedClaimAdditions)) {
 		reason := intendedClaimAdditions[k]
 		summary = append(summary, fmt.Sprintf("%-40s added to %d issued tokens  %s", "claim "+k, claimsChecked, reason))

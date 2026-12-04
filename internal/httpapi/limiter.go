@@ -46,29 +46,30 @@ func newLoginLimiter(capacity int) *loginLimiter {
 
 // reserve 是登录前的限流检查与失败预占，被锁定时返回距离解锁的最长剩余时间，放行时返回 0。
 func (l *loginLimiter) reserve(address, username string, now time.Time) time.Duration {
+	userKey := usernameKey(username)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if wait := l.lockedFor(address, username, now); wait > 0 {
+	if wait := l.lockedFor(address, userKey, now); wait > 0 {
 		return wait
 	}
-	l.countFailure(address, username, now)
+	l.countFailure(address, userKey, now)
 	return 0
 }
 
-// lockedFor 返回地址或用户名被锁定时距离解锁的最长剩余时间，均未锁定时返回 0，调用方须持有 mu。
-func (l *loginLimiter) lockedFor(address, username string, now time.Time) time.Duration {
+// lockedFor 返回地址或用户名键被锁定时距离解锁的最长剩余时间，均未锁定时返回 0，调用方须持有 mu。
+func (l *loginLimiter) lockedFor(address, userKey string, now time.Time) time.Duration {
 	var wait time.Duration
 	if rec, ok := l.addresses.get(address); ok {
 		wait = max(wait, rec.lockedUntil.Sub(now))
 	}
-	if rec, ok := l.usernames.get(usernameKey(username)); ok {
+	if rec, ok := l.usernames.get(userKey); ok {
 		wait = max(wait, rec.lockedUntil.Sub(now))
 	}
 	return wait
 }
 
-// countFailure 为地址与用户名各记一次失败，键达到阈值时按超出次数设置锁定截止时刻，调用方须持有 mu。
-func (l *loginLimiter) countFailure(address, username string, now time.Time) {
+// countFailure 为地址与用户名键各记一次失败，键达到阈值时按超出次数设置锁定截止时刻，调用方须持有 mu。
+func (l *loginLimiter) countFailure(address, userKey string, now time.Time) {
 	addr := l.addresses.update(address)
 	kept := addr.failures[:0]
 	for _, at := range addr.failures {
@@ -80,7 +81,7 @@ func (l *loginLimiter) countFailure(address, username string, now time.Time) {
 	if n := len(addr.failures); n >= addressFailureThreshold {
 		addr.lockedUntil = now.Add(loginBackoff(n - addressFailureThreshold))
 	}
-	user := l.usernames.update(usernameKey(username))
+	user := l.usernames.update(userKey)
 	user.failures++
 	if user.failures >= usernameFailureThreshold {
 		user.lockedUntil = now.Add(loginBackoff(user.failures - usernameFailureThreshold))
@@ -89,10 +90,11 @@ func (l *loginLimiter) countFailure(address, username string, now time.Time) {
 
 // recordSuccess 在凭据校验通过后删除地址与用户名的记录，连同本次预占一并清除。
 func (l *loginLimiter) recordSuccess(address, username string) {
+	userKey := usernameKey(username)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.addresses.remove(address)
-	l.usernames.remove(usernameKey(username))
+	l.usernames.remove(userKey)
 }
 
 // usernameKey 返回用户名在限流表中的定长键，即其 SHA-256 摘要。

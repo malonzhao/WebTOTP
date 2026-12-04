@@ -5,6 +5,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -20,7 +21,7 @@ func LockDatabase(path string) (unlock func() error, err error) {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, fmt.Errorf("lock database: create parent directory of %q: %w", abs, err)
 	}
-	f, err := os.OpenFile(abs, os.O_RDONLY|os.O_CREATE, 0o644)
+	f, err := openLockFile(abs)
 	if err != nil {
 		return nil, fmt.Errorf("lock database: %w", err)
 	}
@@ -38,6 +39,32 @@ func LockDatabase(path string) (unlock func() error, err error) {
 		return nil
 	})
 	return release, nil
+}
+
+// openLockFile 以尽可能可写的方式打开或新建 path 处的锁文件，新建的锁文件权限固定为 0644、不受 umask 影响。
+func openLockFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+	if err == nil {
+		if err := f.Chmod(0o644); err != nil {
+			return nil, errors.Join(fmt.Errorf("set mode of new lock file %q: %w", path, err), f.Close())
+		}
+		return f, nil
+	}
+	if !errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("create lock file %q: %w", path, err)
+	}
+	f, err = os.OpenFile(path, os.O_RDWR, 0)
+	if err == nil {
+		return f, nil
+	}
+	if !errors.Is(err, syscall.EACCES) && !errors.Is(err, syscall.EPERM) && !errors.Is(err, syscall.EROFS) {
+		return nil, fmt.Errorf("open lock file %q for writing: %w", path, err)
+	}
+	f, err = os.OpenFile(path, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open lock file %q read-only: %w", path, err)
+	}
+	return f, nil
 }
 
 // flock 对 f 取排他、非阻塞的 flock，被信号打断时重试。

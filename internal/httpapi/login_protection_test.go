@@ -374,14 +374,14 @@ func TestThrottledAttemptsDoNotExtendLock(t *testing.T) {
 func peekLock(l *loginLimiter, address, username string, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.lockedFor(address, username, now)
+	return l.lockedFor(address, usernameKey(username), now)
 }
 
 // forceFailure 在锁内不经限流检查直接记一次失败，用于单独检查计数与淘汰。
 func forceFailure(l *loginLimiter, address, username string, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.countFailure(address, username, now)
+	l.countFailure(address, usernameKey(username), now)
 }
 
 // reset 清空限流器的全部记录。

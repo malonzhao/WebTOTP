@@ -72,9 +72,7 @@ func TestLockDatabaseReadOnlyLockFile(t *testing.T) {
 		t.Skip("running as root bypasses file permissions")
 	}
 	dbPath := filepath.Join(t.TempDir(), "otp.db")
-	if err := os.WriteFile(LockPath(dbPath), nil, 0o444); err != nil {
-		t.Fatal(err)
-	}
+	writeLockFile(t, dbPath, 0o444)
 	if f, err := os.OpenFile(LockPath(dbPath), os.O_RDWR, 0); err == nil {
 		f.Close()
 		t.Fatal("the lock file is writable, so the test cannot exercise a read-only lock file")
@@ -92,6 +90,63 @@ func TestLockDatabaseReadOnlyLockFile(t *testing.T) {
 		t.Fatalf("second LockDatabase error = %v, want ErrDatabaseLocked", err)
 	}
 	wantMode(t, LockPath(dbPath), 0o444)
+}
+
+// TestLockDatabaseNewLockFileIgnoresUmask 验证 umask 为 077 时新建的锁文件仍为 0644，对应 sudo 下由 root 建出锁文件、再以其他用户运行服务器的情形。
+func TestLockDatabaseNewLockFileIgnoresUmask(t *testing.T) {
+	old := syscall.Umask(0o077)
+	t.Cleanup(func() { syscall.Umask(old) })
+	dbPath := filepath.Join(t.TempDir(), "otp.db")
+	unlock, err := LockDatabase(dbPath)
+	if err != nil {
+		t.Fatalf("LockDatabase: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := unlock(); err != nil {
+			t.Error(err)
+		}
+	})
+	wantMode(t, LockPath(dbPath), 0o644)
+}
+
+// TestLockDatabaseWritableLockFile 验证已有的可写锁文件以读写方式打开、加锁后保持排他，且权限不被改动。
+func TestLockDatabaseWritableLockFile(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "otp.db")
+	writeLockFile(t, dbPath, 0o600)
+	f, err := openLockFile(LockPath(dbPath))
+	if err != nil {
+		t.Fatalf("openLockFile: %v", err)
+	}
+	if _, err := f.Write([]byte("x")); err != nil {
+		t.Errorf("lock file opened without write access: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := LockDatabase(dbPath)
+	if err != nil {
+		t.Fatalf("LockDatabase on a writable lock file: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := unlock(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := LockDatabase(dbPath); !errors.Is(err, ErrDatabaseLocked) {
+		t.Fatalf("second LockDatabase error = %v, want ErrDatabaseLocked", err)
+	}
+	wantMode(t, LockPath(dbPath), 0o600)
+}
+
+// writeLockFile 在 dbPath 对应的锁文件位置写入空文件并把权限设为 mode，不受 umask 影响。
+func writeLockFile(t *testing.T, dbPath string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(LockPath(dbPath), nil, mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(LockPath(dbPath), mode); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestLockDatabaseUnwritableDirectory 验证无法创建锁文件时返回点名路径、但不是 ErrDatabaseLocked 的错误。
