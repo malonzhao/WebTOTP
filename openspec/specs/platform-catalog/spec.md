@@ -69,12 +69,16 @@ The system SHALL accept `PUT /api/platforms/{id}` with an optional `name`, SHALL
 - **WHEN** an authenticated user renames an id that does not exist
 - **THEN** the response status is 404
 
-### Requirement: Delete platform and its bindings
-The system SHALL accept `DELETE /api/platforms/{id}`, SHALL delete the platform together with every TOTP binding of every user that refers to it, and SHALL respond with status 204 and an empty body.
+### Requirement: Delete a platform that no binding uses
+The system SHALL accept `DELETE /api/platforms/{id}`, SHALL delete the platform and respond with status 204 and an empty body when no binding of any user refers to it, and SHALL respond with status 409 and delete nothing while any binding refers to it. The 409 message SHALL NOT reveal how many bindings or which users refer to the platform.
 
 #### Scenario: Delete a platform that has bindings
-- **WHEN** an authenticated user deletes a platform that users have bindings for
-- **THEN** the response status is 204, the platform is gone, and no binding referring to it remains for any user
+- **WHEN** an authenticated user deletes a platform that some user has a binding for
+- **THEN** the response status is 409, the platform and every binding referring to it remain, and the message states that the platform is still in use
+
+#### Scenario: Delete an unused platform
+- **WHEN** an authenticated user deletes a platform that no binding refers to
+- **THEN** the response status is 204 and the platform no longer appears in the list
 
 #### Scenario: Unknown platform
 - **WHEN** an authenticated user deletes an id that does not exist

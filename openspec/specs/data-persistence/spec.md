@@ -78,11 +78,11 @@ The system SHALL write `createdAt` and `updatedAt` as integer Unix milliseconds,
 - **THEN** the one inserted later is listed first
 
 ### Requirement: Referential integrity is enforced
-The system SHALL enforce the foreign keys between bindings, users, and platforms on every database connection, so that deleting a user or platform deletes its bindings and a binding cannot refer to a missing user or platform.
+The system SHALL enforce the foreign keys between bindings, users, and platforms on every database connection, so that a binding cannot refer to a missing user or platform. Deleting a user SHALL delete the user's bindings. A platform that bindings refer to SHALL NOT be deleted through the system, as described in platform-catalog; the schema keeps its cascade rule for earlier releases.
 
 #### Scenario: No orphaned bindings
-- **WHEN** a platform that has bindings is deleted
-- **THEN** the `user_platforms` table contains no row referring to that platform
+- **WHEN** a client asks to delete a platform that has bindings
+- **THEN** the platform and its bindings remain, and the `user_platforms` table contains no row referring to a missing platform
 
 ### Requirement: Upgraded databases remain usable by the previous release
 After this system has read and written a database, the previously published release (v1.2.0) SHALL be able to start on that database and serve all of its data, including records created by this system. The system SHALL keep the database in rollback-journal mode as a single file.
