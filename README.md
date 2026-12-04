@@ -21,58 +21,90 @@ A web application for managing TOTP (Time-based One-time Password).
 
 **Quick Start**
 
-Before the first start, replace the `CHANGE_ME_` values of `ENCRYPTION_KEY`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` in `docker/docker-compose.yaml`, or in the `docker run` command below, with values generated as described under Environment Variables. The server refuses to create a new database with the example values.
+Run with Docker Compose (recommended) from the `docker` directory of this repository. Compose reads the secrets from `docker/.env`, which git ignores, and keeps the database in the named volume `webtotp-data`:
 
 ```bash
-# Run with Docker Compose (recommended):
-cd docker && docker compose -f docker-compose.yaml up -d
+cd docker
+cp .env.example .env
+# Replace each CHANGE_ME_ value in .env with a generated secret (see Environment Variables)
+docker compose up -d
 ```
 
+Compose stops with a message naming the variable when `ENCRYPTION_KEY`, `JWT_SECRET`, or `JWT_REFRESH_SECRET` is missing from `docker/.env`, and the server refuses to create a new database while any of them still holds its `CHANGE_ME_` value; the container then keeps restarting, and `docker logs webtotp` names the variables to change. `docker compose down -v` deletes the volume together with every stored account.
+
+Alternatively, run with Docker and keep the database in a host directory mounted at `/root/.otp`:
+
 ```bash
-# Alternative Run with Docker:
-docker run -d --name webtotp \
+docker run -d --name webtotp --restart unless-stopped \
   -e ENCRYPTION_KEY=CHANGE_ME_32_BYTE_ENCRYPTION_KEY \
   -e JWT_SECRET=CHANGE_ME_JWT_SECRET_AT_LEAST_32_BYTES \
   -e JWT_REFRESH_SECRET=CHANGE_ME_JWT_REFRESH_SECRET_AT_LEAST_32_BYTES \
   -p 8080:8080 \
-  -v $(pwd)/data:/root/.otp \
+  -v "$(pwd)/data:/root/.otp" \
   ghcr.io/malonzhao/webtotp:latest
 ```
 
+Replace the `CHANGE_ME_` values with generated secrets before the first start. The image sets `DATABASE_URL=file:/root/.otp/otp.db`, inside the mounted directory; leave `DATABASE_URL` unset so the database stays there.
+
 Open a browser and visit http://localhost:8080 to use the application. Sign in as `admin` with the `ADMIN_PASSWORD` you set before the first start, or with the generated password from the log, read with `docker logs webtotp 2>&1 | grep 'initial administrator password generated'` (see `ADMIN_PASSWORD` below). Change the password right after signing in.
 
-> Upgrading from v1.2.0 or earlier: every user signs in again once after the upgrade. A deployment that still uses a published example value for `ENCRYPTION_KEY`, `JWT_SECRET`, or `JWT_REFRESH_SECRET`, or whose JWT secrets are shorter than 32 bytes or equal, keeps starting but logs a warning for each problem. Replace the JWT secrets with generated values (users sign in again afterwards), and replace `ENCRYPTION_KEY` with the `webtotp rotate-key` command, which re-encrypts the stored secrets (see Rotating the encryption key below); changing `ENCRYPTION_KEY` by itself leaves the stored secrets unreadable. A `JWT_EXPIRES_IN` outside 60 seconds to 30 days now stops the server from starting. `ADMIN_PASSWORD` is ignored for an existing database. If you run Docker Compose from a checkout of this repository with the example values, updating the checkout replaces them in `docker/docker-compose.yaml` with `CHANGE_ME_` placeholders, and with the placeholder `ENCRYPTION_KEY` the server cannot read the stored secrets, and `rotate-key` reports how many stored secrets it cannot decrypt and changes nothing. Before starting the updated service, put the `ENCRYPTION_KEY` you used before back into the file (`git log -p docker/docker-compose.yaml` shows the earlier values) and set new JWT secrets, then replace `ENCRYPTION_KEY` with `rotate-key`.
+**Moving a Compose setup from `docker/data` to the named volume**
+
+Earlier versions of `docker/docker-compose.yaml` held the secrets and mounted `docker/data`, where git tracked `otp.db`. Updating the checkout replaces `docker/docker-compose.yaml` and deletes the tracked `docker/data/otp.db`, or refuses to update while that file has local changes. Save both before you update. From the `docker` directory:
+
+```bash
+# 1. Before updating: stop the service, note the values of ENCRYPTION_KEY, JWT_SECRET, and
+#    JWT_REFRESH_SECRET, and back up the database (if the file belongs to root, copy it
+#    with sudo, then give the copy to your user with sudo chown "$USER" ~/otp.db.backup)
+docker compose down
+grep -E 'ENCRYPTION_KEY|JWT_SECRET|JWT_REFRESH_SECRET' docker-compose.yaml
+cp data/otp.db ~/otp.db.backup
+# 2. Restore both tracked files so that the update can replace them, then update
+git checkout -- docker-compose.yaml data/otp.db
+git pull
+# 3. Create .env and set the three variables to the values noted in step 1
+cp .env.example .env
+# 4. Create the container and its volume, copy the database into the volume, and start
+docker compose create
+docker compose cp ~/otp.db.backup webtotp:/root/.otp/otp.db
+docker compose up -d
+```
+
+Sign in with your existing account, check that the codes match your other authenticator, then delete `~/otp.db.backup`. Without the backup, the service starts on an empty volume: the server refuses the `CHANGE_ME_` values or creates a new administrator. If the noted values are published example values, replace them afterwards as the next note describes.
+
+> Upgrading from v1.2.0 or earlier: every user signs in again once after the upgrade. A deployment that still uses a published example value for `ENCRYPTION_KEY`, `JWT_SECRET`, or `JWT_REFRESH_SECRET`, or whose JWT secrets are shorter than 32 bytes or equal, keeps starting but logs a warning for each problem. Replace the JWT secrets with generated values (users sign in again afterwards), and replace `ENCRYPTION_KEY` with the `webtotp rotate-key` command, which re-encrypts the stored secrets (see Rotating the encryption key below); changing `ENCRYPTION_KEY` by itself leaves the stored secrets unreadable. A `JWT_EXPIRES_IN` outside 60 seconds to 30 days now stops the server from starting. `ADMIN_PASSWORD` is ignored for an existing database. If you run Docker Compose from a checkout of this repository, move the setup as described above first; with a `CHANGE_ME_` placeholder as `ENCRYPTION_KEY`, the server cannot read the stored secrets, and `rotate-key` reports how many stored secrets it cannot decrypt and changes nothing. If you already updated without noting the values, `git log -p docker/docker-compose.yaml` shows the earlier example values. Put the `ENCRYPTION_KEY` you used before into `docker/.env`, set new JWT secrets there, then replace `ENCRYPTION_KEY` with `rotate-key`.
 
 > Upgrading from an earlier image (`ghcr.io/malonzhao/webotp`, or `web-otp` before v1.0.4): pull `ghcr.io/malonzhao/webtotp` first, then stop and remove the old container and start the new image with the same data directory and your existing `ENCRYPTION_KEY`, `JWT_SECRET`, and `JWT_REFRESH_SECRET` values.
 
 > Upgrading from v1.1.0 or earlier: releases after v1.1.0 run a single Go server in place of the Node.js server and nginx. No extra steps are needed; pull the new image and start it with the same data directory and variables. A database created by v1.1.0 or earlier stays usable by the v1.1.0 image after the upgrade, including the data added since, so you can switch back. A database first created by a later release cannot be used with v1.1.0 or earlier. The image has no shell, so `docker exec` with a shell and shell command overrides do not work.
 
+**Container user, health check, and version**
+
+- **Unprivileged process**: the container starts as root. Before it opens the database or the port, the server gives the database directory and the files `otp.db`, `otp.db-journal`, and `otp.db.lock` in it to UID and GID 65532, then switches to that user with no supplementary groups. Existing volumes and mounted directories need no manual step. Other files in the directory are left unchanged, and symbolic links are not followed. In a host directory mounted with `-v`, these files then belong to UID 65532 on the host. Images up to v1.2.0 run as root and can still read them, so switching back needs no change.
+- **`--user`**: to manage ownership yourself, start the container with `--user UID:GID` (`user: "UID:GID"` in Compose). The server then runs as that user, changes no ownership, and exits with a message naming the database path when it cannot write to the directory. Give the directory to that user first, for example with `sudo chown -R 1000:1000 data` before `docker run --user 1000:1000 ...`.
+- **Health check**: the image runs `webtotp healthcheck` every 30 seconds. It succeeds when the server on `PORT` answers an API request on `127.0.0.1` within 3 seconds; it does not check the database file. `docker ps` shows the state, and `docker inspect --format '{{.State.Health.Status}}' webtotp` prints `healthy` once the server is up.
+- **Version**: `docker run --rm ghcr.io/malonzhao/webtotp:latest --version` prints the version of an image, and the `server started` log entry contains `version=` followed by it.
+- **Pinning the image**: `latest` moves to every new release. To upgrade when you choose, use a release tag such as `vX.Y.Z` from the [releases](https://github.com/malonzhao/WebTOTP/releases): set `WEBTOTP_TAG=vX.Y.Z` in `docker/.env` for Compose, or run `ghcr.io/malonzhao/webtotp:vX.Y.Z` with `docker run`.
+
 **Environment Variables**
-```dotenv
-# Key for encrypting the stored OTP secrets: exactly 32 bytes, kept secret
-ENCRYPTION_KEY=CHANGE_ME_32_BYTE_ENCRYPTION_KEY
 
-# Secret for signing access tokens: at least 32 bytes
-JWT_SECRET=CHANGE_ME_JWT_SECRET_AT_LEAST_32_BYTES
+Docker Compose reads these variables from `docker/.env` (see `docker/.env.example`), `docker run` takes them with `-e`, and the executable reads them from the environment and from `.env` in its working directory.
 
-# Secret for signing refresh tokens: at least 32 bytes and different from JWT_SECRET
-# If unset, a key derived from JWT_SECRET is used and a warning is logged
-JWT_REFRESH_SECRET=CHANGE_ME_JWT_REFRESH_SECRET_AT_LEAST_32_BYTES
-
-# Password of the admin account, used only when the database is first created: at least 12 characters
-# If unset, a random password is generated and logged once
-# ADMIN_PASSWORD=
-
-# Access token lifetime between 60s and 30d: a number with a unit, such as 1800s, 30m, or 1h
-# A number without a unit is read as milliseconds, so 1800 is rejected; write 1800s
-JWT_EXPIRES_IN=1800s
-
-# Comma-separated IP addresses or CIDR ranges of trusted reverse proxies; empty by default
-# TRUSTED_PROXIES=
-
-# Location of the SQLite database file
-DATABASE_URL=file:${HOME}/.otp/otp.db
-```
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ENCRYPTION_KEY` | Required | Key for encrypting the stored OTP secrets: exactly 32 bytes, kept secret. |
+| `JWT_SECRET` | Required | Secret for signing access tokens: at least 32 bytes. |
+| `JWT_REFRESH_SECRET` | Derived from `JWT_SECRET`, with a warning | Secret for signing refresh tokens: at least 32 bytes and different from `JWT_SECRET`. |
+| `ADMIN_PASSWORD` | Generated and logged once | Password of the `admin` account, used only when the database is first created: at least 12 characters. |
+| `JWT_EXPIRES_IN` | `1800s` | Access token lifetime between 60s and 30d: a number with a unit, such as `1800s`, `30m`, or `1h`. |
+| `TRUSTED_PROXIES` | Empty | Comma-separated IP addresses or CIDR ranges of trusted reverse proxies. |
+| `DATABASE_URL` | `.otp/otp.db` in the home directory (`HOME`, or `USERPROFILE` on Windows); `file:/root/.otp/otp.db` in the image | Location of the SQLite database file, with an optional `file:` prefix. In a container, leave it unset or keep it under the mounted `/root/.otp`. |
+| `PORT` | `8080` | Port of the HTTP server, also probed by `webtotp healthcheck`. In a container, publish the same port. |
+| `WEB_DIR` | The web app embedded in the executable | Serve the web app from this directory instead, like `--web-dir`. In the image, the directory must be readable by UID 65532. |
+| `FRONTEND_URL` | `http://localhost:5173` | Origin allowed to make cross-origin requests to the API; needed only when the web app is served from another origin. |
+| `NEW_ENCRYPTION_KEY` | Unset | Read only by `webtotp rotate-key`: the key to re-encrypt the stored secrets with (see Rotating the encryption key). |
+| `WEBTOTP_RUN_AS` | `65532:65532` in the image; unset elsewhere | `UID:GID` that the server switches to when it starts as root (see Container user above). Read from the process environment only. An empty value keeps the server running as root, which is not recommended. |
+| `WEBTOTP_TAG` | `latest` | Docker Compose only: the image tag to run. |
 
 Generate the secrets with OpenSSL, running each command separately so the two JWT secrets differ:
 
@@ -110,9 +142,9 @@ unset NEW_ENCRYPTION_KEY
 With Docker Compose, from the `docker` directory:
 
 ```bash
-# 1. Stop the server and back up the database (with sudo when the data directory belongs to root)
+# 1. Stop the server and copy the database out of the stopped container as a backup
 docker compose stop webtotp
-cp data/otp.db data/otp.db.backup
+docker compose cp webtotp:/root/.otp/otp.db ~/otp.db.backup
 # 2. Generate the new key in this shell and note it for step 4
 export NEW_ENCRYPTION_KEY="$(openssl rand -hex 16)"
 echo "$NEW_ENCRYPTION_KEY"
@@ -121,7 +153,7 @@ echo "$NEW_ENCRYPTION_KEY"
 #    (when Docker needs sudo, keep the variable with sudo --preserve-env=NEW_ENCRYPTION_KEY docker compose ...)
 docker compose run --rm -e NEW_ENCRYPTION_KEY webtotp rotate-key
 unset NEW_ENCRYPTION_KEY
-# 4. In docker-compose.yaml, set ENCRYPTION_KEY to the new key, then start the server again
+# 4. In .env, set ENCRYPTION_KEY to the new key, then start the server again
 docker compose up -d
 ```
 
