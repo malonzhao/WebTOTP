@@ -191,6 +191,12 @@ go test ./...
 npm --prefix web test
 ```
 
+The hand-written parsers have Go fuzz tests. `go test ./...` runs only their seed corpora. To fuzz one target locally, run the following command; Go fuzzes one target of one package at a time. A failing input is written to `testdata/fuzz/` in that package and then runs as part of `go test`.
+
+```bash
+go test -run '^$' -fuzz '^FuzzParseDotEnv$' -fuzztime 30s ./internal/config/
+```
+
 `make lint` runs `go vet`, the `gofmt` check, and ESLint.
 
 ## 🤝 Contributing

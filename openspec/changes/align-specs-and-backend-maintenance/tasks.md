@@ -13,7 +13,7 @@
 
 - [x] 3.1 Deduplicate `isAPIPath`, the default frontend origin, and the key size, and remove `config.LoadFromProcess` and `Timestamp.Value` with their tests; keep the `pattern == ""` branch in `dispatch` per design decision 4. Verify with `go vet ./...`, `go test ./...`, and `grep -rni "func isAPIPath" internal` returning one definition.
 - [x] 3.2 Reduce the server locale files to the three translated keys and add the locale test from design decision 5. Verify with `go test ./internal/i18n/... ./internal/httpapi/...`, including the existing tests for the localized 429 and password-change messages.
-- [ ] 3.3 Add the fuzz tests from design decision 6 and a README testing note in both languages on running one with `-fuzz`. Verify that `go test ./...` runs the seed corpora and that each fuzz target runs locally for 30 seconds with `-fuzz` without failures; record the commands.
+- [x] 3.3 Add the fuzz tests from design decision 6 and a README testing note in both languages on running one with `-fuzz`. Verify that `go test ./...` runs the seed corpora and that each fuzz target runs locally for 30 seconds with `-fuzz` without failures; record the commands.
 
 ## 4. Lifecycle tests
 
