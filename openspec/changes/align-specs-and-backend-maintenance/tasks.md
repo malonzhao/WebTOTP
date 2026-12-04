@@ -6,8 +6,8 @@
 
 ## 2. Request handling
 
-- [ ] 2.1 Reject non-empty bodies with a non-JSON content type with 415 per design decision 2. Verify with httpapi tests for the form-encoded logout and rename, a JSON body without a content type, `application/merge-patch+json`, and an empty body without a content type. Rewrite the tests that pin today's behavior (`server_test.go` for `application/vnd.api+json` and the non-JSON body cases, the `text/plain` cases of refresh and logout in `auth_test.go` and of the batch endpoint in `bindings_test.go`), and change `login-text-plain` in the `expectedDiffs` of `contract_test.go` from 400 to 415.
-- [ ] 2.2 Log canceled requests at debug level without writing a response. Verify with an httpapi test that cancels the request context mid-handler and asserts no `ERROR` log record.
+- [x] 2.1 Reject non-empty bodies with a non-JSON content type with 415 per design decision 2. Verify with httpapi tests for the form-encoded logout and rename, a JSON body without a content type, `application/merge-patch+json`, and an empty body without a content type. Rewrite the tests that pin today's behavior (`server_test.go` for `application/vnd.api+json` and the non-JSON body cases, the `text/plain` cases of refresh and logout in `auth_test.go` and of the batch endpoint in `bindings_test.go`), and change `login-text-plain` in the `expectedDiffs` of `contract_test.go` from 400 to 415.
+- [x] 2.2 Log canceled requests at debug level without writing a response. Verify with an httpapi test that cancels the request context mid-handler and asserts no `ERROR` log record.
 
 ## 3. Maintenance
 

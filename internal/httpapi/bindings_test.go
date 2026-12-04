@@ -598,7 +598,9 @@ func TestTOTPBindings_BatchInvalidIDList(t *testing.T) {
 	}
 	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": ids}, bearer(tok)...),
 		http.StatusNotFound, "User platform not found")
-	wantValidation(t, env.do("POST", "/api/user-platforms/otp/batch", rawBody{"text/plain", `{"ids":["x"]}`}, bearer(tok)...), all...)
+	wantError(t, env.do("POST", "/api/user-platforms/otp/batch", rawBody{"text/plain", `{"ids":["x"]}`}, bearer(tok)...),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
+	wantValidation(t, env.do("POST", "/api/user-platforms/otp/batch", rawBody{"text/plain", ""}, bearer(tok)...), all...)
 }
 
 // TestTOTPBindings_TextCreatedAtIsReturned 确认以文本保存的时间戳能正常读出并按统一格式返回。

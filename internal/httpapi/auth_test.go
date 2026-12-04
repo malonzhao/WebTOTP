@@ -293,7 +293,7 @@ func TestUserAuth_InvalidRefreshToken(t *testing.T) {
 		"null":              map[string]any{"refreshToken": nil},
 		"array body":        []any{current},
 		"no body":           nil,
-		"text/plain":        rawBody{"text/plain", `{"refreshToken":"` + current + `"}`},
+		"empty text/plain":  rawBody{"text/plain", ""},
 		"empty json body":   rawBody{"application/json", ""},
 		"deleted user":      map[string]any{"refreshToken": env.refresh("cdeleted", "ghost")},
 		"refresh of no one": map[string]any{"refreshToken": env.refresh(bobID, "bob")},
@@ -304,6 +304,8 @@ func TestUserAuth_InvalidRefreshToken(t *testing.T) {
 			t.Errorf("%s: %d %s", name, resp.status, resp.body)
 		}
 	}
+	wantError(t, env.do("POST", "/api/auth/refresh", rawBody{"text/plain", `{"refreshToken":"` + current + `"}`}),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
 	if after := env.snapshotAll(); after != stored {
 		t.Fatalf("a rejected refresh changed stored data")
 	}
@@ -453,18 +455,18 @@ func TestUserAuth_LogoutInvalidOrMissing(t *testing.T) {
 	env.storeRefreshToken(aliceID, earlier)
 	before := env.snapshotAll()
 	cases := map[string]any{
-		"malformed":       map[string]any{"refreshToken": "not-a-jwt"},
-		"expired":         map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-expired")},
-		"other secret":    map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-other-secret")},
-		"earlier release": map[string]any{"refreshToken": earlier},
-		"access token":    map[string]any{"refreshToken": access},
-		"golden access":   map[string]any{"refreshToken": env.golden.token(t, "admin-access-far-future")},
-		"missing field":   map[string]any{},
-		"numeric":         map[string]any{"refreshToken": 12345},
-		"null":            map[string]any{"refreshToken": nil},
-		"no body":         nil,
-		"array body":      []any{},
-		"text/plain":      rawBody{"text/plain", `{"refreshToken":"` + refresh + `"}`},
+		"malformed":        map[string]any{"refreshToken": "not-a-jwt"},
+		"expired":          map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-expired")},
+		"other secret":     map[string]any{"refreshToken": env.golden.token(t, "admin-refresh-other-secret")},
+		"earlier release":  map[string]any{"refreshToken": earlier},
+		"access token":     map[string]any{"refreshToken": access},
+		"golden access":    map[string]any{"refreshToken": env.golden.token(t, "admin-access-far-future")},
+		"missing field":    map[string]any{},
+		"numeric":          map[string]any{"refreshToken": 12345},
+		"null":             map[string]any{"refreshToken": nil},
+		"no body":          nil,
+		"array body":       []any{},
+		"empty text/plain": rawBody{"text/plain", ""},
 	}
 	for name, body := range cases {
 		resp := env.do("POST", "/api/auth/logout", body)
@@ -472,6 +474,8 @@ func TestUserAuth_LogoutInvalidOrMissing(t *testing.T) {
 			t.Errorf("%s: %d %q", name, resp.status, resp.body)
 		}
 	}
+	wantError(t, env.do("POST", "/api/auth/logout", rawBody{"text/plain", `{"refreshToken":"` + refresh + `"}`}),
+		http.StatusUnsupportedMediaType, unsupportedMediaTypeMessage)
 	if after := env.snapshotAll(); after != before {
 		t.Fatalf("an invalid logout changed stored data")
 	}
