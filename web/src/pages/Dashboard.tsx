@@ -761,8 +761,8 @@ export default function Dashboard() {
             {t("common.cancel")}
           </button>
           <button
-            className="btn-danger"
-            disabled={busy}
+            className="btn-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={busy}
             onClick={() => void confirmDelete()}
           >
             {t(busy ? "common.loading" : "common.delete")}

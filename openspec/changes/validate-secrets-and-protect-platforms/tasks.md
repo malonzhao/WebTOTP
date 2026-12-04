@@ -24,8 +24,8 @@
 
 ## 5. Integration checks
 
-- [ ] 5.1 Run `make lint`, `make test`, `make build`, and `openspec validate validate-secrets-and-protect-platforms --strict` on the final local head. Verify that all pass and record the head SHA.
-- [ ] 5.2 Browser acceptance against `bin/webtotp`, using the keyboard, in light and dark themes and at 375 px and desktop widths: a grouped lowercase secret creates a binding whose code matches an independent TOTP tool; a pasted `otpauth://` URI shows its message; Chrome and Safari do not offer to save the secret; deleting a platform with accounts is refused with the message, and deleting an unused one succeeds. Record the observations, and list any browser not available for testing as not validated.
+- [x] 5.1 Run `make lint`, `make test`, `make build`, and `openspec validate validate-secrets-and-protect-platforms --strict` on the final local head. Verify that all pass and record the head SHA.
+- [x] 5.2 Browser acceptance against `bin/webtotp`, using the keyboard, in light and dark themes and at 375 px and desktop widths: a grouped lowercase secret creates a binding whose code matches an independent TOTP tool; a pasted `otpauth://` URI shows its message; Chrome and Safari do not offer to save the secret; deleting a platform with accounts is refused with the message, and deleting an unused one succeeds. Record the observations, and list any browser not available for testing as not validated.
 
 ## Workflow follow-up
 
