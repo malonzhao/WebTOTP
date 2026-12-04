@@ -245,6 +245,7 @@ func TestBindingSearchOnFreshDatabase(t *testing.T) {
 	accounts := map[string]string{}
 	for _, a := range []struct{ platform, account string }{
 		{github.ID, "octocat"}, {google.ID, "my_name"}, {google.ID, "myXname"}, {google.ID, "my%name"}, {google.ID, "Plain"},
+		{google.ID, `back\slash`}, {google.ID, `backXslash`},
 	} {
 		clock.Advance(time.Millisecond)
 		accounts[a.account] = createBinding(t, db, admin.ID, a.platform, a.account).ID
@@ -255,9 +256,14 @@ func TestBindingSearchOnFreshDatabase(t *testing.T) {
 	}{
 		{"GIT", []string{"octocat"}},
 		{"plain", []string{"Plain"}},
-		{"my_name", []string{"my%name", "myXname", "my_name"}},
-		{"my%name", []string{"my%name", "myXname", "my_name"}},
-		{"%", []string{"Plain", "my%name", "myXname", "my_name", "octocat"}},
+		{"my_name", []string{"my_name"}},
+		{"my%name", []string{"my%name"}},
+		{"%", []string{"my%name"}},
+		{"_", []string{"my_name"}},
+		{`\`, []string{`back\slash`}},
+		{`k\s`, []string{`back\slash`}},
+		{`\%`, nil},
+		{"MY_NAME", []string{"my_name"}},
 		{"nothing", nil},
 	}
 	for _, tc := range tests {

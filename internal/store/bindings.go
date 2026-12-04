@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 // bindingSelect 是读取带平台的 Binding 时的 SELECT 与 FROM 子句。
@@ -11,8 +12,11 @@ const bindingSelect = `SELECT b."id", b."userId", b."platformId", b."accountName
 	p."id", p."name", p."createdAt", p."updatedAt"
 FROM "user_platforms" AS b JOIN "platforms" AS p ON p."id" = b."platformId"`
 
-// bindingSearchFilter 是按账号名或平台名做子串匹配的条件，% 与 _ 保持通配符语义，ASCII 字母不区分大小写。
-const bindingSearchFilter = ` AND (b."accountName" LIKE ? OR p."name" LIKE ?)`
+// bindingSearchFilter 是按账号名或平台名做字面子串匹配的条件，ASCII 字母不区分大小写。
+const bindingSearchFilter = ` AND (b."accountName" LIKE ? ESCAPE '\' OR p."name" LIKE ? ESCAPE '\')`
+
+// likeEscaper 用反斜杠转义 LIKE 模式中的 \、% 与 _。
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // scanBinding 按 bindingSelect 的列顺序读取一个 Binding。
 func scanBinding(row rowScanner) (Binding, error) {
@@ -36,7 +40,7 @@ func (db *DB) ListBindings(ctx context.Context, userID, search string, limit, of
 	where := ` WHERE b."userId" = ?`
 	args := []any{userID}
 	if search != "" {
-		pattern := "%" + search + "%"
+		pattern := "%" + likeEscaper.Replace(search) + "%"
 		where += bindingSearchFilter
 		args = append(args, pattern, pattern)
 	}

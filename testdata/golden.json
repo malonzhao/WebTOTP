@@ -1,4 +1,5 @@
 {
+  "note": "Decoding skips whitespace and hyphens since validate-secrets-and-protect-platforms. The codes of the totp groups spaced, spaced-lower, and illegal-dash and of the legacyBindings cmx69b0h2000ay3ecupvgfusy and cmx69b0jq000iy3eccpngiuo8, whose secrets contain spaces, are therefore those of the same secret without separators (for JBSW Y3DP EHPK 3PXP at 1700000000000, 324550 instead of the 035672 that v1.1.0 and v1.2.0 produce). Every other value is still the output of v1.1.0.",
   "config": {
     "encryptionKey": "0123456789abcdef0123456789abcdef",
     "jwtSecret": "golden-jwt-secret",
@@ -535,97 +536,97 @@
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 59000,
-      "code": "285780"
+      "code": "996554"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 1111111109000,
-      "code": "884204"
+      "code": "071271"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 1234567890000,
-      "code": "918796"
+      "code": "742275"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 1700000000000,
-      "code": "035672"
+      "code": "324550"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 1700000009999,
-      "code": "035672"
+      "code": "324550"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 1700000010000,
-      "code": "063212"
+      "code": "367665"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 2000000000000,
-      "code": "211156"
+      "code": "890699"
     },
     {
       "label": "spaced",
       "secret": "JBSW Y3DP EHPK 3PXP",
       "timeMs": 20000000000000,
-      "code": "267039"
+      "code": "752434"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 59000,
-      "code": "285780"
+      "code": "996554"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 1111111109000,
-      "code": "884204"
+      "code": "071271"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 1234567890000,
-      "code": "918796"
+      "code": "742275"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 1700000000000,
-      "code": "035672"
+      "code": "324550"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 1700000009999,
-      "code": "035672"
+      "code": "324550"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 1700000010000,
-      "code": "063212"
+      "code": "367665"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 2000000000000,
-      "code": "211156"
+      "code": "890699"
     },
     {
       "label": "spaced-lower",
       "secret": "jbsw y3dp ehpk 3pxp",
       "timeMs": 20000000000000,
-      "code": "267039"
+      "code": "752434"
     },
     {
       "label": "trailing-newline",
@@ -775,49 +776,49 @@
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 59000,
-      "code": "285780"
+      "code": "996554"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 1111111109000,
-      "code": "884204"
+      "code": "071271"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 1234567890000,
-      "code": "918796"
+      "code": "742275"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 1700000000000,
-      "code": "035672"
+      "code": "324550"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 1700000009999,
-      "code": "035672"
+      "code": "324550"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 1700000010000,
-      "code": "063212"
+      "code": "367665"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 2000000000000,
-      "code": "211156"
+      "code": "890699"
     },
     {
       "label": "illegal-dash",
       "secret": "JBSW-Y3DP-EHPK-3PXP",
       "timeMs": 20000000000000,
-      "code": "267039"
+      "code": "752434"
     },
     {
       "label": "illegal-bang",
@@ -2794,19 +2795,19 @@
       "codes": [
         {
           "timeMs": 1700000000000,
-          "code": "035672"
+          "code": "324550"
         },
         {
           "timeMs": 1700000009999,
-          "code": "035672"
+          "code": "324550"
         },
         {
           "timeMs": 1700000010000,
-          "code": "063212"
+          "code": "367665"
         },
         {
           "timeMs": 2000000000000,
-          "code": "211156"
+          "code": "890699"
         }
       ]
     },
@@ -3018,19 +3019,19 @@
       "codes": [
         {
           "timeMs": 1700000000000,
-          "code": "035672"
+          "code": "324550"
         },
         {
           "timeMs": 1700000009999,
-          "code": "035672"
+          "code": "324550"
         },
         {
           "timeMs": 1700000010000,
-          "code": "063212"
+          "code": "367665"
         },
         {
           "timeMs": 2000000000000,
-          "code": "211156"
+          "code": "890699"
         }
       ]
     },

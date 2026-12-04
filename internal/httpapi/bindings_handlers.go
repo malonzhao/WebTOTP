@@ -20,6 +20,31 @@ var errBindingNotFound = notFound("User platform not found")
 // errBindingExists 是同一用户在同一平台上已有同名账号时的 409。
 var errBindingExists = conflict("User platform already exists")
 
+// secretURIMessage 是 secret 为 otpauth:// 链接时的 400 消息。
+const secretURIMessage = "secret must be the secret key itself, not an otpauth:// link"
+
+// secretAlphabetMessage 是 secret 含有 Base32 字母表之外字符时的 400 消息。
+const secretAlphabetMessage = "secret must contain only the Base32 characters A-Z and 2-7"
+
+// secretLengthMessage 是 secret 规范化后长度越界时的 400 消息。
+const secretLengthMessage = "secret must be 16 to 256 Base32 characters long"
+
+// normalizeSecret 规范化并校验新 secret，把三类校验失败映射为点名 secret 的 400。
+func normalizeSecret(raw string) (string, error) {
+	secret, err := totp.NormalizeSecret(raw)
+	switch {
+	case errors.Is(err, totp.ErrSecretIsURI):
+		return "", badRequest(secretURIMessage)
+	case errors.Is(err, totp.ErrSecretAlphabet):
+		return "", badRequest(secretAlphabetMessage)
+	case errors.Is(err, totp.ErrSecretLength):
+		return "", badRequest(secretLengthMessage)
+	case err != nil:
+		return "", fmt.Errorf("normalize secret: %w", err)
+	}
+	return secret, nil
+}
+
 // listBindings 按创建时间从新到旧分页返回当前用户的绑定，可按账号名或平台名搜索。
 func (s *server) listBindings(w http.ResponseWriter, r *http.Request, user store.User) error {
 	q := parseQuery(r.URL.RawQuery)
@@ -43,7 +68,7 @@ func (s *server) listBindings(w http.ResponseWriter, r *http.Request, user store
 	return nil
 }
 
-// createBinding 为当前用户创建绑定，secret 原样加密保存。
+// createBinding 为当前用户创建绑定，secret 规范化并校验后加密保存。
 func (s *server) createBinding(w http.ResponseWriter, r *http.Request, user store.User) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -57,7 +82,11 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, user stor
 	if err != nil {
 		return err
 	}
-	platformID, accountName, secret := values[0], values[1], values[2]
+	platformID, accountName := values[0], values[1]
+	secret, err := normalizeSecret(values[2])
+	if err != nil {
+		return err
+	}
 	if _, err := s.platformByID(r, platformID); err != nil {
 		return err
 	}

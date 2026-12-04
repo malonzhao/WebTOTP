@@ -18,7 +18,7 @@ The account dashboard SHALL show a vertical floating action group fixed to the b
 - **THEN** the floating action group is visible and "Add account" can be activated
 
 ### Requirement: Add account from the floating group
-Activating the floating "Add account" button SHALL open the existing add-account dialog. Form fields, validation, inline platform creation, cancellation, the success notice, search reset, and list reload SHALL behave as before this change.
+Activating the floating "Add account" button SHALL open the add-account dialog. The dialog's fields and validation SHALL follow the binding and secret-input requirements of `totp-bindings` and `web-client`. Inline platform creation, cancellation, the success notice, search reset, and list reload SHALL behave as when the floating group was introduced.
 
 #### Scenario: Open the add-account dialog
 - **WHEN** the user activates the floating "Add account" button

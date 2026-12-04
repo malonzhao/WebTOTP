@@ -20,6 +20,9 @@ var errPlatformNotFound = notFound("Platform not found")
 // errPlatformExists 是平台重名时的 409。
 var errPlatformExists = conflict("Platform already exists")
 
+// errPlatformInUse 是平台仍被任意用户的绑定引用时的 409，不透露引用数量与用户。
+var errPlatformInUse = conflict("Platform is in use by one or more accounts")
+
 // listPlatforms 按创建时间从新到旧分页返回平台及总数。
 func (s *server) listPlatforms(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	limit, offset, err := pagination(parseQuery(r.URL.RawQuery), defaultPlatformLimit)
@@ -118,13 +121,15 @@ func (s *server) renamePlatform(w http.ResponseWriter, r *http.Request, _ store.
 	return nil
 }
 
-// deletePlatform 删除平台及所有用户在该平台上的绑定。
+// deletePlatform 删除没有任何绑定引用的平台，仍被引用时返回 409。
 func (s *server) deletePlatform(w http.ResponseWriter, r *http.Request, _ store.User) error {
 	err := s.store.DeletePlatform(r.Context(), r.PathValue("id"))
-	if errors.Is(err, store.ErrNotFound) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		return errPlatformNotFound
-	}
-	if err != nil {
+	case errors.Is(err, store.ErrInUse):
+		return errPlatformInUse
+	case err != nil:
 		return fmt.Errorf("delete platform: %w", err)
 	}
 	writeEmpty(w, http.StatusNoContent)

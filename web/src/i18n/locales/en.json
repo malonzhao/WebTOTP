@@ -107,7 +107,7 @@
     "emptyHint": "Choose a platform and enter the setup key from its two-factor authentication settings.",
     "clearSearch": "Clear search",
     "loadMore": "Load more accounts",
-    "secretHint": "Paste the Base32 setup key from the platform’s two-factor authentication settings (for example, JBSWY3DPEHPK3PXP). Spaces are removed automatically.",
+    "secretHint": "Paste the Base32 setup key from the platform’s two-factor authentication settings (for example, JBSWY3DPEHPK3PXP). It uses the letters A–Z and the digits 2–7; spaces and hyphens are removed automatically.",
     "deleteWarning": "This removes the account and its saved key from WebTOTP. Codes will no longer be available here. Make sure you have another authenticator or recovery method before deleting."
   },
   "platforms": {
@@ -118,7 +118,8 @@
     "platformName": "Platform Name",
     "noPlatformData": "No platform data",
     "deletePlatform": "Delete Platform",
-    "deletePlatformConfirm": "Are you sure you want to delete this platform? This action cannot be undone.",
+    "deletePlatformConfirm": "Only a platform that no account uses can be deleted. Deletion cannot be undone.",
+    "inUse": "This platform is still used by accounts. Delete those accounts first.",
     "platformCreated": "Platform created successfully",
     "platformUpdated": "Platform updated successfully",
     "platformDeleted": "Platform deleted successfully"
@@ -129,7 +130,13 @@
     "minLength": "Must be at least {{count}} characters",
     "maxLength": "Must be at most {{count}} characters",
     "urlInvalid": "Please enter a valid URL",
-    "checkFields": "Check the following fields"
+    "checkFields": "Check the following fields",
+    "secret": {
+      "uri": "This is a setup link, not the key. Enter the setup key itself, usually shown as text next to the QR code.",
+      "alphabet": "The key can contain only the letters A–Z and the digits 2–7. Check for 0, 1, 8, 9, or other characters.",
+      "tooShort": "The key is too short. It needs at least 16 letters and digits.",
+      "tooLong": "The key is too long. It can have at most 256 letters and digits."
+    }
   },
   "errors": {
     "loadPlatformsFailed": "Failed to load platform list, please try again later",

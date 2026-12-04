@@ -105,7 +105,7 @@
     "emptyHint": "选择平台，填入其两步验证设置提供的密钥，即可获取验证码。",
     "clearSearch": "清除搜索",
     "loadMore": "加载更多账户",
-    "secretHint": "粘贴平台两步验证设置提供的 Base32 密钥，例如 JBSWY3DPEHPK3PXP。空格会自动移除。",
+    "secretHint": "粘贴平台两步验证设置提供的 Base32 密钥，例如 JBSWY3DPEHPK3PXP。密钥由字母 A–Z 和数字 2–7 组成，空格和连字符会自动移除。",
     "deleteWarning": "此操作将从 WebTOTP 移除该账户及保存的密钥，此处将无法再提供验证码。删除前请确保有其他验证器或恢复方式。"
   },
   "platforms": {
@@ -116,7 +116,8 @@
     "platformName": "平台名称",
     "noPlatformData": "暂无平台数据",
     "deletePlatform": "删除平台",
-    "deletePlatformConfirm": "确定要删除这个平台吗？此操作不可恢复。",
+    "deletePlatformConfirm": "只有没有账户使用的平台才能删除。删除后无法恢复。",
+    "inUse": "仍有账户在使用此平台，请先删除这些账户。",
     "platformCreated": "平台创建成功",
     "platformUpdated": "平台更新成功",
     "platformDeleted": "平台删除成功"
@@ -127,7 +128,13 @@
     "minLength": "至少需要{{count}}个字符",
     "maxLength": "最多{{count}}个字符",
     "urlInvalid": "请输入有效的URL",
-    "checkFields": "请检查以下字段"
+    "checkFields": "请检查以下字段",
+    "secret": {
+      "uri": "这是设置链接，不是密钥。请输入密钥本身，通常以文字形式显示在二维码旁边。",
+      "alphabet": "密钥只能包含字母 A–Z 和数字 2–7，请检查是否含有 0、1、8、9 或其他字符。",
+      "tooShort": "密钥太短，至少需要 16 个字母或数字。",
+      "tooLong": "密钥太长，最多只能有 256 个字母或数字。"
+    }
   },
   "errors": {
     "loadPlatformsFailed": "无法加载平台列表，请稍后重试",

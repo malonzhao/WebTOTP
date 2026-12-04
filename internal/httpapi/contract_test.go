@@ -119,15 +119,39 @@ func headerDiffs(recorded map[string]string, got http.Header, skip ...string) []
 // volatileKeys 是值随运行而变、只比较类型的键。
 var volatileKeys = map[string]bool{
 	"id": true, "createdAt": true, "updatedAt": true, "accessToken": true, "refreshToken": true,
-	"encryptedSecret": true, "token": true, "serverTime": true, "expiresAt": true, "expiresIn": true,
+	"token": true, "serverTime": true, "expiresAt": true, "expiresIn": true,
 }
 
 // stableForLegacyRecords 是在原始 legacy.db 记录上不会变化、因此仍要求相等的易变键。
-var stableForLegacyRecords = map[string]bool{"createdAt": true, "encryptedSecret": true}
+var stableForLegacyRecords = map[string]bool{"createdAt": true}
 
-// bodyComparer 按重放规则递归比较两个 JSON 值。
+// removedKeys 是相对 v1.1.0 有意从响应对象中移除的键及其原因。
+var removedKeys = map[string]string{
+	"encryptedSecret": "totp-bindings “Create binding” and “List own bindings with search and pagination”: binding responses no longer contain encryptedSecret, which no client reads and which helps an offline attack on a weak ENCRYPTION_KEY",
+}
+
+// bodyComparer 按重放规则递归比较两个 JSON 值，removed 非空时统计每个 removedKeys 键从录制中去掉的次数。
 type bodyComparer struct {
 	legacyIDs map[string]bool
+	removed   map[string]int
+}
+
+// withoutRemovedKeys 返回去掉 removedKeys 所列键后的录制对象副本。
+func (c bodyComparer) withoutRemovedKeys(w map[string]any) map[string]any {
+	out := w
+	for k := range removedKeys {
+		if _, ok := w[k]; !ok {
+			continue
+		}
+		if c.removed != nil {
+			c.removed[k]++
+		}
+		if len(out) == len(w) {
+			out = maps.Clone(w)
+		}
+		delete(out, k)
+	}
+	return out
 }
 
 // diff 列出 got 与 want 的差异：键集合、JSON 类型、数组长度与值都要相同，易变键只比较类型。
@@ -143,6 +167,7 @@ func (c bodyComparer) diff(path string, want, got any) []string {
 	}
 	switch w := want.(type) {
 	case map[string]any:
+		w = c.withoutRemovedKeys(w)
 		g := got.(map[string]any)
 		var diffs []string
 		for k := range w {
@@ -300,6 +325,100 @@ type expectedDiff struct {
 	origin string
 }
 
+// bindingPageBody 是 expectedDiffs 中表示“响应体为 expectedPages 所列绑定列表”的占位响应体。
+const bindingPageBody = "<binding page from expectedPages>"
+
+// bindingPage 是按 id 顺序列出的绑定列表响应体。
+type bindingPage struct {
+	total   int
+	hasMore bool
+	ids     []string
+}
+
+// legacy.db 中被重放引用的绑定 id。
+const (
+	adminGitLabID        = "cmx69b0k2000jy3ecww9tttpt"
+	adminBitbucketID     = "cmx69b0jq000iy3eccpngiuo8"
+	adminSnakeCaseID     = "cmx69b0je000hy3ec4swoad79"
+	adminFiftyPercentID  = "cmx69b0j2000gy3ecwo9d53o2"
+	adminCloudflareID    = "cmx69b0ir000fy3ecfbku40nq"
+	adminSalesPercentID  = "cmx69b0if000ey3ecr8nojfam"
+	adminDiscordID       = "cmx69b0i2000dy3ecjtjtym4e"
+	adminMyUnderscoreID  = "cmx69b0hr000cy3ecr6q2ctpe"
+	adminMyPercentNameID = "cmx69b0hf000by3ecnnoyr252"
+	aliceBitbucketID     = "cmx69b0kt000ly3ec1l63l8ju"
+	aliceGitHubID        = "cmx69b0kg000ky3ecbgsjtx3y"
+)
+
+// adminBindingsNewestFirst 是 admin 在 legacy.db 中的全部绑定按创建时间从新到旧的 id。
+var adminBindingsNewestFirst = []string{
+	adminGitLabID, adminBitbucketID, adminSnakeCaseID, adminFiftyPercentID, adminCloudflareID, adminSalesPercentID,
+	adminDiscordID, adminMyUnderscoreID, adminMyPercentNameID, adminAWSID, adminGoogleID, adminOctocatID,
+}
+
+// aliceBindingsNewestFirst 是 alice 在 legacy.db 中的全部绑定按创建时间从新到旧的 id。
+var aliceBindingsNewestFirst = []string{aliceSlackBindingID, aliceBitbucketID, aliceGitHubID}
+
+// bitbucketPlatformBody 是 legacy.db 中 Bitbucket 平台的响应体。
+const bitbucketPlatformBody = `{"id":"` + bitbucketPlatformID + `","name":"Bitbucket","createdAt":"2026-12-02T15:04:14.409Z","updatedAt":"2026-12-02T15:04:14.409Z"}`
+
+// retainedBindings 是 Bitbucket 上录制中没有响应对象的两条 legacy.db 绑定。
+var retainedBindings = map[string]string{
+	adminBitbucketID: `{"id":"` + adminBitbucketID + `","userId":"` + adminID + `","platformId":"` + bitbucketPlatformID + `","accountName":"octocat",` +
+		`"createdAt":"2026-12-02T15:04:14.726Z","updatedAt":"2026-12-02T15:04:14.726Z","platform":` + bitbucketPlatformBody + `}`,
+	aliceBitbucketID: `{"id":"` + aliceBitbucketID + `","userId":"` + aliceID + `","platformId":"` + bitbucketPlatformID + `","accountName":"alice-bb",` +
+		`"createdAt":"2026-12-02T15:04:14.766Z","updatedAt":"2026-12-02T15:04:14.766Z","platform":` + bitbucketPlatformBody + `}`,
+}
+
+// recordedBindings 收集录制的列表响应中出现过的绑定对象并补上 retainedBindings，按 id 索引，去掉 removedKeys 所列的键。
+func (cf contractFile) recordedBindings(t *testing.T) map[string]map[string]any {
+	t.Helper()
+	out := map[string]map[string]any{}
+	add := func(obj map[string]any) {
+		for k := range removedKeys {
+			delete(obj, k)
+		}
+		out[obj["id"].(string)] = obj
+	}
+	for _, ex := range cf.Exchanges {
+		var body struct {
+			Data []map[string]any `json:"data"`
+		}
+		if json.Unmarshal([]byte(ex.Response.RawBody), &body) != nil {
+			continue
+		}
+		for _, obj := range body.Data {
+			add(obj)
+		}
+	}
+	for id, raw := range retainedBindings {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+			t.Fatalf("retained binding %s: %v", id, err)
+		}
+		add(obj)
+	}
+	return out
+}
+
+// body 用 recorded 中的绑定对象生成绑定列表响应体文本。
+func (p bindingPage) body(t *testing.T, recorded map[string]map[string]any) string {
+	t.Helper()
+	data := make([]any, 0, len(p.ids))
+	for _, id := range p.ids {
+		obj, ok := recorded[id]
+		if !ok {
+			t.Fatalf("binding %s has no recorded response object", id)
+		}
+		data = append(data, obj)
+	}
+	b, err := json.Marshal(map[string]any{"data": data, "total": p.total, "hasMore": p.hasMore})
+	if err != nil {
+		t.Fatalf("encode binding page: %v", err)
+	}
+	return string(b)
+}
+
 // 预期差异的归属说明。
 const (
 	row1      = "decision 4 row 1 (required field absent or wrongly typed; absent, non-object, or non-JSON body)"
@@ -315,7 +434,17 @@ const (
 	passwordChangeBody  = "user-account “Change password”: the response adds a new accessToken and refreshToken after message for the client that made the change"
 	limitCap            = "api-conventions “Malformed requests are rejected with status 400”: limit greater than 100 is rejected"
 	nonJSONBody         = "api-conventions “API routes live under the /api prefix”: a non-empty body whose Content-Type is not JSON is rejected with 415"
+
+	platformInUse  = "platform-catalog “Delete a platform that no binding uses”: Bitbucket still has bindings of admin and alice, so the deletion answers 409 and deletes nothing"
+	keptPlatform   = "consequence of platform-delete-with-bindings: the refused deletion keeps Bitbucket, so it is still found"
+	keptBindings   = "consequence of platform-delete-with-bindings: the refused deletion keeps the Bitbucket bindings of admin (octocat) and alice (alice-bb), so they are still listed and counted"
+	literalSearch  = "totp-bindings “Search characters are literal”: % and _ in search match only themselves instead of acting as LIKE wildcards"
+	secretTooShort = "totp-bindings “Secret input is validated”: the empty secret has fewer than 16 Base32 characters after normalization and is rejected with 400"
+	notCreated     = "consequence of binding-create-empty-secret: no binding was created, so the code request for its id answers 404"
 )
+
+// platformInUseBody 是删除仍被绑定引用的平台时的 409 响应体文本。
+const platformInUseBody = `{"message":"Platform is in use by one or more accounts","error":"Conflict","statusCode":409}`
 
 // validationBody 返回 message 为字符串数组的 400 响应体文本。
 func validationBody(messages ...string) string {
@@ -392,7 +521,44 @@ var expectedDiffs = map[string]expectedDiff{
 	"profile-alice-golden-token":          {401, guardRejectionBody, earlierReleaseToken},
 	"password-success-weak": {200,
 		`{"message":"Password updated successfully","accessToken":"` + anyString + `","refreshToken":"` + anyString + `"}`, passwordChangeBody},
-	"platforms-list-limit-1000": {400, limitCapBody, limitCap},
+	"platforms-list-limit-1000":            {400, limitCapBody, limitCap},
+	"platform-delete-with-bindings":        {409, platformInUseBody, platformInUse},
+	"platform-get-deleted":                 {200, bitbucketPlatformBody, keptPlatform},
+	"bindings-admin-after-platform-delete": {200, bindingPageBody, keptBindings},
+	"bindings-alice-after-platform-delete": {200, bindingPageBody, keptBindings},
+	"bindings-list-default":                {200, bindingPageBody, keptBindings},
+	"bindings-list-limit-2":                {200, bindingPageBody, keptBindings},
+	"bindings-list-page-2-limit-2":         {200, bindingPageBody, keptBindings},
+	"bindings-list-beyond-end":             {200, bindingPageBody, keptBindings},
+	"bindings-list-alice":                  {200, bindingPageBody, keptBindings},
+	"bindings-search-percent-encoded":      {200, bindingPageBody, literalSearch},
+	"bindings-search-percent-raw":          {200, bindingPageBody, literalSearch},
+	"bindings-search-underscore":           {200, bindingPageBody, literalSearch},
+	"bindings-search-my-underscore-name":   {200, bindingPageBody, literalSearch},
+	"bindings-search-my-percent-name":      {200, bindingPageBody, literalSearch},
+	"binding-create-empty-secret":          {400, validationBody(secretLengthMessage), secretTooShort},
+	"binding-otp-empty-secret":             {404, `{"message":"User platform not found","error":"Not Found","statusCode":404}`, notCreated},
+}
+
+// expectedPages 是 expectedDiffs 中响应体为 bindingPageBody 的交互所期望的绑定列表，键为交互名。
+var expectedPages = map[string]bindingPage{
+	"bindings-admin-after-platform-delete": {12, false, adminBindingsNewestFirst},
+	"bindings-alice-after-platform-delete": {3, false, aliceBindingsNewestFirst},
+	"bindings-list-default":                {12, false, adminBindingsNewestFirst},
+	"bindings-list-limit-2":                {12, true, adminBindingsNewestFirst[:2]},
+	"bindings-list-page-2-limit-2":         {12, true, adminBindingsNewestFirst[2:4]},
+	"bindings-list-beyond-end":             {12, false, nil},
+	"bindings-list-alice":                  {3, false, aliceBindingsNewestFirst},
+	"bindings-search-percent-encoded":      {3, false, []string{adminFiftyPercentID, adminSalesPercentID, adminMyPercentNameID}},
+	"bindings-search-percent-raw":          {3, false, []string{adminFiftyPercentID, adminSalesPercentID, adminMyPercentNameID}},
+	"bindings-search-underscore":           {3, false, []string{adminSnakeCaseID, adminFiftyPercentID, adminMyUnderscoreID}},
+	"bindings-search-my-underscore-name":   {1, false, []string{adminMyUnderscoreID}},
+	"bindings-search-my-percent-name":      {1, false, []string{adminMyPercentNameID}},
+}
+
+// captureSubstitutes 是声明了差异、因而不再捕获的交互为后续交互提供的变量值，键为交互名。
+var captureSubstitutes = map[string]map[string]string{
+	"binding-create-empty-secret": {"emptySecretBindingId": unknownID},
 }
 
 // headerChange 是一个响应头相对录制的有意改变：录制值、Go 的取值与原因。
@@ -698,7 +864,8 @@ func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars m
 func TestContractReplay(t *testing.T) {
 	cf := loadContract(t)
 	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
-	cmp := bodyComparer{legacyIDs: env.legacyIDs()}
+	cmp := bodyComparer{legacyIDs: env.legacyIDs(), removed: map[string]int{}}
+	recordedBindings := cf.recordedBindings(t)
 	srv := httptest.NewServer(env.handler)
 	defer srv.Close()
 	client := srv.Client()
@@ -742,17 +909,31 @@ func TestContractReplay(t *testing.T) {
 			if got.status != want.status {
 				problems = append(problems, fmt.Sprintf("status = %d, want %d", got.status, want.status))
 			}
-			problems = append(problems, cmp.bodyDiffs(expand(t, want.body, vars, true), got.body)...)
+			wantBody := want.body
+			if wantBody == bindingPageBody {
+				page, ok := expectedPages[ex.Name]
+				if !ok {
+					t.Fatalf("%s: declared with a binding page body but has no entry in expectedPages", ex.Name)
+				}
+				wantBody = page.body(t, recordedBindings)
+			}
+			problems = append(problems, cmp.bodyDiffs(expand(t, wantBody, vars, true), got.body)...)
 			problems = append(problems, headerDiffs(recordedHeaders, got.header, "content-type")...)
 			ct := got.header.Get("Content-Type")
 			switch {
-			case want.body == emptyBody && ct != "":
+			case wantBody == emptyBody && ct != "":
 				problems = append(problems, fmt.Sprintf("unexpected content-type %q on an empty body", ct))
-			case want.body != emptyBody && ct != "application/json; charset=utf-8":
+			case wantBody != emptyBody && ct != "application/json; charset=utf-8":
 				problems = append(problems, fmt.Sprintf("content-type = %q", ct))
 			}
 			for _, p := range problems {
 				t.Errorf("%s: expected difference not as declared: %s", ex.Name, p)
+			}
+			for name, value := range captureSubstitutes[ex.Name] {
+				if _, recordedCapture := ex.Capture[name]; !recordedCapture {
+					t.Errorf("%s: substitute declared for %s, which the recording does not capture", ex.Name, name)
+				}
+				vars[name] = value
 			}
 			summary = append(summary, fmt.Sprintf("%-40s Node %d -> Go %d  %s", ex.Name, ex.Response.Status, got.status, want.origin))
 		} else {
@@ -793,6 +974,16 @@ func TestContractReplay(t *testing.T) {
 			t.Errorf("session end declared for unknown exchange %q", name)
 		}
 	}
+	for name := range expectedPages {
+		if expectedDiffs[name].body != bindingPageBody {
+			t.Errorf("expected page declared for %q, whose expected difference does not use bindingPageBody", name)
+		}
+	}
+	for name := range captureSubstitutes {
+		if _, declared := expectedDiffs[name]; !declared {
+			t.Errorf("capture substitutes declared for %q, which has no expected difference", name)
+		}
+	}
 	for _, k := range slices.Sorted(maps.Keys(intendedHeaderChanges)) {
 		change := intendedHeaderChanges[k]
 		if headersChanged[k] == 0 {
@@ -802,6 +993,12 @@ func TestContractReplay(t *testing.T) {
 	}
 	if claimsChecked == 0 {
 		t.Errorf("no recorded token was compared with an issued one")
+	}
+	for _, k := range slices.Sorted(maps.Keys(removedKeys)) {
+		if cmp.removed[k] == 0 {
+			t.Errorf("key %s is declared as removed but no recorded response object carries it", k)
+		}
+		summary = append(summary, fmt.Sprintf("%-40s removed from %d recorded response objects  %s", "key "+k, cmp.removed[k], removedKeys[k]))
 	}
 	streakUser, streak := longestLoginFailureStreak(t, cf.Exchanges)
 	if streak <= usernameFailureThreshold {
@@ -840,6 +1037,9 @@ func TestContractComparer(t *testing.T) {
 		{"any string type", `{"message":"` + anyString + `"}`, `{"message":["x"]}`, 1},
 		{"empty bodies", ``, ``, 0},
 		{"empty vs JSON", ``, `{}`, 1},
+		{"removed key absent", `{"id":"new-1","encryptedSecret":"a:b:c"}`, `{"id":"new-2"}`, 0},
+		{"removed key still sent", `{"id":"new-1","encryptedSecret":"a:b:c"}`, `{"id":"new-2","encryptedSecret":"a:b:c"}`, 1},
+		{"removed key nested", `{"data":[{"encryptedSecret":"a:b:c","a":1}]}`, `{"data":[{"a":1}]}`, 0},
 	}
 	for _, tc := range cases {
 		if got := cmp.bodyDiffs(tc.want, tc.got); len(got) != tc.diffs {

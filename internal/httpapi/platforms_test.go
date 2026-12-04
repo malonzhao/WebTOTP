@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 )
@@ -204,7 +205,7 @@ func TestPlatformCatalog_RenameUnknown(t *testing.T) {
 		http.StatusNotFound, "Platform not found")
 }
 
-// TestPlatformCatalog_DeleteWithBindings 对应场景 “Delete a platform that has bindings”。
+// TestPlatformCatalog_DeleteWithBindings 对应场景 “Delete a platform that has bindings” 与 data-persistence 的 “No orphaned bindings”，含只被另一用户绑定的平台。
 func TestPlatformCatalog_DeleteWithBindings(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	tok := env.access(adminID, "admin")
@@ -212,27 +213,58 @@ func TestPlatformCatalog_DeleteWithBindings(t *testing.T) {
 	if users < 2 {
 		t.Fatalf("fixture: Bitbucket has bindings of %d users", users)
 	}
-	resp := env.do("DELETE", "/api/platforms/"+bitbucketPlatformID, nil, bearer(tok)...)
-	wantStatus(t, resp, http.StatusNoContent)
-	if len(resp.body) != 0 || resp.header.Get("Content-Type") != "" {
-		t.Fatalf("204 has a body: %q %v", resp.body, resp.header)
+	before := env.snapshotAll()
+	wantError(t, env.do("DELETE", "/api/platforms/"+bitbucketPlatformID, nil, bearer(tok)...),
+		http.StatusConflict, "Platform is in use by one or more accounts")
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("a refused deletion changed stored data")
 	}
-	wantError(t, env.do("GET", "/api/platforms/"+bitbucketPlatformID, nil, bearer(tok)...), http.StatusNotFound, "Platform not found")
-	if n := env.count(`SELECT count(*) FROM "user_platforms" WHERE "platformId" = ?`, bitbucketPlatformID); n != 0 {
-		t.Fatalf("%d bindings still refer to the deleted platform", n)
+	wantStatus(t, env.do("GET", "/api/platforms/"+bitbucketPlatformID, nil, bearer(tok)...), http.StatusOK)
+	m := env.do("GET", "/api/user-platforms?limit=100", nil, bearer(env.access(aliceID, "alice"))...).object(t)
+	found := false
+	for _, b := range m["data"].([]any) {
+		found = found || b.(map[string]any)["platformId"] == bitbucketPlatformID
+	}
+	if !found {
+		t.Fatalf("alice no longer lists her binding on the platform")
+	}
+
+	alice := env.access(aliceID, "alice")
+	created := env.do("POST", "/api/platforms", map[string]any{"name": "Alice Only"}, bearer(alice)...)
+	wantStatus(t, created, http.StatusCreated)
+	aliceOnly := created.object(t)["id"].(string)
+	env.createBinding(alice, aliceOnly, "alice-only", "JBSWY3DPEHPK3PXP")
+	before = env.snapshotAll()
+	wantError(t, env.do("DELETE", "/api/platforms/"+aliceOnly, nil, bearer(tok)...),
+		http.StatusConflict, "Platform is in use by one or more accounts")
+	if after := env.snapshotAll(); after != before {
+		t.Fatalf("refusing to delete a platform bound only by another user changed stored data")
 	}
 	if n := env.count(`SELECT count(*) FROM "user_platforms" b LEFT JOIN "platforms" p ON p."id" = b."platformId" WHERE p."id" IS NULL`); n != 0 {
 		t.Fatalf("%d orphaned bindings", n)
 	}
-	m := env.do("GET", "/api/user-platforms?limit=100", nil, bearer(env.access(aliceID, "alice"))...).object(t)
-	for _, b := range m["data"].([]any) {
-		if b.(map[string]any)["platformId"] == bitbucketPlatformID {
-			t.Fatalf("alice still lists a binding on the deleted platform")
-		}
-	}
 }
 
-// TestPlatformCatalog_DeleteUnknown 对应 “Delete platform and its bindings” 下的场景 “Unknown platform”。
+// TestPlatformCatalog_DeleteUnused 对应场景 “Delete an unused platform”。
+func TestPlatformCatalog_DeleteUnused(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	created := env.do("POST", "/api/platforms", map[string]any{"name": "Unused"}, bearer(env.access(aliceID, "alice"))...)
+	wantStatus(t, created, http.StatusCreated)
+	id := created.object(t)["id"].(string)
+	resp := env.do("DELETE", "/api/platforms/"+id, nil, bearer(tok)...)
+	wantStatus(t, resp, http.StatusNoContent)
+	if len(resp.body) != 0 || resp.header.Get("Content-Type") != "" {
+		t.Fatalf("204 has a body: %q %v", resp.body, resp.header)
+	}
+	names, total := platformNames(t, env.do("GET", "/api/platforms?limit=100", nil, bearer(tok)...))
+	if total != legacyPlatformCount || slices.Contains(names, "Unused") {
+		t.Fatalf("platforms after deletion = %v (total %v)", names, total)
+	}
+	wantError(t, env.do("GET", "/api/platforms/"+id, nil, bearer(tok)...), http.StatusNotFound, "Platform not found")
+}
+
+// TestPlatformCatalog_DeleteUnknown 对应 “Delete a platform that no binding uses” 下的场景 “Unknown platform”。
 func TestPlatformCatalog_DeleteUnknown(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	before := env.snapshotAll()

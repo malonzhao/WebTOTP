@@ -17,7 +17,6 @@ export interface UserPlatform {
   userId: string;
   platformId: string;
   accountName: string;
-  encryptedSecret: string;
   createdAt: Date;
   updatedAt: Date;
 }
