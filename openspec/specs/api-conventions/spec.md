@@ -29,7 +29,7 @@ The system SHALL report every API error with a JSON body containing a numeric `s
 - **THEN** the response status is 500 and the body contains `statusCode` 500 and a generic `message`
 
 ### Requirement: Malformed requests are rejected with status 400
-The system SHALL respond with status 400 when a request body is not valid JSON, when a field the route requires is absent or is not of the expected JSON type, or when `page` or `limit` is present but is not a positive integer. A rejected request SHALL NOT change stored data.
+The system SHALL respond with status 400 when a request body is not valid JSON, when a field the route requires is absent or is not of the expected JSON type, or when `page` or `limit` is present but is not a positive integer, or when `limit` is greater than 100. A rejected request SHALL NOT change stored data. The refresh and logout routes are exceptions for a missing or non-string `refreshToken`: refresh answers 401 and logout answers 200, as described by user-auth.
 
 #### Scenario: Body is not valid JSON
 - **WHEN** a client posts a body that is not valid JSON to a route that reads a body
@@ -40,12 +40,20 @@ The system SHALL respond with status 400 when a request body is not valid JSON, 
 - **THEN** the response status is 400
 
 #### Scenario: Invalid pagination value
-- **WHEN** a client requests a list with `page=abc` or `limit=0`
+- **WHEN** a client requests a list with `page=abc`, `limit=0`, or `limit=101`
 - **THEN** the response status is 400
 
+#### Scenario: Largest page size
+- **WHEN** a client requests a list with `limit=100`
+- **THEN** the request is processed and returns at most 100 items
+
 #### Scenario: Pagination value with a numeric prefix
-- **WHEN** a client requests a list with `page=1.5` or `page=2abc`, which earlier releases read as 1 and 2
+- **WHEN** a client requests a list with `page=1.5` or `page=2abc`, which v1.1.0 read as 1 and 2
 - **THEN** the response status is 400
+
+#### Scenario: Refresh without a token field
+- **WHEN** a client posts `{}` to the refresh endpoint
+- **THEN** the response status is 401
 
 ### Requirement: Requests that succeeded in earlier releases keep succeeding
 The system SHALL NOT reject, on grounds of value format, any request that earlier releases accepted. In particular, the system SHALL NOT enforce username character rules, password strength rules, or non-empty string values beyond the presence and JSON type of required fields. Pagination values are governed by the malformed-request requirement above.
@@ -81,11 +89,11 @@ The system SHALL write every `createdAt` and `updatedAt` value in API responses 
 - **THEN** its `createdAt` is `2025-11-20T09:05:34.111Z`
 
 ### Requirement: API response headers
-The system SHALL send on API responses the same security headers that earlier releases sent, and SHALL NOT disclose the server implementation in a response header.
+The system SHALL send on API responses the security headers that v1.1.0 sent, except that framing SHALL be refused entirely, and SHALL NOT disclose the server implementation in a response header.
 
 #### Scenario: Security headers present
 - **WHEN** a client receives any API response
-- **THEN** it includes `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`
+- **THEN** it includes `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and a `Content-Security-Policy` containing `frame-ancestors 'none'`
 
 #### Scenario: No implementation disclosure
 - **WHEN** a client receives any API response
