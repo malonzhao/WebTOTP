@@ -39,8 +39,8 @@
 
 ## 6. Key rotation
 
-- [ ] 6.1 Add the database lock: the server takes an exclusive non-blocking `flock` on `<database path>.lock` at startup, holds it until exit, and exits non-zero with a message when it is held. Verify with a test that starts two servers on one database and with the existing lifecycle tests.
-- [ ] 6.2 Add `webtotp rotate-key`: read `ENCRYPTION_KEY` and `NEW_ENCRYPTION_KEY` from the environment and `.env`, reject an invalid, weak, or unchanged new key, take the lock, decrypt everything first, re-encrypt in one transaction, verify each value, and report the count. Update `--help`. Verify with tests for the four `Encryption key rotation command` scenarios using a copy of `testdata/legacy.db`, checking that codes are identical before and after.
+- [x] 6.1 Add the database lock: the server takes an exclusive non-blocking `flock` on `<database path>.lock` at startup, holds it until exit, and exits non-zero with a message when it is held. Verify with a test that starts two servers on one database and with the existing lifecycle tests.
+- [x] 6.2 Add `webtotp rotate-key`: read `ENCRYPTION_KEY` and `NEW_ENCRYPTION_KEY` from the environment and `.env`, reject an invalid, weak, or unchanged new key, take the lock, decrypt everything first, re-encrypt in one transaction, verify each value, and report the count. Update `--help`. Verify with tests for the four `Encryption key rotation command` scenarios using a copy of `testdata/legacy.db`, checking that codes are identical before and after.
 - [ ] 6.3 Document the rotation procedure for the binary and for Compose in both READMEs. Verify by following the documented Compose steps against a local image built from this branch and recording the output.
 
 ## 7. Web app adaptations

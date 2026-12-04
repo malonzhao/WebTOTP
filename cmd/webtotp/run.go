@@ -47,8 +47,8 @@ const writeTimeout = 60 * time.Second
 // idleTimeout 是 keep-alive 连接空闲等待下一个请求的上限。
 const idleTimeout = 120 * time.Second
 
-// usageText 是命令行用法说明。
-const usageText = "usage: webtotp [--web-dir DIR]"
+// usageText 是命令行用法说明，列出启动服务器与轮换加密密钥两种用法。
+const usageText = "usage: webtotp [--web-dir DIR] starts the server; webtotp rotate-key re-encrypts the stored secrets from ENCRYPTION_KEY to NEW_ENCRYPTION_KEY (both read from the environment or .env) while the server is stopped"
 
 // webSource 描述 Web 应用的来源，用于启动日志。
 type webSource string
@@ -65,9 +65,13 @@ type options struct {
 	webDir string
 }
 
-// run 按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
+// run 第一个参数为 rotate-key 时轮换加密密钥，否则按参数、环境与工作目录启动服务器，直到 ctx 结束后优雅关闭，返回进程退出状态。
 func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir string, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+
+	if len(args) > 0 && args[0] == rotateKeyCommand {
+		return runRotateKey(ctx, args[1:], lookup, workDir, logger)
+	}
 
 	opts, err := parseArgs(args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -97,7 +101,26 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Warn("no web app is available: the executable contains no web bundle and no web directory was given; serving the API only")
 	}
 
-	db, err := openDatabase(ctx, cfg, homeDirFrom(lookup), logger)
+	path, err := store.ResolveDatabasePath(cfg.DatabaseURL, homeDirFrom(lookup))
+	if err != nil {
+		logger.Error("cannot start", "error", err)
+		return exitFailure
+	}
+	unlock, err := store.LockDatabase(path)
+	if errors.Is(err, store.ErrDatabaseLocked) {
+		logger.Error("cannot start", "error", err, "hint", "another WebTOTP server or a running rotate-key uses this database; stop it or wait for it to finish")
+		return exitFailure
+	}
+	if err != nil {
+		logger.Error("cannot start", "error", err)
+		return exitFailure
+	}
+	return releaseLock(logger, unlock, startServer(ctx, cfg, path, web, source, webDir, logger))
+}
+
+// startServer 在已持有数据库锁时打开数据库、开始监听并提供服务，直到 ctx 结束后优雅关闭，返回进程退出状态。
+func startServer(ctx context.Context, cfg config.Config, path string, web http.Handler, source webSource, webDir string, logger *slog.Logger) int {
+	db, err := openDatabase(ctx, cfg, path, logger)
 	if err != nil {
 		logger.Error("cannot start", "error", err)
 		return exitFailure
@@ -174,12 +197,8 @@ func homeDirFrom(lookup config.LookupFunc) func() (string, error) {
 	}
 }
 
-// openDatabase 解析数据库路径、打开数据库、按是否为新库检查密钥与管理员密码，再完成 schema 准备，失败时关闭已打开的连接。
-func openDatabase(ctx context.Context, cfg config.Config, homeDir func() (string, error), logger *slog.Logger) (*store.DB, error) {
-	path, err := store.ResolveDatabasePath(cfg.DatabaseURL, homeDir)
-	if err != nil {
-		return nil, err
-	}
+// openDatabase 打开 path 处的数据库、按是否为新库检查密钥与管理员密码，再完成 schema 准备，失败时关闭已打开的连接。
+func openDatabase(ctx context.Context, cfg config.Config, path string, logger *slog.Logger) (*store.DB, error) {
 	db, err := store.Open(ctx, path, store.Options{Logger: logger})
 	if err != nil {
 		return nil, err
@@ -310,6 +329,15 @@ func serve(ctx context.Context, logger *slog.Logger, srv *http.Server, listener 
 	code = closeDatabase(logger, db, code)
 	if code == exitOK {
 		logger.Info("server stopped")
+	}
+	return code
+}
+
+// releaseLock 释放数据库锁，失败时记日志并返回失败状态，否则原样返回 code。
+func releaseLock(logger *slog.Logger, unlock func() error, code int) int {
+	if err := unlock(); err != nil {
+		logger.Error("release database lock", "error", err)
+		return exitFailure
 	}
 	return code
 }

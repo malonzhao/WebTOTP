@@ -62,17 +62,26 @@ func LoadFromProcess() (Config, error) {
 
 // Load 读取 dir 下的 .env，以 lookup 提供的进程环境优先，合并后校验并生成配置。
 func Load(dir string, lookup LookupFunc) (Config, error) {
+	merged, err := mergeDotEnv(dir, lookup)
+	if err != nil {
+		return Config{}, err
+	}
+	return Parse(merged)
+}
+
+// mergeDotEnv 读取 dir 下的 .env，返回先查 lookup、再查文件变量的合并查找函数。
+func mergeDotEnv(dir string, lookup LookupFunc) (LookupFunc, error) {
 	fileVars, err := ReadDotEnv(dir, lookup)
 	if err != nil {
-		return Config{}, fmt.Errorf("load configuration: %w", err)
+		return nil, fmt.Errorf("load configuration: %w", err)
 	}
-	return Parse(func(key string) (string, bool) {
+	return func(key string) (string, bool) {
 		if value, ok := lookup(key); ok {
 			return value, true
 		}
 		value, ok := fileVars[key]
 		return value, ok
-	})
+	}, nil
 }
 
 // Parse 从 lookup 读取各变量并校验，返回的错误会点名所有出错的变量且不含密钥值，密钥弱点放在 Config.Weaknesses 中单独返回。
@@ -99,16 +108,10 @@ func Parse(lookup LookupFunc) (Config, error) {
 		cfg.Port = port
 	}
 
-	key := get("ENCRYPTION_KEY")
-	switch {
-	case key == "":
-		errs = append(errs, errors.New("ENCRYPTION_KEY is required"))
-	case len(key) != EncryptionKeySize:
-		errs = append(errs, fmt.Errorf("ENCRYPTION_KEY must be exactly %d bytes in UTF-8, got %d", EncryptionKeySize, len(key)))
-	case !utf8.ValidString(key):
-		errs = append(errs, errors.New("ENCRYPTION_KEY must be valid UTF-8"))
-	default:
-		cfg.EncryptionKey = []byte(key)
+	if key, err := parseEncryptionKey("ENCRYPTION_KEY", get("ENCRYPTION_KEY")); err != nil {
+		errs = append(errs, err)
+	} else {
+		cfg.EncryptionKey = key
 	}
 
 	cfg.JWTSecret = get("JWT_SECRET")
@@ -148,6 +151,19 @@ func Parse(lookup LookupFunc) (Config, error) {
 	}
 	cfg.Weaknesses = secretWeaknesses(string(cfg.EncryptionKey), cfg.JWTSecret, refreshSecret)
 	return cfg, nil
+}
+
+// parseEncryptionKey 要求名为 name 的变量是恰好 EncryptionKeySize 字节的有效 UTF-8，错误信息点名变量而不含取值。
+func parseEncryptionKey(name, value string) ([]byte, error) {
+	switch {
+	case value == "":
+		return nil, fmt.Errorf("%s is required", name)
+	case len(value) != EncryptionKeySize:
+		return nil, fmt.Errorf("%s must be exactly %d bytes in UTF-8, got %d", name, EncryptionKeySize, len(value))
+	case !utf8.ValidString(value):
+		return nil, fmt.Errorf("%s must be valid UTF-8", name)
+	}
+	return []byte(value), nil
 }
 
 // parseAccessTokenTTL 解析 JWT_EXPIRES_IN 并要求结果落在 [MinAccessTokenTTL, MaxAccessTokenTTL]，错误信息点名变量、给出范围并建议带单位的写法。
