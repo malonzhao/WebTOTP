@@ -31,8 +31,8 @@
 
 ## 6. Integration checks
 
-- [ ] 6.1 Run `make lint`, `make test`, `make build`, and `openspec validate fix-web-session-and-code-refresh --strict` on the final local head. Verify that all pass and record the head SHA.
-- [ ] 6.2 Browser acceptance against `bin/webtotp` over the LAN IP on plain HTTP, in light and dark themes and at a narrow (375 px) and wide viewport, using the keyboard for each flow: wrong current password keeps the session; opening settings after sign-in keeps the list; stopping and restarting the server during a page load shows the retry and recovers; after a code refresh fails while the server is stopped and the server is restarted, activating "Refresh all codes" within five seconds requests codes at once; sign-out in one tab signs out the second; deleting a binding with `curl` makes only that card disappear; copy works and pastes six digits. Record the observations, and list as not validated any scenario that a visible browser tab cannot exercise, such as background-tab suspension.
+- [x] 6.1 Run `make lint`, `make test`, `make build`, and `openspec validate fix-web-session-and-code-refresh --strict` on the final local head. Verify that all pass and record the head SHA.
+- [x] 6.2 Browser acceptance against `bin/webtotp` over the LAN IP on plain HTTP, in light and dark themes and at a narrow (375 px) and wide viewport, using the keyboard for each flow: wrong current password keeps the session; opening settings after sign-in keeps the list; stopping and restarting the server during a page load shows the retry and recovers; after a code refresh fails while the server is stopped and the server is restarted, activating "Refresh all codes" within five seconds requests codes at once; sign-out in one tab signs out the second; deleting a binding with `curl` makes only that card disappear; copy works and pastes six digits. Record the observations, and list as not validated any scenario that a visible browser tab cannot exercise, such as background-tab suspension.
 
 ## Workflow follow-up
 
