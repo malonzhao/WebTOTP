@@ -2,7 +2,7 @@
 
 ## 1. Repository hygiene
 
-- [ ] 1.1 Remove `docker/data/otp.db` with `git rm`, and extend `.gitignore` with `docker/data/`, `*.db` (keeping `!testdata/*.db`), and `.env.*` (keeping `.env.example` files), without committing unrelated local edits of that file. Verify with `git check-ignore -v docker/data/otp.db otp.db .env.local`, paths that only the new rules match, and with `git check-ignore -v --no-index testdata/legacy.db docker/.env.example` reporting the negation rules.
+- [x] 1.1 Remove `docker/data/otp.db` with `git rm`, and extend `.gitignore` with `docker/data/`, `*.db` (keeping `!testdata/*.db`), and `.env.*` (keeping `.env.example` files), without committing unrelated local edits of that file. Verify with `git check-ignore -v docker/data/otp.db otp.db .env.local`, paths that only the new rules match, and with `git check-ignore -v --no-index testdata/legacy.db docker/.env.example` reporting the negation rules.
 
 ## 2. Server commands and privilege drop
 
