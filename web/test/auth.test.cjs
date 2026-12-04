@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
-const { setup, response, reject, signedIn } = require('./auth-harness.cjs');
+const { setup, settle, response, reject, signedIn } = require('./auth-harness.cjs');
 
 function environment(t, adapter) {
   const env = setup(adapter);
@@ -9,7 +9,7 @@ function environment(t, adapter) {
   return env;
 }
 
-test('failed refresh clears both token storage and persisted login state without navigation', async t => {
+test('a refresh rejected with 401 ends the session and clears persisted login state without navigation', async t => {
   let requests = 0;
   const env = environment(t, async config => { requests++; return reject(config); });
   signedIn(env);
@@ -81,7 +81,57 @@ test('startup retains tokens refreshed by the profile request', async t => {
   assert.equal(env.useAuthStore.getState().tokens.refreshToken, 'new-refresh');
 });
 
-test('a second 401 logs out without another refresh', async t => {
+test('a refresh rejected with no newer tokens from another tab ends the session after the wait', async t => {
+  let refreshes = 0;
+  const env = environment(t, async config => {
+    if (config.url === '/auth/refresh') refreshes++;
+    return reject(config);
+  });
+  Object.assign(env.refreshRaceTiming, { waitMs: 200, pollMs: 10 });
+  signedIn(env);
+  const request = assert.rejects(() => env.api.get('/user-platforms'), error => error.response?.status === 401);
+  while (refreshes === 0) await new Promise(resolve => setImmediate(resolve));
+  await settle();
+  assert.equal(env.storage.getItem('refreshToken'), 'old-refresh');
+  assert.equal(env.useAuthStore.getState().isAuthenticated, true);
+  await request;
+  assert.equal(env.storage.getItem('refreshToken'), null);
+  assert.equal(env.useAuthStore.getState().isAuthenticated, false);
+});
+
+test('startup keeps the session when the profile is rejected again after a successful refresh and signs in after a retry', async t => {
+  let rejecting = true;
+  const env = environment(t, async config => {
+    if (config.url === '/auth/refresh') return response(config, { accessToken: 'new-access', refreshToken: 'new-refresh' });
+    if (rejecting) return reject(config);
+    return response(config, { id: '1' });
+  });
+  signedIn(env);
+  await env.initializeAuthState();
+  let state = env.useAuthStore.getState();
+  assert.equal(state.unavailable, true);
+  assert.equal(state.tokens.refreshToken, 'new-refresh');
+  assert.equal(env.storage.getItem('refreshToken'), 'new-refresh');
+  rejecting = false;
+  await env.initializeAuthState();
+  state = env.useAuthStore.getState();
+  assert.equal(state.unavailable, false);
+  assert.equal(state.isAuthenticated, true);
+  assert.equal(state.user.id, '1');
+});
+
+test('a missing refresh token ends the session', async t => {
+  let requests = 0;
+  const env = environment(t, async config => { requests++; return reject(config); });
+  signedIn(env);
+  env.storage.removeItem('refreshToken');
+  await assert.rejects(() => env.api.get('/user-platforms'), /No refresh token available/);
+  assert.equal(requests, 1);
+  assert.equal(env.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(env.storage.getItem('accessToken'), null);
+});
+
+test('a second 401 after a successful refresh is returned to the caller and keeps the session', async t => {
   let requests = 0;
   const env = environment(t, async config => {
     requests++;
@@ -89,9 +139,154 @@ test('a second 401 logs out without another refresh', async t => {
     return reject(config);
   });
   signedIn(env);
-  await assert.rejects(() => env.api.get('/user-platforms'));
+  await assert.rejects(() => env.api.get('/user-platforms'), error => error.response?.status === 401);
   assert.equal(requests, 3);
-  assert.equal(env.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(env.useAuthStore.getState().isAuthenticated, true);
+  assert.equal(env.useAuthStore.getState().tokens.refreshToken, 'new-refresh');
+  assert.equal(env.storage.getItem('refreshToken'), 'new-refresh');
+});
+
+test('a wrong current password is reported to the settings dialog and keeps the session', async t => {
+  const env = environment(t, async config => {
+    if (config.url === '/auth/refresh') return response(config, { accessToken: 'new-access', refreshToken: 'new-refresh' });
+    if (config.url === '/users/password') {
+      throw new axios.AxiosError('Request failed', 'ERR_BAD_REQUEST', config, null,
+        response(config, { message: 'invalid credentials' }, 401));
+    }
+    return response(config, { ok: true });
+  });
+  signedIn(env);
+  await assert.rejects(() => env.useAuthStore.getState().updatePassword({ currentPassword: 'wrong', newPassword: 'Newpass1!', confirmPassword: 'Newpass1!' }));
+  const state = env.useAuthStore.getState();
+  assert.equal(state.currentPasswordError, 'Current password is incorrect');
+  assert.equal(state.updatePasswordError, null);
+  assert.equal(state.isAuthenticated, true);
+  assert.equal(env.storage.getItem('accessToken'), 'new-access');
+});
+
+/** 依次产生无响应、超时与 503 三种暂时性失败。 */
+const transientFailures = [
+  ['network error', config => { throw new axios.AxiosError('Network Error', 'ERR_NETWORK', config, {}); }],
+  ['timeout', config => { throw new axios.AxiosError('timeout of 10000ms exceeded', 'ECONNABORTED', config, {}); }],
+  ['503', config => reject(config, 503)],
+];
+
+test('network errors, timeouts, and 503 during a refresh keep the session', async () => {
+  for (const [label, fail] of transientFailures) {
+    const env = setup(async config => (config.url === '/auth/refresh' ? fail(config) : reject(config)));
+    signedIn(env);
+    await assert.rejects(() => env.api.get('/user-platforms'), error => error.name === 'ServerUnavailableError', label);
+    assert.equal(env.useAuthStore.getState().isAuthenticated, true, label);
+    assert.equal(env.useAuthStore.getState().tokens.refreshToken, 'old-refresh', label);
+    assert.equal(env.storage.getItem('accessToken'), 'old-access', label);
+    assert.equal(env.storage.getItem('refreshToken'), 'old-refresh', label);
+    env.cleanup();
+  }
+});
+
+test('startup with an unreachable server keeps the session and signs in after a successful retry', async () => {
+  for (const [label, fail, failRefresh] of [
+    ...transientFailures.map(([label, fail]) => [`profile ${label}`, fail, false]),
+    ...transientFailures.map(([label, fail]) => [`refresh ${label}`, fail, true]),
+  ]) {
+    let down = true;
+    let profiles = 0;
+    const env = setup(async config => {
+      if (config.url === '/auth/refresh') {
+        if (down) return fail(config);
+        return response(config, { accessToken: 'new-access', refreshToken: 'new-refresh' });
+      }
+      profiles++;
+      if (down) return failRefresh ? reject(config) : fail(config);
+      return response(config, { id: '1' });
+    });
+    signedIn(env);
+    await env.initializeAuthState();
+    let state = env.useAuthStore.getState();
+    assert.equal(state.unavailable, true, label);
+    assert.equal(state.tokens.accessToken, 'old-access', label);
+    assert.equal(state.tokens.refreshToken, 'old-refresh', label);
+    assert.equal(env.storage.getItem('refreshToken'), 'old-refresh', label);
+    down = false;
+    await env.initializeAuthState();
+    state = env.useAuthStore.getState();
+    assert.equal(state.unavailable, false, label);
+    assert.equal(state.isAuthenticated, true, label);
+    assert.equal(state.user.id, '1', label);
+    const before = profiles;
+    await env.initializeAuthState();
+    assert.equal(profiles, before, label);
+    env.cleanup();
+  }
+});
+
+test('signing in loads the profile before authentication and keeps the bindings list when the profile loads again', async t => {
+  let profiles = 0;
+  const env = environment(t, async config => {
+    if (config.url === '/auth/login') return response(config, { accessToken: 'access', refreshToken: 'refresh' });
+    if (config.url === '/users/profile') {
+      profiles++;
+      return response(config, { id: '1', username: 'admin' });
+    }
+    return response(config, { data: [], total: 0, hasMore: false });
+  });
+  const bindings = env.loadStore();
+  const unsubscribe = env.loadModule('stores/session-reset.ts').registerSessionReset();
+  t.after(unsubscribe);
+  const authenticatedUsers = [];
+  t.after(env.useAuthStore.subscribe((state, previous) => {
+    if (state.isAuthenticated && !previous.isAuthenticated) authenticatedUsers.push(state.user?.id ?? null);
+  }));
+  await env.useAuthStore.getState().login({ username: 'admin', password: 'secret' });
+  assert.deepEqual(authenticatedUsers, ['1']);
+  bindings.setState({ userPlatforms: [{ id: 'a' }], total: 1, hasMore: true, nextPage: 2 });
+  await env.useAuthStore.getState().loadCurrentUser();
+  env.useAuthStore.setState({ user: { id: '1', username: 'renamed' } });
+  assert.equal(profiles, 1);
+  assert.deepEqual(bindings.getState().userPlatforms, [{ id: 'a' }]);
+  assert.equal(bindings.getState().nextPage, 2);
+});
+
+test('the bindings list resets only when the session ends or a different user signs in', t => {
+  const env = environment(t, async () => { throw new Error('Unexpected request'); });
+  const { sessionChangedUser } = env.loadModule('stores/session-reset.ts');
+  const session = (isAuthenticated, id) => ({ isAuthenticated, user: id === null ? null : { id } });
+  assert.equal(sessionChangedUser(session(true, '1'), session(true, null)), false);
+  assert.equal(sessionChangedUser(session(true, '1'), session(false, null)), false);
+  assert.equal(sessionChangedUser(session(true, '1'), session(true, '1')), false);
+  assert.equal(sessionChangedUser(session(true, '2'), session(true, '1')), true);
+  assert.equal(sessionChangedUser(session(false, null), session(true, '1')), true);
+});
+
+test('a failed login logs only the method, path, and status', async t => {
+  const entries = [];
+  const capture = (...args) => entries.push(args);
+  const env = setup(async config => {
+    throw new axios.AxiosError('Request failed', 'ERR_BAD_REQUEST', config, null,
+      response(config, { message: 'Invalid credentials', echo: config.data }, 401));
+  }, {}, { console: { log: capture, warn: capture, error: capture } });
+  t.after(() => env.cleanup());
+  env.storage.setItem('accessToken', 'stale-access-token');
+  await assert.rejects(() => env.useAuthStore.getState().login({ username: 'admin', password: 'hunter2-secret' }));
+  assert.equal(entries.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(entries[0])),
+    ['Login failed', { name: 'AxiosError', method: 'POST', path: '/auth/login', status: 401 }]);
+  const logged = JSON.stringify(entries);
+  for (const secret of ['hunter2-secret', 'stale-access-token', 'Bearer', 'Invalid credentials']) {
+    assert.equal(logged.includes(secret), false, secret);
+  }
+});
+
+test('signing in does not authenticate when the session ends while the profile loads', async t => {
+  const env = environment(t, async config => {
+    if (config.url === '/auth/login') return response(config, { accessToken: 'access', refreshToken: 'refresh' });
+    return reject(config);
+  });
+  await assert.rejects(() => env.useAuthStore.getState().login({ username: 'admin', password: 'secret' }), /Session ended while signing in/);
+  const state = env.useAuthStore.getState();
+  assert.equal(state.isAuthenticated, false);
+  assert.equal(state.isLoading, false);
+  assert.equal(env.storage.getItem('accessToken'), null);
   assert.equal(env.storage.getItem('refreshToken'), null);
 });
 
@@ -192,4 +387,83 @@ test('a throttled login without a valid Retry-After falls back to the server mes
     assert.equal(env.useAuthStore.getState().error, 'Too many requests');
     env.cleanup();
   }
+});
+
+test('reopening the settings dialog clears success and error messages', async t => {
+  const env = environment(t, async config => {
+    if (config.url === '/users/username') return response(config, {});
+    return reject(config, 400);
+  });
+  signedIn(env);
+  const store = env.useAuthStore;
+  await store.getState().updateUsername({ username: 'alice' });
+  await assert.rejects(() => store.getState().updatePassword({ currentPassword: 'a', newPassword: 'b', confirmPassword: 'b' }));
+  assert.equal(store.getState().updateUsernameSuccess, true);
+  assert.notEqual(store.getState().updatePasswordError, null);
+  store.getState().resetSettingsDialog();
+  const state = store.getState();
+  assert.equal(state.updateUsernameSuccess, false);
+  assert.equal(state.updateUsernameError, null);
+  assert.equal(state.updatePasswordSuccess, false);
+  assert.equal(state.updatePasswordError, null);
+  assert.equal(state.currentPasswordError, null);
+});
+
+test('a second submit while a request is pending sends no second PATCH', async t => {
+  let release;
+  const patches = [];
+  const env = environment(t, config => new Promise(resolve => {
+    patches.push(config.url);
+    release = () => resolve(response(config, {}));
+  }));
+  signedIn(env);
+  const { updateUsername, updatePassword } = env.useAuthStore.getState();
+  const first = updateUsername({ username: 'alice' });
+  await updateUsername({ username: 'alice' });
+  assert.deepEqual(patches, ['/users/username']);
+  release();
+  await first;
+  const pendingPassword = updatePassword({ currentPassword: 'a', newPassword: 'b', confirmPassword: 'b' });
+  await updatePassword({ currentPassword: 'a', newPassword: 'b', confirmPassword: 'b' });
+  assert.deepEqual(patches, ['/users/username', '/users/password']);
+  release();
+  await pendingPassword;
+});
+
+test('submitting again after success sends no request until the dialog is reopened', async t => {
+  let requests = 0;
+  const env = environment(t, async config => { requests++; return response(config, {}); });
+  signedIn(env);
+  const store = env.useAuthStore;
+  await store.getState().updateUsername({ username: 'alice' });
+  await store.getState().updateUsername({ username: 'bob' });
+  assert.equal(requests, 1);
+  assert.equal(store.getState().user?.username ?? 'alice', 'alice');
+  store.getState().resetSettingsDialog();
+  await store.getState().updateUsername({ username: 'bob' });
+  assert.equal(requests, 2);
+});
+
+test('a request sent before the settings dialog was reopened shows no result in the reopened dialog', async t => {
+  const pending = [];
+  const env = environment(t, config => new Promise(resolve => {
+    pending.push(() => resolve(config.url === '/users/password'
+      ? response(config, { accessToken: 'new-access', refreshToken: 'new-refresh' })
+      : response(config, {})));
+  }));
+  signedIn(env);
+  const store = env.useAuthStore;
+  const username = store.getState().updateUsername({ username: 'alice' });
+  const password = store.getState().updatePassword({ currentPassword: 'a', newPassword: 'b', confirmPassword: 'b' });
+  while (pending.length < 2) await new Promise(resolve => setImmediate(resolve));
+  store.getState().resetSettingsDialog();
+  pending.forEach(release => release());
+  await Promise.all([username, password]);
+  const state = store.getState();
+  assert.equal(state.updateUsernameSuccess, false);
+  assert.equal(state.updatePasswordSuccess, false);
+  assert.equal(state.updateUsernameLoading, false);
+  assert.equal(state.updatePasswordLoading, false);
+  assert.equal(state.tokens.refreshToken, 'new-refresh');
+  assert.equal(env.storage.getItem('refreshToken'), 'new-refresh');
 });

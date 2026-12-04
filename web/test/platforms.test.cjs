@@ -13,22 +13,21 @@ function failDelete(status, calls) {
   };
 }
 
-test('deleting a platform in use reports the in-use error and keeps the platform listed', async t => {
+test('deleting a platform in use returns the in-use error to the caller and keeps the platform listed', async t => {
   const calls = [];
   const env = setup(failDelete(409, calls));
   t.after(() => env.cleanup());
   signedIn(env);
-  const store = env.loadPlatformsStore();
+  const { usePlatformsStore: store, isPlatformInUse } = env.loadModule('stores/platforms.store.ts');
   const platforms = [{ id: 'p1', name: 'GitHub' }, { id: 'p2', name: 'GitLab' }];
   store.setState({ platforms });
-  await assert.rejects(() => store.getState().deletePlatform('p1'), error => error.response.status === 409);
+  let failure;
+  await assert.rejects(() => store.getState().deletePlatform('p1'), error => { failure = error; return error.response.status === 409; });
   assert.deepEqual(calls, ['delete /platforms/p1']);
-  assert.equal(store.getState().error, env.i18n.t('platforms.inUse'));
-  assert.equal(store.getState().errorCode, 'inUse');
+  assert.equal(isPlatformInUse(failure), true);
+  assert.equal(store.getState().loadError, null);
   assert.equal(store.getState().isLoading, false);
   assert.deepEqual(store.getState().platforms.map(p => p.id), ['p1', 'p2']);
-  store.getState().clearError();
-  assert.equal(store.getState().errorCode, null);
 });
 
 test('other platform deletion failures are not reported as in use', async t => {
@@ -36,10 +35,11 @@ test('other platform deletion failures are not reported as in use', async t => {
   const env = setup(failDelete(500, calls));
   t.after(() => env.cleanup());
   signedIn(env);
-  const store = env.loadPlatformsStore();
+  const { usePlatformsStore: store, isPlatformInUse } = env.loadModule('stores/platforms.store.ts');
   store.setState({ platforms: [{ id: 'p1', name: 'GitHub' }] });
-  await assert.rejects(() => store.getState().deletePlatform('p1'));
-  assert.equal(store.getState().errorCode, null);
-  assert.notEqual(store.getState().error, env.i18n.t('platforms.inUse'));
+  let failure;
+  await assert.rejects(() => store.getState().deletePlatform('p1'), error => { failure = error; return true; });
+  assert.equal(isPlatformInUse(failure), false);
+  assert.equal(store.getState().loadError, null);
   assert.deepEqual(store.getState().platforms.map(p => p.id), ['p1']);
 });

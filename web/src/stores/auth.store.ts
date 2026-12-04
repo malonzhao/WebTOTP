@@ -3,6 +3,9 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import i18n from '../i18n';
 import { authService, AuthService } from '../services/api/auth';
+import { tokenSubject } from '../services/api/token-storage';
+import { reportError } from '../utils/report-error';
+import { useUserPlatformsStore } from './user-platforms.store';
 
 /** 把登录 429 响应的 Retry-After 转成本地化的等待提示，无有效整数秒时返回 null。 */
 const throttledLoginMessage = (error: any): string | null => {
@@ -28,8 +31,10 @@ export const useAuthStore: any = create(
       error: null,
       tokens: null,
       user: null,
+      unavailable: false,
       updatePasswordLoading: false,
       updatePasswordError: null,
+      currentPasswordError: null,
       updatePasswordSuccess: false,
       updateUsernameLoading: false,
       updateUsernameError: null,
@@ -40,17 +45,53 @@ export const useAuthStore: any = create(
         try {
           const tokens = await authService.login(credentials);
           AuthService.setTokens(tokens);
+          let user = null;
+          try {
+            user = await authService.getCurrentUser();
+          } catch (error) {
+            reportError('Failed to load the profile after signing in', error);
+          }
+          const current = AuthService.getTokens();
+          if (!current) {
+            throw new Error('Session ended while signing in');
+          }
           set({
-            tokens,
+            tokens: current,
+            user,
+            unavailable: false,
             isAuthenticated: true,
             isLoading: false
           });
         } catch (error: any) {
+          reportError('Login failed', error);
           set({
             error: throttledLoginMessage(error) ?? (error.response?.data?.message || 'Login failed'),
             isLoading: false
           });
           throw error;
+        }
+      },
+
+      adoptTokens: async (tokens: any) => {
+        const previous = get().tokens?.accessToken;
+        if (previous === tokens.accessToken) {
+          return;
+        }
+        set({ tokens });
+        const before = previous ? tokenSubject(previous) : null;
+        const after = tokenSubject(tokens.accessToken);
+        if (before !== null && before === after) {
+          return;
+        }
+        set({ user: null });
+        void useUserPlatformsStore.getState().reloadUserPlatforms();
+        try {
+          const profile = await authService.getCurrentUser();
+          if (get().isAuthenticated) {
+            set({ user: profile });
+          }
+        } catch (error) {
+          reportError('Failed to load the profile for adopted tokens', error);
         }
       },
 
@@ -63,7 +104,7 @@ export const useAuthStore: any = create(
           const user = await authService.getCurrentUser();
           set({ user });
         } catch (error: any) {
-          console.error('Failed to load user data:', error);
+          reportError('Failed to load user data', error);
         }
       },
 
@@ -90,9 +131,14 @@ export const useAuthStore: any = create(
       },
 
       updatePassword: async (updatePasswordDto: any) => {
+        if (get().updatePasswordLoading || get().updatePasswordSuccess) {
+          return;
+        }
+        const visit = settingsDialogVisit;
         set({
           updatePasswordLoading: true,
           updatePasswordError: null,
+          currentPasswordError: null,
           updatePasswordSuccess: false,
         });
         try {
@@ -102,10 +148,15 @@ export const useAuthStore: any = create(
           set({
             tokens,
             updatePasswordLoading: false,
-            updatePasswordSuccess: true,
+            updatePasswordSuccess: visit === settingsDialogVisit,
           });
         } catch (error: any) {
-          set({
+          set(visit !== settingsDialogVisit ? {
+            updatePasswordLoading: false,
+          } : error?.response?.status === 401 ? {
+            currentPasswordError: i18n.t('auth.currentPasswordIncorrect'),
+            updatePasswordLoading: false,
+          } : {
             updatePasswordError: error.response?.data?.message || 'Password update failed',
             updatePasswordLoading: false,
           });
@@ -114,6 +165,10 @@ export const useAuthStore: any = create(
       },
 
       updateUsername: async (updateUsernameDto: any) => {
+        if (get().updateUsernameLoading || get().updateUsernameSuccess) {
+          return;
+        }
+        const visit = settingsDialogVisit;
         set({
           updateUsernameLoading: true,
           updateUsernameError: null,
@@ -126,17 +181,19 @@ export const useAuthStore: any = create(
             set({
               user: { ...currentState.user, username: updateUsernameDto.username },
               updateUsernameLoading: false,
-              updateUsernameSuccess: true,
+              updateUsernameSuccess: visit === settingsDialogVisit,
             });
           } else {
             set({
               updateUsernameLoading: false,
-              updateUsernameSuccess: true,
+              updateUsernameSuccess: visit === settingsDialogVisit,
             });
           }
         } catch (error: any) {
           set({
-            updateUsernameError: error.response?.data?.message || 'Username update failed',
+            updateUsernameError: visit === settingsDialogVisit
+              ? error.response?.data?.message || 'Username update failed'
+              : null,
             updateUsernameLoading: false,
           });
           throw error;
@@ -145,6 +202,7 @@ export const useAuthStore: any = create(
 
       clearUpdatePasswordState: () => set({
         updatePasswordError: null,
+        currentPasswordError: null,
         updatePasswordSuccess: false,
       }),
 
@@ -153,10 +211,22 @@ export const useAuthStore: any = create(
         updateUsernameSuccess: false,
       }),
 
+      resetSettingsDialog: () => {
+        settingsDialogVisit += 1;
+        set({
+          updatePasswordError: null,
+          currentPasswordError: null,
+          updatePasswordSuccess: false,
+          updateUsernameError: null,
+          updateUsernameSuccess: false,
+        });
+      },
+
       handleTokenExpired: () => {
         AuthService.clearTokens();
         set({
           isAuthenticated: false,
+          unavailable: false,
           tokens: null,
           user: null,
         });
@@ -171,7 +241,12 @@ export const useAuthStore: any = create(
     }
   )
 );
+/** 设置对话框已打开的次数。 */
+let settingsDialogVisit = 0;
+/** 进行中或已完成的启动会话校验。 */
 let authInitialization: Promise<void> | null = null;
+
+/** 启动时校验已存储的会话并据此设置认证状态。 */
 export const initializeAuthState = (): Promise<void> => {
   if (typeof window === 'undefined') {
     return Promise.resolve();
@@ -196,10 +271,17 @@ export const initializeAuthState = (): Promise<void> => {
       useAuthStore.setState({
         tokens,
         user,
+        unavailable: false,
         isAuthenticated: true
       });
-    } catch (e) {
-      console.error('Auth initialization failed:', e);
+    } catch (error) {
+      reportError('Auth initialization failed', error);
+      const tokens = AuthService.getTokens();
+      if (tokens) {
+        authInitialization = null;
+        useAuthStore.setState({ tokens, unavailable: true });
+        return;
+      }
       useAuthStore.getState().handleTokenExpired();
     }
   });

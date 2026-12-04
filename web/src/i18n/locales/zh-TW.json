@@ -28,7 +28,8 @@
     "ok": "確定",
     "settings": "設定",
     "profile": "个人资料",
-    "retry": "重試"
+    "retry": "重試",
+    "dismiss": "關閉"
   },
   "auth": {
     "login": "登入",
@@ -45,6 +46,7 @@
     "hide": "隱藏",
     "loginFailed": "登入失敗",
     "tooManyAttempts": "登入嘗試次數過多，請於 {{wait}}後重試。",
+    "serverUnavailable": "無法連線至伺服器。登入狀態已保留，請在伺服器恢復後重試。",
     "registerFailed": "註冊失敗",
     "passwordUpdatedSuccessfully": "密碼更新成功",
     "usernameUpdatedSuccessfully": "用戶名修改成功",
@@ -63,9 +65,11 @@
     "passwordRequirements": "必須包含至少8個字元，包括大寫字母、小寫字母、數字和特殊字元",
     "usernameRequirements": "用戶名長度為3-20個字元，只能包含字母、數字和下劃線",
     "currentPasswordRequired": "當前密碼不能為空",
+    "currentPasswordIncorrect": "當前密碼不正確",
     "newPasswordRequired": "新密碼不能為空",
     "confirmPasswordRequired": "請確認您的新密碼",
-    "passwordsDoNotMatch": "密碼不匹配"
+    "passwordsDoNotMatch": "密碼不匹配",
+    "newPasswordSameAsCurrent": "新密碼不能與目前密碼相同"
   },
   "dashboard": {
     "title": "OTP 管理平台",
@@ -106,7 +110,8 @@
     "clearSearch": "清除搜尋",
     "loadMore": "載入更多帳戶",
     "secretHint": "貼上平台兩步驟驗證設定提供的 Base32 金鑰，例如 JBSWY3DPEHPK3PXP。金鑰由字母 A–Z 與數字 2–7 組成，空格與連字號會自動移除。",
-    "deleteWarning": "此操作將從 WebTOTP 移除該帳戶及儲存的金鑰，此處將無法再提供驗證碼。刪除前請確認有其他驗證器或復原方式。"
+    "deleteWarning": "此操作將從 WebTOTP 移除該帳戶及儲存的金鑰，此處將無法再提供驗證碼。刪除前請確認有其他驗證器或復原方式。",
+    "codeUndecryptable": "驗證碼無法使用 · 無法解密已儲存的金鑰"
   },
   "platforms": {
     "platformManagement": "平台管理",

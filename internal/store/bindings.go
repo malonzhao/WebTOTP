@@ -86,6 +86,37 @@ func (db *DB) BindingByID(ctx context.Context, id string) (Binding, error) {
 	return b, nil
 }
 
+// BindingsByIDs 用一条查询读取 ids 中属于该用户的带平台绑定并按 id 索引，不存在或属于他人的 id 不出现在结果中。
+func (db *DB) BindingsByIDs(ctx context.Context, userID string, ids []string) (map[string]Binding, error) {
+	found := make(map[string]Binding, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+	args := make([]any, 0, len(ids)+1)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	args = append(args, userID)
+	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", ")
+	rows, err := db.sql.QueryContext(ctx,
+		bindingSelect+` WHERE b."id" IN (`+placeholders+`) AND b."userId" = ?`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("find bindings of user %q by ids: %w", userID, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		b, err := scanBinding(rows)
+		if err != nil {
+			return nil, fmt.Errorf("find bindings of user %q by ids: %w", userID, err)
+		}
+		found[b.ID] = b
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find bindings of user %q by ids: %w", userID, err)
+	}
+	return found, nil
+}
+
 // BindingByAccount 按用户、平台与账号名查询带平台的绑定，不存在时返回 ErrNotFound。
 func (db *DB) BindingByAccount(ctx context.Context, userID, platformID, accountName string) (Binding, error) {
 	b, err := scanBinding(db.sql.QueryRowContext(ctx,

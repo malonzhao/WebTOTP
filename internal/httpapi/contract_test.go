@@ -441,6 +441,7 @@ const (
 	literalSearch  = "totp-bindings “Search characters are literal”: % and _ in search match only themselves instead of acting as LIKE wildcards"
 	secretTooShort = "totp-bindings “Secret input is validated”: the empty secret has fewer than 16 Base32 characters after normalization and is rejected with 400"
 	notCreated     = "consequence of binding-create-empty-secret: no binding was created, so the code request for its id answers 404"
+	batchPartial   = "totp-bindings “Generate codes in batch”: the batch always answers 200 with items for the available bindings and an unavailable list of the other ids in request order, not_found for unknown and foreign ids alike and undecryptable for secrets that do not decrypt, so one bad binding no longer hides the other codes; the single-code endpoint keeps 404, 403, and 500"
 )
 
 // platformInUseBody 是删除仍被绑定引用的平台时的 409 响应体文本。
@@ -467,6 +468,19 @@ const unsupportedMediaTypeBody = `{"message":"Content-Type must be application/j
 
 // guardRejectionBody 是 bearer 鉴权失败时的响应体文本。
 const guardRejectionBody = `{"message":"Unauthorized","statusCode":401}`
+
+// batchCodesBody 返回批量验证码的期望响应体文本，items 为可用 id，unavailable 为 id 与原因交替的序列，token、serverTime 与 expiresAt 只比较类型。
+func batchCodesBody(items []string, unavailable ...string) string {
+	view := batchView{Items: []batchItemView{}, Unavailable: []batchUnavailableView{}}
+	for _, id := range items {
+		view.Items = append(view.Items, batchItemView{ID: id})
+	}
+	for i := 0; i+1 < len(unavailable); i += 2 {
+		view.Unavailable = append(view.Unavailable, batchUnavailableView{ID: unavailable[i], Reason: unavailable[i+1]})
+	}
+	b, _ := encodeJSON(view)
+	return string(b)
+}
 
 // expectedDiffs 是重放中允许且必须出现的全部差异，键为交互名。
 var expectedDiffs = map[string]expectedDiff{
@@ -538,6 +552,10 @@ var expectedDiffs = map[string]expectedDiff{
 	"bindings-search-my-percent-name":      {200, bindingPageBody, literalSearch},
 	"binding-create-empty-secret":          {400, validationBody(secretLengthMessage), secretTooShort},
 	"binding-otp-empty-secret":             {404, `{"message":"User platform not found","error":"Not Found","statusCode":404}`, notCreated},
+	"batch-own-three":                      {200, batchCodesBody([]string{adminOctocatID, adminGoogleID, adminAWSID}), batchPartial},
+	"batch-with-unknown":                   {200, batchCodesBody([]string{adminOctocatID}, unknownID, unavailableNotFound), batchPartial},
+	"batch-with-other-user":                {200, batchCodesBody([]string{adminOctocatID}, aliceSlackBindingID, unavailableNotFound), batchPartial},
+	"batch-undecryptable":                  {200, batchCodesBody(nil, bobUndecryptableID, unavailableUndecryptable), batchPartial},
 }
 
 // expectedPages 是 expectedDiffs 中响应体为 bindingPageBody 的交互所期望的绑定列表，键为交互名。

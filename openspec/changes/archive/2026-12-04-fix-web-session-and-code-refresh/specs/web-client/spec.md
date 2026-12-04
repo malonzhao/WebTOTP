@@ -1,0 +1,112 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Only a rejected refresh ends the session
+The web app SHALL end the session only when the refresh endpoint rejects the stored refresh token with status 401 or no refresh token is stored. When a request fails with 401 and a refresh succeeds, the app SHALL retry the request once and SHALL return a second failure to the caller without ending the session.
+
+#### Scenario: Wrong current password in the settings dialog
+- **WHEN** a signed-in user submits the password form with a wrong current password
+- **THEN** the dialog shows an error for the current password, and the user stays signed in with the account list unchanged
+
+#### Scenario: Expired access token
+- **WHEN** a request fails with 401 because the access token expired and the stored refresh token is valid
+- **THEN** the app obtains new tokens, the original request succeeds on retry, and the user notices nothing
+
+### Requirement: Transient failures keep the session
+The web app SHALL keep the stored session when startup validation or a token refresh fails because of a network error, a timeout, or a 5xx response, and SHALL let the user retry.
+
+#### Scenario: Server restarting during page load
+- **WHEN** the user opens the app while the server is unreachable and then the server becomes reachable
+- **THEN** the app shows that the server cannot be reached with a retry action, and after retrying the user is signed in without entering credentials
+
+### Requirement: Tabs share one session
+The web app SHALL apply a sign-out, token refresh, or password change made in one tab to every other open tab of the same origin. When a refresh fails with 401 after another tab has stored a newer refresh token, the app SHALL use the newer tokens instead of ending the session.
+
+#### Scenario: Sign-out in another tab
+- **WHEN** the user signs out in one tab while a second tab shows codes
+- **THEN** the second tab hides the codes and shows the sign-in page within one second
+
+#### Scenario: Two tabs refresh at once
+- **WHEN** two tabs receive 401 at the same time and both try to refresh with the same refresh token
+- **THEN** both tabs end up signed in with the tokens from the refresh that succeeded
+
+#### Scenario: Password changed in another tab
+- **WHEN** the user changes the password in one tab while a second tab shows codes
+- **THEN** the second tab keeps showing current codes without asking the user to sign in again
+
+### Requirement: The account list resets only when the user changes
+The web app SHALL load the signed-in user's profile as part of signing in, and SHALL clear the account list and codes only when the session ends or a different user signs in.
+
+#### Scenario: Opening settings after signing in
+- **WHEN** a user signs in and then opens and closes the settings dialog
+- **THEN** the account list and codes stay visible and "Load more" keeps working
+
+### Requirement: Codes stay current and recover from failures
+The web app SHALL request new codes for visible bindings when their codes expire, measured with a monotonic clock calibrated against the server time. It SHALL back off automatic requests after a failed request, SHALL remove bindings the server reports as not found, and SHALL mark bindings reported as undecryptable without retrying them.
+
+#### Scenario: Binding deleted on another device
+- **WHEN** a binding shown in the list is deleted on another device and the next code refresh reports it as not found
+- **THEN** that card disappears, and every other card keeps showing current codes
+
+#### Scenario: Wall clock moves backwards
+- **WHEN** the device clock is set back by one minute while codes are shown
+- **THEN** codes are still replaced when the server's 30-second period ends
+
+### Requirement: Errors are shown where they occur
+The web app SHALL show an error next to the operation that failed (list, load more, code refresh, or the dialog that submitted it), SHALL offer a retry that repeats that operation, and SHALL NOT clear one operation's error because another operation started.
+
+#### Scenario: Duplicate platform name in the binding dialog
+- **WHEN** the user creates a platform with an existing name inside the binding dialog
+- **THEN** the dialog shows the conflict, and no page-level "failed to load platforms" banner appears
+
+#### Scenario: List error survives a code refresh
+- **WHEN** loading more bindings fails and a code refresh happens afterwards
+- **THEN** the load-more error stays visible until the user retries or dismisses it
+
+### Requirement: The settings dialog starts clean
+The settings dialog SHALL open without success or error messages from an earlier visit, and SHALL NOT submit a form again while its request is pending or after it succeeded, until the dialog is opened again.
+
+#### Scenario: Reopening after a quick close
+- **WHEN** the user changes the username, closes the dialog within two seconds, and opens it again
+- **THEN** no success message is shown and the dialog stays open
+
+#### Scenario: Double submission
+- **WHEN** the user activates "Update password" twice while the first request is pending
+- **THEN** only one request is sent
+
+### Requirement: Each binding appears once
+The web app SHALL show each binding at most once while paging, SHALL offer "Load more" only when the last response reported more items, and SHALL show platforms in the order the API returns them.
+
+#### Scenario: Binding added elsewhere before loading more
+- **WHEN** a binding is created on another device and the user then loads the next page
+- **THEN** no binding appears twice in the list
+
+#### Scenario: First load failed
+- **WHEN** the first page of bindings fails to load
+- **THEN** no "Load more" button is shown, and the error offers a retry of the first page
+
+### Requirement: Copying a code works without a secure context
+The web app SHALL copy the six-digit code without spaces when the user activates the copy action, using the Clipboard API when available and a selection-based copy otherwise. A manual text selection of a displayed code SHALL also yield the digits without a space.
+
+#### Scenario: Plain-HTTP deployment
+- **WHEN** the app is opened over `http://` from another device on the LAN and the user copies a code
+- **THEN** the clipboard contains the six digits without a space
+
+### Requirement: Client-side validation accepts what the API accepts
+The login form SHALL require only non-empty values. The password form SHALL accept any non-alphanumeric character as a special character and SHALL reject a new password equal to the current one before submitting.
+
+#### Scenario: Short legacy password
+- **WHEN** a user whose password has fewer than 8 characters signs in through the web app
+- **THEN** the form submits and the user is signed in
+
+#### Scenario: Special character outside the earlier list
+- **WHEN** a user sets the new password `Abcdefg1#`
+- **THEN** the form does not report a missing special character
+
+### Requirement: Diagnostics do not expose credentials
+The web app SHALL NOT write request bodies, passwords, tokens, or authorization headers to the browser console.
+
+#### Scenario: Failed login
+- **WHEN** a login fails and the browser console is open
+- **THEN** any console entry contains at most the method, path, and status, and not the password

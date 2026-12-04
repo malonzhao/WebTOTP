@@ -138,20 +138,25 @@ func (s *server) deleteBinding(w http.ResponseWriter, r *http.Request, user stor
 
 // singleCode 返回一个绑定当前的验证码及其有效期。
 func (s *server) singleCode(w http.ResponseWriter, r *http.Request, user store.User) error {
-	batch, err := s.codes(r.Context(), []string{r.PathValue("id")}, user.ID)
+	b, err := s.ownedBinding(r.Context(), r.PathValue("id"), user.ID)
 	if err != nil {
 		return err
 	}
+	secret, err := s.box.Decrypt(b.EncryptedSecret)
+	if err != nil {
+		return fmt.Errorf("decrypt secret of binding %q: %w", b.ID, err)
+	}
+	serverTime, expiresAt, at := s.codeInstant()
 	s.writeJSON(w, r, http.StatusOK, codeView{
-		Token:      batch.Items[0].Token,
-		ExpiresIn:  ceilDiv(batch.ExpiresAt-batch.ServerTime, 1000),
-		ServerTime: batch.ServerTime,
-		ExpiresAt:  batch.ExpiresAt,
+		Token:      totp.Code(secret, at),
+		ExpiresIn:  ceilDiv(expiresAt-serverTime, 1000),
+		ServerTime: serverTime,
+		ExpiresAt:  expiresAt,
 	})
 	return nil
 }
 
-// batchCodes 按请求顺序返回多个绑定在同一时刻的验证码。
+// batchCodes 按请求顺序返回多个绑定在同一时刻的验证码，以及不存在、属于他人或无法解密而不可用的 id。
 func (s *server) batchCodes(w http.ResponseWriter, r *http.Request, user store.User) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -161,43 +166,45 @@ func (s *server) batchCodes(w http.ResponseWriter, r *http.Request, user store.U
 	if err != nil {
 		return err
 	}
-	batch, err := s.codes(r.Context(), ids, user.ID)
+	bindings, err := s.store.BindingsByIDs(r.Context(), user.ID, ids)
 	if err != nil {
-		return err
+		return fmt.Errorf("batch codes: %w", err)
 	}
-	s.writeJSON(w, r, http.StatusOK, batch)
+	secrets := make(map[string]string, len(bindings))
+	view := batchView{Items: []batchItemView{}, Unavailable: []batchUnavailableView{}}
+	for _, id := range ids {
+		b, ok := bindings[id]
+		if !ok {
+			continue
+		}
+		secret, err := s.box.Decrypt(b.EncryptedSecret)
+		if err != nil {
+			s.logger.Warn("binding secret cannot be decrypted", "binding_id", b.ID, "error", err)
+			continue
+		}
+		secrets[id] = secret
+	}
+	serverTime, expiresAt, at := s.codeInstant()
+	view.ServerTime, view.ExpiresAt = serverTime, expiresAt
+	for _, id := range ids {
+		if secret, ok := secrets[id]; ok {
+			view.Items = append(view.Items, batchItemView{ID: id, Token: totp.Code(secret, at)})
+			continue
+		}
+		reason := unavailableNotFound
+		if _, ok := bindings[id]; ok {
+			reason = unavailableUndecryptable
+		}
+		view.Unavailable = append(view.Unavailable, batchUnavailableView{ID: id, Reason: reason})
+	}
+	s.writeJSON(w, r, http.StatusOK, view)
 	return nil
 }
 
-// codes 先按顺序检查全部绑定的归属，再解密全部 secret，最后只采样一次时钟计算所有验证码。
-func (s *server) codes(ctx context.Context, ids []string, userID string) (batchView, error) {
-	bindings := make([]store.Binding, len(ids))
-	for i, id := range ids {
-		b, err := s.ownedBinding(ctx, id, userID)
-		if err != nil {
-			return batchView{}, err
-		}
-		bindings[i] = b
-	}
-	secrets := make([]string, len(bindings))
-	for i, b := range bindings {
-		secret, err := s.box.Decrypt(b.EncryptedSecret)
-		if err != nil {
-			return batchView{}, fmt.Errorf("decrypt secret of binding %q: %w", b.ID, err)
-		}
-		secrets[i] = secret
-	}
+// codeInstant 采样一次时钟，返回 serverTime、当前时间步结束的 expiresAt（均为 Unix 毫秒）及对应的时刻。
+func (s *server) codeInstant() (int64, int64, time.Time) {
 	serverTime := s.now().UnixMilli()
-	at := time.UnixMilli(serverTime)
-	view := batchView{
-		Items:      make([]batchItemView, len(ids)),
-		ServerTime: serverTime,
-		ExpiresAt:  (floorDiv(serverTime, totp.StepMillis) + 1) * totp.StepMillis,
-	}
-	for i, id := range ids {
-		view.Items[i] = batchItemView{ID: id, Token: totp.Code(secrets[i], at)}
-	}
-	return view, nil
+	return serverTime, (floorDiv(serverTime, totp.StepMillis) + 1) * totp.StepMillis, time.UnixMilli(serverTime)
 }
 
 // ownedBinding 读取绑定并确认属于该用户，不存在时返回 404，属于别人时返回 403。

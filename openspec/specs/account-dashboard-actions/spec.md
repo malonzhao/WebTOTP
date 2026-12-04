@@ -45,10 +45,10 @@ The dashboard SHALL NOT render an "Add account" button beside the page heading o
 - **THEN** the no-results state shows the "Clear search" button, and activating it clears the query
 
 ### Requirement: Refresh all loaded codes
-Activating "Refresh all codes" SHALL request code refresh for every account currently loaded on the dashboard, including accounts appended by "Load more", as one action. The existing refresh rules SHALL apply. A code that is still within its validity window SHALL NOT be replaced. Overlapping requests SHALL be shared. A failed refresh SHALL keep the existing error message and retry back-off.
+Activating "Refresh all codes" SHALL request code refresh, as one action, for every account currently loaded on the dashboard, including accounts appended by "Load more". The existing refresh rules SHALL apply: a code within its validity window SHALL NOT be replaced, and overlapping requests SHALL be shared. Activation SHALL NOT wait for the back-off that follows a failed refresh. A failed refresh SHALL keep the existing error message and automatic retry back-off.
 
 #### Scenario: Expired codes refresh together
-- **GIVEN** several loaded accounts whose codes have expired or are unavailable
+- **GIVEN** several loaded accounts whose codes have expired or failed to load
 - **WHEN** the user activates "Refresh all codes"
 - **THEN** new codes are requested for those accounts and shown on their cards with a new countdown
 
@@ -65,6 +65,16 @@ Activating "Refresh all codes" SHALL request code refresh for every account curr
 #### Scenario: Refresh failure keeps existing handling
 - **WHEN** a refresh triggered by "Refresh all codes" fails
 - **THEN** the existing code-generation error is shown and automatic retry follows the existing back-off
+
+#### Scenario: Activation during the back-off
+- **GIVEN** a code refresh failed and automatic retries are waiting for the back-off to end
+- **WHEN** the user activates "Refresh all codes"
+- **THEN** codes are requested immediately for the loaded accounts that have no valid code
+
+#### Scenario: Undecryptable accounts are not requested
+- **GIVEN** the server reported a loaded account as undecryptable and its card shows it as unavailable
+- **WHEN** the user activates "Refresh all codes"
+- **THEN** no code is requested for that account until the account list reloads
 
 ### Requirement: Refresh button availability and busy state
 "Refresh all codes" SHALL be marked unavailable when no accounts are loaded. It SHALL show a busy indication while a refresh the user started is pending, and activation SHALL have no effect while it is unavailable or busy. In both states the button SHALL stay focusable and expose its unavailable state to assistive technology.

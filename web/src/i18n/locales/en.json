@@ -28,7 +28,8 @@
     "ok": "OK",
     "settings": "Settings",
     "profile": "个人资料",
-    "retry": "Retry"
+    "retry": "Retry",
+    "dismiss": "Dismiss"
   },
   "auth": {
     "login": "Login",
@@ -45,6 +46,7 @@
     "hide": "Hide",
     "loginFailed": "Login failed",
     "tooManyAttempts": "Too many login attempts. Please try again in {{wait}}.",
+    "serverUnavailable": "The server cannot be reached. You are still signed in; retry when the server is available.",
     "registerFailed": "Registration failed",
     "passwordUpdatedSuccessfully": "Password updated successfully",
     "usernameUpdatedSuccessfully": "Username updated successfully",
@@ -63,9 +65,11 @@
     "passwordRequirements": "Must contain at least 8 characters, including uppercase, lowercase, number, and special character",
     "usernameRequirements": "Username must be 3-20 characters and can only contain letters, numbers, and underscores",
     "currentPasswordRequired": "Current password is required",
+    "currentPasswordIncorrect": "Current password is incorrect",
     "newPasswordRequired": "New password is required",
     "confirmPasswordRequired": "Please confirm your new password",
-    "passwordsDoNotMatch": "Passwords do not match"
+    "passwordsDoNotMatch": "Passwords do not match",
+    "newPasswordSameAsCurrent": "New password must differ from the current password"
   },
   "dashboard": {
     "title": "OTP Management Platform",
@@ -108,7 +112,8 @@
     "clearSearch": "Clear search",
     "loadMore": "Load more accounts",
     "secretHint": "Paste the Base32 setup key from the platform’s two-factor authentication settings (for example, JBSWY3DPEHPK3PXP). It uses the letters A–Z and the digits 2–7; spaces and hyphens are removed automatically.",
-    "deleteWarning": "This removes the account and its saved key from WebTOTP. Codes will no longer be available here. Make sure you have another authenticator or recovery method before deleting."
+    "deleteWarning": "This removes the account and its saved key from WebTOTP. Codes will no longer be available here. Make sure you have another authenticator or recovery method before deleting.",
+    "codeUndecryptable": "Code unavailable · the stored secret cannot be decrypted"
   },
   "platforms": {
     "platformManagement": "Platform Management",
