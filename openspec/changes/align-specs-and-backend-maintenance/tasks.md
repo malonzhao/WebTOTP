@@ -21,8 +21,8 @@
 
 ## 5. Integration checks and pull request
 
-- [ ] 5.1 Run `make lint`, `make test`, `go test -race ./...`, `make build`, and `openspec validate align-specs-and-backend-maintenance --strict` on the final local head. Verify that all pass and record the head SHA.
-- [ ] 5.2 Run `bin/webtotp` on a copy of `testdata/legacy.db` in which one binding's and one platform's `createdAt` are rewritten as text for an earlier instant (all rows of `legacy.db` store integers), and confirm in the browser that bindings and platforms appear in chronological order and that signing in, adding, and deleting work. Record the observations.
+- [x] 5.1 Run `make lint`, `make test`, `go test -race ./...`, `make build`, and `openspec validate align-specs-and-backend-maintenance --strict` on the final local head. Verify that all pass and record the head SHA.
+- [x] 5.2 Run `bin/webtotp` on a copy of `testdata/legacy.db` in which one binding's and one platform's `createdAt` are rewritten as text for an earlier instant (all rows of `legacy.db` store integers), and confirm in the browser that bindings and platforms appear in chronological order and that signing in, adding, and deleting work. Record the observations.
 - [ ] 5.3 After the user confirms the push, push `fix/align-specs-and-backend-maintenance` based on the verified stable `main`, open a PR with `gh` whose body records the background, scope, base and head SHAs, the evidence from groups 1–5, and remaining limitations. Verify that PR CI `validate` passes on that head.
 
 ## Workflow follow-up
