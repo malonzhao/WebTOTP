@@ -17,7 +17,7 @@
 
 ## 4. Lifecycle tests
 
-- [ ] 4.1 Add the listener hook and an injectable shutdown timeout, and add the three in-process lifecycle tests from design decision 7; the subprocess tests keep `freePort`. Verify with `go test -race -count=5 ./cmd/webtotp/...`.
+- [x] 4.1 Add the listener hook and an injectable shutdown timeout, and add the three in-process lifecycle tests from design decision 7; the subprocess tests keep `freePort`. Verify with `go test -race -count=5 ./cmd/webtotp/...`.
 
 ## 5. Integration checks and pull request
 
