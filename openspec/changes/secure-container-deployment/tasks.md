@@ -24,7 +24,7 @@
 ## 5. Integration checks and pull request
 
 - [x] 5.1 Run `make lint`, `make test`, `make build`, a local image build, and `openspec validate secure-container-deployment --strict` on the final local head. Verify that all pass and record the head SHA.
-- [ ] 5.2 After the user confirms the push, push `feat/secure-container-deployment` based on the verified stable `main`, open a PR with `gh` whose body records the background, scope, base and head SHAs, the evidence from groups 1–5, and remaining limitations. Verify that PR CI, including the image job, passes on that head.
+- [x] 5.2 After the user confirms the push, push `feat/secure-container-deployment` based on the verified stable `main`, open a PR with `gh` whose body records the background, scope, base and head SHAs, the evidence from groups 1–5, and remaining limitations. Verify that PR CI, including the image job, passes on that head.
 
 ## Workflow follow-up
 
