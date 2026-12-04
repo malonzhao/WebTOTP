@@ -57,7 +57,7 @@ The image sets `ENV WEBTOTP_RUN_AS=65532:65532`. After resolving the database pa
 
 Only those files are changed, not a recursive walk, so a user who mounted a larger directory by mistake does not have unrelated files changed. A file that is a symbolic link is not followed.
 
-The final image stage gets `/root` with mode `0711` and `/root/.otp` owned by 65532 by copying a prepared directory tree from the build stage (`COPY --from=build --chown=... /rootfs/ /`). A new named volume is then initialized with the right owner. A task verifies the resulting modes, because the outcome depends on how the builder applies metadata to the existing `/root`; if it does not, the server changes `/root` to `0711` itself during the drop, which is safe inside the container's own filesystem.
+The final image stage gets `/root` with mode `0711` and `/root/.otp` owned by 65532 by copying a prepared directory tree from the build stage: the build stage creates `/rootfs/root` (root, `0711`) and `/rootfs/root/.otp` (65532, `0700`), and the final stage copies it with `COPY --from=build /rootfs/ /`, which keeps those owners and modes. Copying onto `/root` itself, or passing `--chown` for the whole tree, does not work: BuildKit leaves the metadata of an existing destination directory unchanged, and `--chown` would also give `/root` to 65532. A new named volume is then initialized with the right owner. A task verifies the resulting modes in the exported image filesystem.
 
 Alternatives considered:
 - **Set `USER 65532` in the image and document a `chown` step**: upgrades through `:latest` would fail until users act. Rejected (decided with the user).

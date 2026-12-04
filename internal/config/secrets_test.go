@@ -15,6 +15,7 @@ import (
 // exampleFiles 是相对仓库根目录、会被扫描密钥赋值的示例与文档文件。
 var exampleFiles = []string{
 	"docker/docker-compose.yaml",
+	"docker/.env.example",
 	".env.example",
 	"web/.env.example",
 	"README.md",

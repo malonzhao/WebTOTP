@@ -11,18 +11,26 @@ RUN npm run build
 FROM golang:1.27-alpine AS build
 ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /src
+RUN mkdir -p /rootfs/root/.otp \
+    && chmod 0711 /rootfs/root \
+    && chmod 0700 /rootfs/root/.otp \
+    && chown 65532:65532 /rootfs/root/.otp
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd cmd
 COPY internal internal
 COPY --from=web /web/dist/ internal/webui/bundle/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/webtotp ./cmd/webtotp
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/webtotp ./cmd/webtotp
 
-# 运行阶段：以 root 运行可执行文件的最小镜像。
+# 运行阶段：以 root 启动、由可执行文件自行降权到 65532 运行的最小镜像。
 FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/webtotp /usr/local/bin/webtotp
+COPY --from=build /rootfs/ /
 ENV HOME=/root
 ENV DATABASE_URL=file:/root/.otp/otp.db
 ENV JWT_EXPIRES_IN=1800s
+ENV WEBTOTP_RUN_AS=65532:65532
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/local/bin/webtotp", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/webtotp"]
