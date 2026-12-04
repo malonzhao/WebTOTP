@@ -489,14 +489,14 @@ export default function Dashboard() {
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
                   <p
-                    className={`inline-flex select-text gap-x-[0.35em] whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-blue-700 dark:text-blue-300"}`}
+                    className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-blue-700 dark:text-blue-300"}`}
                     role={seconds && token ? "img" : undefined}
                     aria-label={seconds && token ? token : undefined}
                   >
                     {seconds && token ? (
                       <>
                         <span>{token.slice(0, 3)}</span>
-                        <span>{token.slice(3)}</span>
+                        <span className="ml-[0.35em]">{token.slice(3)}</span>
                       </>
                     ) : (
                       "— — —"

@@ -34,7 +34,7 @@ Each banner is an `.error-message` with `role="alert"`, a specific message, and 
 
 ## 4. Two-span code display
 
-- The six digits render as `<span>123</span><span>456</span>` inside the existing `font-mono text-3xl tabular-nums` element, with the gap provided by `gap-x-[0.35em]` on an `inline-flex` container instead of a literal space, so a manual selection copies six digits.
+- The six digits render as `<span>123</span><span>456</span>` inside the existing `font-mono text-3xl tabular-nums` element, with the gap provided by a `0.35em` left margin on the second span instead of a literal space. The container stays inline rather than flex, because flex items are blockified and a selection across them gains a line break; this way a manual selection copies six digits.
 - The container gets `aria-label` with the digits only when a code is shown; the placeholder stays "— — —".
 - The copy button continues to announce "Copied" through the existing polite status region, and "Copy failed" when both the Clipboard API and the fallback fail.
 
