@@ -35,7 +35,7 @@
 
 - [x] 5.1 Change the API header set to `frame-ancestors 'none'` and `X-Frame-Options: DENY`, and add the web header set from design decision 7 to every `internal/webui` response, including errors. Verify with `go test ./internal/webui/... ./internal/httpapi/...` asserting the exact header values.
 - [x] 5.2 Answer 404 for paths with a segment starting with `.` and for missing files under `/assets/`. Verify with webui tests for `/.env` in a `WEB_DIR`, `/assets/missing.js`, and an unchanged deep-link fallback.
-- [ ] 5.3 Move the theme script from `web/index.html` to `web/public/theme-init.js`, loaded synchronously in `<head>`. Verify with `npm --prefix web run build` that `dist/index.html` contains no inline script, and in the browser check of 8.2 that the theme does not flash.
+- [x] 5.3 Move the theme script from `web/index.html` to `web/public/theme-init.js`, loaded synchronously in `<head>`. Verify with `npm --prefix web run build` that `dist/index.html` contains no inline script, and in the browser check of 8.2 that the theme does not flash.
 
 ## 6. Key rotation
 
@@ -51,8 +51,8 @@
 ## 8. Integration checks and pull request
 
 - [ ] 8.1 Run `make lint`, `make test`, `go test -race ./...`, `make build`, and `openspec validate harden-authentication-and-secrets --strict` on the final local head. Verify that all pass and record the head SHA.
-- [ ] 8.2 Browser acceptance against `bin/webtotp` with a fresh data directory, opened through the LAN IP over plain HTTP: the generated password from the log signs in; six wrong passwords show the localized throttle message; a password change keeps the session while a second browser profile is signed out; logout makes a copied access token fail; the console shows no CSP violations in light and dark themes; an `iframe` on another origin is refused. Record the observations.
-- [ ] 8.3 Upgrade acceptance: start the branch build on copies of `testdata/legacy.db` and of a database last written by v1.2.0, with published secrets. Verify that both start with warnings, that users sign in again with existing passwords, and that every code matches the earlier release. Record the output.
+- [x] 8.2 Browser acceptance against `bin/webtotp` with a fresh data directory, opened through the LAN IP over plain HTTP: the generated password from the log signs in; six wrong passwords show the localized throttle message; a password change keeps the session while a second browser profile is signed out; logout makes a copied access token fail; the console shows no CSP violations in light and dark themes; an `iframe` on another origin is refused. Record the observations.
+- [x] 8.3 Upgrade acceptance: start the branch build on copies of `testdata/legacy.db` and of a database last written by v1.2.0, with published secrets. Verify that both start with warnings, that users sign in again with existing passwords, and that every code matches the earlier release. Record the output.
 - [ ] 8.4 Dispatch a fresh-context `reviewer` with this change's proposal, specs, and design against the branch diff, and resolve each finding or record why it does not apply.
 - [ ] 8.5 After the user confirms the push, push `feat/harden-authentication-and-secrets` from the verified stable `main` base, open a PR with `gh` whose body records the background, scope, base and head SHAs, acceptance evidence from groups 1–8, and remaining limitations. Verify that PR CI `validate` passes on that head.
 
