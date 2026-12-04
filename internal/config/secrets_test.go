@@ -22,7 +22,7 @@ var exampleFiles = []string{
 }
 
 // scannedSecretVariables 是扫描示例文件时关心的变量名。
-const scannedSecretVariables = `ENCRYPTION_KEY|JWT_SECRET|JWT_REFRESH_SECRET|ADMIN_PASSWORD`
+const scannedSecretVariables = `ENCRYPTION_KEY|NEW_ENCRYPTION_KEY|JWT_SECRET|JWT_REFRESH_SECRET|ADMIN_PASSWORD`
 
 // envAssignmentPattern 匹配行内任意位置的 KEY=value 写法，含 `- KEY=`、`-e KEY=`、`ENV KEY=` 与带引号的键。
 var envAssignmentPattern = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])["']?(` + scannedSecretVariables + `)["']?[ \t]*=[ \t]*(.*)$`)
@@ -93,6 +93,11 @@ func TestScanSecretAssignments(t *testing.T) {
 		"NEW_ENCRYPTION_KEY_SUFFIX=not-scanned",
 		"MY_JWT_SECRET=not-scanned",
 		"JWT_EXPIRES_IN=1800s",
+		"NEW_ENCRYPTION_KEY=new-env-value",
+		"  -e NEW_ENCRYPTION_KEY=new-docker-run-value \\",
+		"      NEW_ENCRYPTION_KEY: new-yaml-value",
+		`docker compose run --rm -e NEW_ENCRYPTION_KEY="$NEW_KEY" webtotp rotate-key`,
+		"OLD_NEW_ENCRYPTION_KEY=not-scanned",
 	}, "\n")
 	want := []secretAssignment{
 		{1, "ENCRYPTION_KEY", "plain-env-value"},
@@ -104,13 +109,16 @@ func TestScanSecretAssignments(t *testing.T) {
 		{7, "JWT_SECRET", "quoted-key-value"},
 		{8, "JWT_REFRESH_SECRET", "exported-value"},
 		{9, "ADMIN_PASSWORD", "inline-code"},
+		{19, "NEW_ENCRYPTION_KEY", "new-env-value"},
+		{20, "NEW_ENCRYPTION_KEY", "new-docker-run-value"},
+		{21, "NEW_ENCRYPTION_KEY", "new-yaml-value"},
 	}
 	if got := scanSecretAssignments(content); !reflect.DeepEqual(got, want) {
 		t.Fatalf("scanSecretAssignments =\n %v\nwant\n %v", got, want)
 	}
 }
 
-// TestPublishedSecretsCoverExamples 确认示例与文档文件中的每个密钥赋值都在 PublishedSecrets 中。
+// TestPublishedSecretsCoverExamples 确认示例与文档文件中的每个密钥赋值都在 PublishedSecrets 中，且没有给 ADMIN_PASSWORD 赋任何值。
 func TestPublishedSecretsCoverExamples(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, name := range exampleFiles {
@@ -119,6 +127,10 @@ func TestPublishedSecretsCoverExamples(t *testing.T) {
 			t.Fatalf("read %s: %v", name, err)
 		}
 		for _, a := range scanSecretAssignments(string(data)) {
+			if a.variable == "ADMIN_PASSWORD" {
+				t.Errorf("%s:%d assigns ADMIN_PASSWORD a value; examples must leave it unset because the server does not reject published administrator passwords", name, a.line)
+				continue
+			}
 			if !IsPublishedSecret(a.value) {
 				t.Errorf("%s:%d assigns %s a value that is not in config.PublishedSecrets", name, a.line, a.variable)
 			}

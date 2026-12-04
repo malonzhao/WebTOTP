@@ -23,9 +23,6 @@ const PlaceholderJWTSecret = "CHANGE_ME_JWT_SECRET_AT_LEAST_32_BYTES"
 // PlaceholderJWTRefreshSecret 是示例文件中 JWT_REFRESH_SECRET 的占位值。
 const PlaceholderJWTRefreshSecret = "CHANGE_ME_JWT_REFRESH_SECRET_AT_LEAST_32_BYTES"
 
-// PlaceholderAdminPassword 是示例文件中 ADMIN_PASSWORD 的占位值。
-const PlaceholderAdminPassword = "CHANGE_ME_ADMIN_PASSWORD"
-
 // PublishedSecrets 是本仓库示例与文档中出现过的全部密钥取值，以及早期版本内置的 refresh 回退值。
 var PublishedSecrets = []string{
 	"abcdefghijklmnopqrstuvwxyz123456",
@@ -39,7 +36,6 @@ var PublishedSecrets = []string{
 	PlaceholderEncryptionKey,
 	PlaceholderJWTSecret,
 	PlaceholderJWTRefreshSecret,
-	PlaceholderAdminPassword,
 }
 
 // IsPublishedSecret 判断 value 是否是 PublishedSecrets 中的某个公开值。

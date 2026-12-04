@@ -133,8 +133,9 @@ jobs:
 
           docker run -d --name "$name" -p 127.0.0.1:8080:8080 \
             -e ENCRYPTION_KEY=ci-smoke-test-encryption-key-032 \
-            -e JWT_SECRET=ci-smoke-access-secret \
-            -e JWT_REFRESH_SECRET=ci-smoke-refresh-secret \
+            -e JWT_SECRET=ci-smoke-access-token-signing-secret-0001 \
+            -e JWT_REFRESH_SECRET=ci-smoke-refresh-token-signing-secret-0001 \
+            -e ADMIN_PASSWORD=ci-smoke-admin-password \
             "$IMAGE" > /dev/null
 
           deadline=$((SECONDS + 60))
@@ -149,7 +150,7 @@ jobs:
           grep -qi '<!doctype html' "$body" || fail 'GET / did not return an HTML document'
 
           result=$(curl -sS -o "$body" -w '%{http_code} %{content_type}' --max-time 10 \
-            -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' \
+            -H 'Content-Type: application/json' -d '{"username":"admin","password":"ci-smoke-admin-password"}' \
             "$base/api/auth/login") || fail 'Login request failed'
           [[ "$result" == '200 application/json'* ]] || fail "Login returned '$result'"
           jq -e '.accessToken | type == "string" and length > 0' "$body" > /dev/null || fail 'Login response has no accessToken'
