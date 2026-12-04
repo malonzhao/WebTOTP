@@ -528,6 +528,9 @@ var sessionEnds = map[string]sessionEnd{
 	},
 }
 
+// limiterReset 是重放在每条交互前清空登录限流记录的有意差异说明。
+const limiterReset = "user-auth “Login attempts are throttled”: the recording posts more wrong passwords for admin and from one address than the thresholds allow, so without clearing the limiter login-lang-zh and the later failed logins, and then relogin-first, would answer 429 where v1.1.0 answered 401 or 200; the replay clears the limiter before every exchange to compare each exchange with v1.1.0 on its own, and login_protection_test.go covers the throttling itself"
+
 // replayRequest 向重放服务器发送一个不在录制中的请求，token 非空时带上 bearer 头。
 func replayRequest(t *testing.T, client *http.Client, method, url, token, body string) replayResult {
 	t.Helper()
@@ -653,7 +656,7 @@ func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars m
 	return replayResult{status: resp.StatusCode, header: resp.Header, body: string(data)}
 }
 
-// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，每条交互前清空登录限流记录，差异必须且只能是 expectedDiffs、intendedHeaderChanges、intendedClaimAdditions 与 sessionEnds 中声明的；声明了差异的交互不提供捕获。
+// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs、intendedHeaderChanges、intendedClaimAdditions、sessionEnds 与 limiterReset 中声明的；声明了差异的交互不提供捕获。
 func TestContractReplay(t *testing.T) {
 	cf := loadContract(t)
 	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
@@ -669,8 +672,12 @@ func TestContractReplay(t *testing.T) {
 	claimsChecked := 0
 	var summary []string
 	exact := 0
+	failedLogins := 0
 	for _, ex := range cf.Exchanges {
 		seen[ex.Name] = true
+		if ex.Request.Path == "/api/auth/login" && ex.Response.Status == http.StatusUnauthorized {
+			failedLogins++
+		}
 		env.server.limiter.reset()
 		env.clock.Advance(time.Duration(ex.WaitBeforeMs)*time.Millisecond + replayStep)
 		got := send(t, client, srv.URL, ex, vars)
@@ -762,6 +769,10 @@ func TestContractReplay(t *testing.T) {
 	if claimsChecked == 0 {
 		t.Errorf("no recorded token was compared with an issued one")
 	}
+	if failedLogins <= usernameFailureThreshold {
+		t.Errorf("limiter reset declared but the recording has only %d failed logins", failedLogins)
+	}
+	summary = append(summary, fmt.Sprintf("%-40s cleared before each exchange; %d recorded logins answer 401  %s", "login limiter", failedLogins, limiterReset))
 	for _, k := range slices.Sorted(maps.Keys(intendedClaimAdditions)) {
 		reason := intendedClaimAdditions[k]
 		summary = append(summary, fmt.Sprintf("%-40s added to %d issued tokens  %s", "claim "+k, claimsChecked, reason))

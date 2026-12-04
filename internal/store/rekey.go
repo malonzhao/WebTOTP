@@ -16,7 +16,7 @@ type BindingSecret struct {
 	EncryptedSecret string
 }
 
-// RewriteBindingSecrets 在一个事务里按 rowid 顺序读出全部绑定的密文交给 rewrite，再把其返回的等长新密文逐条写回并把 updatedAt 设为当前时间，rewrite 或写入出错时回滚而不改任何记录，返回写回的条数。
+// RewriteBindingSecrets 在一个事务里用 rewrite 返回的新密文替换全部绑定的密文并刷新 updatedAt，出错时不改任何记录，返回写回的条数。
 func (db *DB) RewriteBindingSecrets(ctx context.Context, rewrite func([]BindingSecret) ([]string, error)) (int, error) {
 	var n int
 	err := db.inTx(ctx, func(tx *sql.Tx) error {

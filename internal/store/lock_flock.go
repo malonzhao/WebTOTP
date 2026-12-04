@@ -11,7 +11,7 @@ import (
 	"syscall"
 )
 
-// LockDatabase 对数据库文件 path 的锁文件取排他、非阻塞的 flock，必要时以 0700 创建父目录、以 0600 创建锁文件，锁被占用时返回包装 ErrDatabaseLocked 的错误，返回的 unlock 可重复调用。
+// LockDatabase 以 <path>.lock 上非阻塞的排他 flock 取得数据库的进程间锁，锁已被占用时返回包装 ErrDatabaseLocked 的错误，返回的 unlock 可重复调用。
 func LockDatabase(path string) (unlock func() error, err error) {
 	abs, err := filepath.Abs(LockPath(path))
 	if err != nil {
@@ -20,7 +20,7 @@ func LockDatabase(path string) (unlock func() error, err error) {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, fmt.Errorf("lock database: create parent directory of %q: %w", abs, err)
 	}
-	f, err := os.OpenFile(abs, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(abs, os.O_RDONLY|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, fmt.Errorf("lock database: %w", err)
 	}

@@ -5,10 +5,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
-	"encoding/json"
-	"io"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,28 +20,11 @@ import (
 	"github.com/malonzhao/WebTOTP/internal/totp"
 )
 
-// goldenFixture 是 testdata/golden.json 的位置。
-const goldenFixture = "../../testdata/golden.json"
-
-// legacyUserPasswords 是 legacy.db 中可登录用户的密码。
-var legacyUserPasswords = map[string]string{
-	"admin": legacyAdminPassword,
-	"alice": "alice-pass-1",
-}
-
 // codeInstants 是比较轮换前后验证码时使用的固定时刻。
 var codeInstants = []time.Time{
 	time.UnixMilli(1_700_000_000_000),
 	time.UnixMilli(1_700_000_010_000),
 	time.UnixMilli(2_000_000_000_000),
-}
-
-// goldenBinding 是 golden.json 中记录的一个 legacy.db 绑定。
-type goldenBinding struct {
-	ID          string `json:"id"`
-	Username    string `json:"username"`
-	Secret      string `json:"secret"`
-	Decryptable bool   `json:"decryptable"`
 }
 
 // bindingRow 是 user_platforms 中与轮换相关的列，时间列保留 quote() 后的存储形式。
@@ -53,36 +33,6 @@ type bindingRow struct {
 	CreatedAt       string
 	UpdatedAt       string
 	UpdatedAtMillis int64
-}
-
-// loadGoldenBindings 读取 golden.json 中的 legacy.db 绑定。
-func loadGoldenBindings(t *testing.T) []goldenBinding {
-	t.Helper()
-	raw, err := os.ReadFile(goldenFixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var golden struct {
-		LegacyBindings []goldenBinding `json:"legacyBindings"`
-	}
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatal(err)
-	}
-	if len(golden.LegacyBindings) == 0 {
-		t.Fatal("golden.json lists no legacy bindings")
-	}
-	return golden.LegacyBindings
-}
-
-// withSQL 以 database/sql 打开 path 处的数据库并把连接交给 fn。
-func withSQL(t *testing.T, path string, fn func(db *sql.DB)) {
-	t.Helper()
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	fn(db)
 }
 
 // readBindingRows 读出 path 处数据库的全部绑定，以 id 为键。
@@ -108,24 +58,6 @@ func readBindingRows(t *testing.T, path string) map[string]bindingRow {
 		}
 	})
 	return out
-}
-
-// removeUndecryptable 从 root 下的 legacy.db 副本中删除 golden.json 标记为无法解密的绑定，返回剩余的绑定。
-func removeUndecryptable(t *testing.T, root string, golden []goldenBinding) []goldenBinding {
-	t.Helper()
-	var kept []goldenBinding
-	withSQL(t, databasePath(root), func(db *sql.DB) {
-		for _, b := range golden {
-			if b.Decryptable {
-				kept = append(kept, b)
-				continue
-			}
-			if _, err := db.Exec(`DELETE FROM "user_platforms" WHERE "id" = ?`, b.ID); err != nil {
-				t.Fatal(err)
-			}
-		}
-	})
-	return kept
 }
 
 // readFileBytes 返回 path 的完整内容。
@@ -158,48 +90,6 @@ func rotate(t *testing.T, env testEnv, workDir string) (int, string) {
 	return code, p.stderr.String()
 }
 
-// batchCodes 用访问令牌请求一批绑定的验证码，返回服务器时刻与 id 到验证码的映射。
-func batchCodes(t *testing.T, base, accessToken string, ids []string) (time.Time, map[string]string) {
-	t.Helper()
-	body, err := json.Marshal(map[string][]string{"ids": ids})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequest(http.MethodPost, base+"/api/user-platforms/otp/batch", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("batch codes status = %d, body %s", resp.StatusCode, raw)
-	}
-	var view struct {
-		Items []struct {
-			ID    string `json:"id"`
-			Token string `json:"token"`
-		} `json:"items"`
-		ServerTime int64 `json:"serverTime"`
-	}
-	if err := json.Unmarshal(raw, &view); err != nil {
-		t.Fatalf("decode batch codes: %v", err)
-	}
-	codes := map[string]string{}
-	for _, it := range view.Items {
-		codes[it.ID] = it.Token
-	}
-	return time.UnixMilli(view.ServerTime), codes
-}
-
 // assertAPICodes 在 root 下的数据库上以 key 启动服务器，断言每个可登录用户的验证码 API 结果与用 plaintexts 在服务器时刻算出的验证码一致。
 func assertAPICodes(t *testing.T, root, key string, bindings []goldenBinding, plaintexts map[string]string) {
 	t.Helper()
@@ -208,26 +98,7 @@ func assertAPICodes(t *testing.T, root, key string, bindings []goldenBinding, pl
 	env["ENCRYPTION_KEY"] = key
 	p := start(t, env, emptyWorkDir(t))
 	p.waitReady(t, port)
-	checked := 0
-	for _, user := range slices.Sorted(maps.Keys(legacyUserPasswords)) {
-		var ids []string
-		for _, b := range bindings {
-			if b.Username == user {
-				ids = append(ids, b.ID)
-			}
-		}
-		tokens := login(t, baseURL(port), user, legacyUserPasswords[user])
-		at, codes := batchCodes(t, baseURL(port), tokens.AccessToken, ids)
-		for _, id := range ids {
-			if want := totp.Code(plaintexts[id], at); codes[id] != want {
-				t.Errorf("API code of %s = %q, want %q", id, codes[id], want)
-			}
-			checked++
-		}
-	}
-	if checked == 0 {
-		t.Fatal("no binding codes were checked through the API")
-	}
+	assertServedCodes(t, port, bindings, plaintexts)
 	p.stop(t, syscall.SIGTERM)
 }
 

@@ -3,18 +3,28 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/malonzhao/WebTOTP/internal/config"
 	"github.com/malonzhao/WebTOTP/internal/store"
+	"github.com/malonzhao/WebTOTP/internal/totp"
 )
 
 // legacyDBFixture 是只读夹具 legacy.db 的位置。
@@ -35,6 +45,174 @@ var oldComposeValues = map[string]string{
 
 // generatedPasswordLine 匹配记录生成管理员密码的日志行并取出密码。
 var generatedPasswordLine = regexp.MustCompile(`level=WARN msg="initial administrator password generated" username=admin password=([A-Za-z0-9]+) `)
+
+// goldenFixture 是 testdata/golden.json 的位置。
+const goldenFixture = "../../testdata/golden.json"
+
+// legacyUserPasswords 是 legacy.db 中可登录用户的密码。
+var legacyUserPasswords = map[string]string{
+	"admin": legacyAdminPassword,
+	"alice": "alice-pass-1",
+}
+
+// goldenBinding 是 golden.json 中记录的一个 legacy.db 绑定。
+type goldenBinding struct {
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	Secret      string `json:"secret"`
+	Decryptable bool   `json:"decryptable"`
+}
+
+// loadGoldenBindings 读取 golden.json 中的 legacy.db 绑定。
+func loadGoldenBindings(t *testing.T) []goldenBinding {
+	t.Helper()
+	raw, err := os.ReadFile(goldenFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden struct {
+		LegacyBindings []goldenBinding `json:"legacyBindings"`
+	}
+	if err := json.Unmarshal(raw, &golden); err != nil {
+		t.Fatal(err)
+	}
+	if len(golden.LegacyBindings) == 0 {
+		t.Fatal("golden.json lists no legacy bindings")
+	}
+	return golden.LegacyBindings
+}
+
+// withSQL 以 database/sql 打开 path 处的数据库并把连接交给 fn。
+func withSQL(t *testing.T, path string, fn func(db *sql.DB)) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	fn(db)
+}
+
+// removeUndecryptable 从 root 下的 legacy.db 副本中删除 golden.json 标记为无法解密的绑定，返回剩余的绑定。
+func removeUndecryptable(t *testing.T, root string, golden []goldenBinding) []goldenBinding {
+	t.Helper()
+	var kept []goldenBinding
+	withSQL(t, databasePath(root), func(db *sql.DB) {
+		for _, b := range golden {
+			if b.Decryptable {
+				kept = append(kept, b)
+				continue
+			}
+			if _, err := db.Exec(`DELETE FROM "user_platforms" WHERE "id" = ?`, b.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	return kept
+}
+
+// batchCodes 用访问令牌请求一批绑定的验证码，返回服务器时刻与 id 到验证码的映射。
+func batchCodes(t *testing.T, base, accessToken string, ids []string) (time.Time, map[string]string) {
+	t.Helper()
+	body, err := json.Marshal(map[string][]string{"ids": ids})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/api/user-platforms/otp/batch", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("batch codes status = %d, body %s", resp.StatusCode, raw)
+	}
+	var view struct {
+		Items []struct {
+			ID    string `json:"id"`
+			Token string `json:"token"`
+		} `json:"items"`
+		ServerTime int64 `json:"serverTime"`
+	}
+	if err := json.Unmarshal(raw, &view); err != nil {
+		t.Fatalf("decode batch codes: %v", err)
+	}
+	codes := map[string]string{}
+	for _, it := range view.Items {
+		codes[it.ID] = it.Token
+	}
+	return time.UnixMilli(view.ServerTime), codes
+}
+
+// assertServedCodes 断言 port 上运行的服务器为每个可登录用户给出的验证码与用 plaintexts 在服务器时刻算出的验证码一致。
+func assertServedCodes(t *testing.T, port int, bindings []goldenBinding, plaintexts map[string]string) {
+	t.Helper()
+	checked := 0
+	for _, user := range slices.Sorted(maps.Keys(legacyUserPasswords)) {
+		var ids []string
+		for _, b := range bindings {
+			if b.Username == user {
+				ids = append(ids, b.ID)
+			}
+		}
+		tokens := login(t, baseURL(port), user, legacyUserPasswords[user])
+		at, codes := batchCodes(t, baseURL(port), tokens.AccessToken, ids)
+		for _, id := range ids {
+			if want := totp.Code(plaintexts[id], at); codes[id] != want {
+				t.Errorf("API code of %s = %q, want %q", id, codes[id], want)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no binding codes were checked through the API")
+	}
+}
+
+// rekeyLegacyCopy 是把 root 下 legacy.db 副本中可解密的绑定改为以 key 加密的夹具准备函数，返回这些绑定及其明文。
+func rekeyLegacyCopy(t *testing.T, root, key string) ([]goldenBinding, map[string]string) {
+	t.Helper()
+	bindings := removeUndecryptable(t, root, loadGoldenBindings(t))
+	oldBox, newBox := mustBox(t, legacyEncryptionKey), mustBox(t, key)
+	ctx := context.Background()
+	db, err := store.OpenExisting(ctx, databasePath(root), store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := db.RewriteBindingSecrets(ctx, func(current []store.BindingSecret) ([]string, error) {
+		out := make([]string, len(current))
+		for i, b := range current {
+			secret, err := oldBox.Decrypt(b.EncryptedSecret)
+			if err != nil {
+				return nil, fmt.Errorf("decrypt binding %s: %w", b.ID, err)
+			}
+			if out[i], err = newBox.Encrypt(secret); err != nil {
+				return nil, fmt.Errorf("encrypt binding %s: %w", b.ID, err)
+			}
+		}
+		return out, nil
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if n != len(bindings) {
+		t.Fatalf("re-encrypted %d bindings, want %d", n, len(bindings))
+	}
+	plaintexts := map[string]string{}
+	for _, b := range bindings {
+		plaintexts[b.ID] = b.Secret
+	}
+	return bindings, plaintexts
+}
 
 // databasePath 返回 baseEnv 在 root 下配置的数据库文件路径。
 func databasePath(root string) string {
@@ -137,42 +315,56 @@ func TestNewDatabaseWithEqualJWTSecretsFails(t *testing.T) {
 	assertNoTables(t, databasePath(root))
 }
 
-// TestLegacyDatabaseWithPublishedSecretsStartsWithWarnings 对应场景 “Existing installation with an example encryption key”：legacy.db 副本带公开密钥照常启动，每个弱点一条警告，ENCRYPTION_KEY 那条点名 rotate-key。
+// TestLegacyDatabaseWithPublishedSecretsStartsWithWarnings 对应场景 “Existing installation with an example encryption key”：密文改为以公开密钥加密的 legacy.db 副本带公开密钥照常启动并给出与明文一致的验证码，每个弱点一条警告，ENCRYPTION_KEY 那条点名 rotate-key。
 func TestLegacyDatabaseWithPublishedSecretsStartsWithWarnings(t *testing.T) {
-	root := t.TempDir()
-	copyLegacyInto(t, root)
-	port := freePort(t)
-	env := baseEnv(t, root, port)
-	delete(env, "ADMIN_PASSWORD")
-	for k, v := range oldComposeValues {
-		env[k] = v
+	cases := []struct {
+		name string
+		key  string
+	}{
+		{"old compose value", oldComposeValues["ENCRYPTION_KEY"]},
+		{"placeholder", config.PlaceholderEncryptionKey},
 	}
-	p := start(t, env, emptyWorkDir(t))
-	p.waitReady(t, port)
-	tokens := login(t, baseURL(port), "alice", "alice-pass-1")
-	if names := platformNames(t, baseURL(port), tokens.AccessToken); len(names) == 0 {
-		t.Fatal("legacy platforms are not listed")
-	}
-	p.stop(t, syscall.SIGTERM)
-	out := p.stderr.String()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			copyLegacyInto(t, root)
+			bindings, plaintexts := rekeyLegacyCopy(t, root, c.key)
+			port := freePort(t)
+			env := baseEnv(t, root, port)
+			delete(env, "ADMIN_PASSWORD")
+			for k, v := range oldComposeValues {
+				env[k] = v
+			}
+			env["ENCRYPTION_KEY"] = c.key
+			p := start(t, env, emptyWorkDir(t))
+			p.waitReady(t, port)
+			tokens := login(t, baseURL(port), "alice", "alice-pass-1")
+			if names := platformNames(t, baseURL(port), tokens.AccessToken); len(names) == 0 {
+				t.Fatal("legacy platforms are not listed")
+			}
+			assertServedCodes(t, port, bindings, plaintexts)
+			p.stop(t, syscall.SIGTERM)
+			out := p.stderr.String()
 
-	weak := warnLines(out, `msg="weak secret"`)
-	if len(weak) != 5 {
-		t.Errorf("weak secret warnings = %d, want 5 (one per weakness)\n%s", len(weak), strings.Join(weak, "\n"))
+			weak := warnLines(out, `msg="weak secret"`)
+			if len(weak) != 5 {
+				t.Errorf("weak secret warnings = %d, want 5 (one per weakness)\n%s", len(weak), strings.Join(weak, "\n"))
+			}
+			keyWarnings := warnLines(out, "problem=\"ENCRYPTION_KEY")
+			if len(keyWarnings) != 1 || !strings.Contains(keyWarnings[0], "rotate-key") {
+				t.Errorf("ENCRYPTION_KEY warning does not name rotate-key: %q", keyWarnings)
+			}
+			for _, name := range []string{"JWT_SECRET", "JWT_REFRESH_SECRET"} {
+				if len(warnLines(out, "variables="+name+" ")) == 0 {
+					t.Errorf("missing warning for %s", name)
+				}
+			}
+			if strings.Contains(out, "initial administrator password generated") {
+				t.Error("an initialized database must not generate an administrator password")
+			}
+			assertNotContains(t, out, c.key, oldComposeValues["JWT_SECRET"], oldComposeValues["JWT_REFRESH_SECRET"], tokens.AccessToken, tokens.RefreshToken)
+		})
 	}
-	keyWarnings := warnLines(out, "problem=\"ENCRYPTION_KEY")
-	if len(keyWarnings) != 1 || !strings.Contains(keyWarnings[0], "rotate-key") {
-		t.Errorf("ENCRYPTION_KEY warning does not name rotate-key: %q", keyWarnings)
-	}
-	for _, name := range []string{"JWT_SECRET", "JWT_REFRESH_SECRET"} {
-		if len(warnLines(out, "variables="+name+" ")) == 0 {
-			t.Errorf("missing warning for %s", name)
-		}
-	}
-	if strings.Contains(out, "initial administrator password generated") {
-		t.Error("an initialized database must not generate an administrator password")
-	}
-	assertNotContains(t, out, oldComposeValues["ENCRYPTION_KEY"], oldComposeValues["JWT_SECRET"], oldComposeValues["JWT_REFRESH_SECRET"], tokens.AccessToken, tokens.RefreshToken)
 }
 
 // TestFirstRunWithAdminPassword 对应首次初始化场景 “Empty data volume”：ADMIN_PASSWORD 可登录并列出四个平台，admin123 被拒，且不生成密码。

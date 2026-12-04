@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/malonzhao/WebTOTP/internal/auth"
 	"github.com/malonzhao/WebTOTP/internal/config"
@@ -302,7 +304,7 @@ func TestUserAuth_BackoffEnds(t *testing.T) {
 	env.clock.Advance(30 * time.Second)
 	env.login("admin", "admin123")
 	env.server.limiter.mu.Lock()
-	_, userKept := env.server.limiter.usernames.get("admin")
+	_, userKept := env.server.limiter.usernames.get(usernameKey("admin"))
 	_, addrKept := env.server.limiter.addresses.get(defaultRemoteAddr)
 	env.server.limiter.mu.Unlock()
 	if userKept || addrKept {
@@ -382,6 +384,25 @@ func forceFailure(l *loginLimiter, address, username string, now time.Time) {
 	l.countFailure(address, username, now)
 }
 
+// reset 清空限流器的全部记录。
+func (l *loginLimiter) reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.addresses.clear()
+	l.usernames.clear()
+}
+
+// clear 删除映射中的全部键。
+func (m *boundedMap[V]) clear() {
+	m.order.Init()
+	clear(m.items)
+}
+
+// len 返回映射当前的键数。
+func (m *boundedMap[V]) len() int {
+	return len(m.items)
+}
+
 // TestLoginBackoffGrowth 确认退避按 30 秒、60 秒、120 秒……翻倍并封顶 15 分钟，用户名与地址两个维度一致。
 func TestLoginBackoffGrowth(t *testing.T) {
 	want := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute}
@@ -452,7 +473,7 @@ func TestLoginLimiterReserveCountsBeforeComparison(t *testing.T) {
 		l.reserve("198.51.100.7", "admin", now.Add(10*time.Second))
 	}
 	l.mu.Lock()
-	user, _ := l.usernames.get("admin")
+	user, _ := l.usernames.get(usernameKey("admin"))
 	addr, _ := l.addresses.get("198.51.100.7")
 	failures, addrFailures, lockedUntil := user.failures, len(addr.failures), user.lockedUntil
 	l.mu.Unlock()
@@ -485,11 +506,11 @@ func TestLoginLimiterEvictsOldestAtCapacity(t *testing.T) {
 	if n := l.addresses.len(); n != 3 {
 		t.Fatalf("address table holds %d keys, want 3", n)
 	}
-	if _, ok := l.usernames.get("u2"); ok {
+	if _, ok := l.usernames.get(usernameKey("u2")); ok {
 		t.Error("username u2 was kept, want it evicted as the oldest")
 	}
 	for _, key := range []string{"u1", "u3", "u4"} {
-		if _, ok := l.usernames.get(key); !ok {
+		if _, ok := l.usernames.get(usernameKey(key)); !ok {
 			t.Errorf("username %s was evicted", key)
 		}
 	}
@@ -529,6 +550,138 @@ func TestLoginLimiterConcurrentUse(t *testing.T) {
 	wg.Wait()
 	if l.usernames.len() > 50 || l.addresses.len() > 50 {
 		t.Fatalf("tables exceed capacity: %d/%d", l.usernames.len(), l.addresses.len())
+	}
+}
+
+// TestLoginLimiterUsernameKeyIsFixedSize 确认用户名表的键是定长摘要，与提交的用户名长度无关，且仍按完整用户名精确区分。
+func TestLoginLimiterUsernameKeyIsFixedSize(t *testing.T) {
+	l := newLoginLimiter(100)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	long := strings.Repeat("x", maxBodyBytes)
+	sibling := long[:len(long)-1] + "y"
+	for _, username := range []string{"", "a", "admin", long, sibling} {
+		forceFailure(l, "198.51.100.7", username, now)
+	}
+	if n := l.usernames.len(); n != 5 {
+		t.Fatalf("username table holds %d keys, want 5", n)
+	}
+	for key, el := range l.usernames.items {
+		if len(key) != sha256.Size || el.Value.(*boundedEntry[usernameRecord]).key != key {
+			t.Fatalf("username table key has %d bytes, want %d", len(key), sha256.Size)
+		}
+	}
+	if _, ok := l.usernames.get(usernameKey(long)); !ok {
+		t.Fatal("long username has no record under its digest")
+	}
+	if _, ok := l.usernames.get(long); ok {
+		t.Fatal("long username is stored under its raw value")
+	}
+	if usernameKey(long) == usernameKey(sibling) {
+		t.Fatal("two different long usernames share a key")
+	}
+}
+
+// TestLoginLimiterLocksLongUsername 确认超长用户名连续失败 5 次后照常锁定，只差最后一个字节的用户名不受影响。
+func TestLoginLimiterLocksLongUsername(t *testing.T) {
+	l := newLoginLimiter(100)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	long := strings.Repeat("é", maxBodyBytes/4)
+	sibling := long + "x"
+	for i := range usernameFailureThreshold {
+		if wait := l.reserve(fmt.Sprintf("10.0.0.%d", i), long, now); wait != 0 {
+			t.Fatalf("reservation %d refused for %v", i+1, wait)
+		}
+	}
+	if wait := l.reserve("10.0.1.1", long, now); wait != baseLoginBackoff {
+		t.Fatalf("reservation after the threshold = %v, want %v", wait, baseLoginBackoff)
+	}
+	if wait := l.reserve("10.0.1.2", sibling, now); wait != 0 {
+		t.Fatalf("a different long username was refused for %v", wait)
+	}
+	l.recordSuccess("10.0.1.3", long)
+	if wait := l.reserve("10.0.1.4", long, now); wait != 0 {
+		t.Fatalf("reservation after success refused for %v", wait)
+	}
+}
+
+// TestLongUsernameLoginIsThrottled 确认经由登录接口提交的超长用户名在 5 次失败后对任何地址都返回 429。
+func TestLongUsernameLoginIsThrottled(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	env.useFastPasswordHashes()
+	long := strings.Repeat("u", 50_000)
+	for i := range usernameFailureThreshold {
+		wantBody(t, env.loginFrom(fmt.Sprintf("203.0.113.%d:4000", i+1), long, "wrong"), invalidCredentialsBody)
+	}
+	wantThrottled(t, env.loginFrom("198.51.100.9:4000", long, "wrong"))
+	wantStatus(t, env.loginFrom("198.51.100.9:4000", "admin", "admin123"), http.StatusOK)
+}
+
+// TestTruncateUsername 确认超过 128 字节的用户名在 UTF-8 字符边界截断，未超过时原样返回。
+func TestTruncateUsername(t *testing.T) {
+	a := func(n int) string { return strings.Repeat("a", n) }
+	cases := []struct {
+		name      string
+		in        string
+		want      string
+		truncated bool
+	}{
+		{"empty", "", "", false},
+		{"exactly 128 bytes", a(128), a(128), false},
+		{"128 bytes ending in a two-byte rune", a(126) + "é", a(126) + "é", false},
+		{"129 ASCII bytes", a(129), a(128), true},
+		{"two-byte rune across the limit", a(127) + "é", a(127), true},
+		{"two-byte rune ending at the limit", a(126) + "é" + "x", a(126) + "é", true},
+		{"three-byte rune across the limit", a(126) + "€" + "b", a(126), true},
+		{"four-byte rune across the limit", a(125) + "😀", a(125), true},
+		{"multibyte only", strings.Repeat("中", 100), strings.Repeat("中", 42), true},
+		{"very long", a(maxBodyBytes), a(128), true},
+	}
+	for _, tc := range cases {
+		got, truncated := truncateUsername(tc.in)
+		if got != tc.want || truncated != tc.truncated {
+			t.Errorf("%s: truncateUsername = %q (%d bytes), %v; want %q (%d bytes), %v", tc.name, got, len(got), truncated, tc.want, len(tc.want), tc.truncated)
+		}
+		if !utf8.ValidString(got) || len(got) > maxLoggedUsernameBytes {
+			t.Errorf("%s: result %q is not valid UTF-8 within %d bytes", tc.name, got, maxLoggedUsernameBytes)
+		}
+	}
+}
+
+// TestFailedLoginLogTruncatesLongUsername 确认失败与被限流登录的日志只记用户名的前 128 字节并标注 username_truncated，未截断的记录不带该属性。
+func TestFailedLoginLogTruncatesLongUsername(t *testing.T) {
+	capture := newCaptureHandler()
+	env := newEnv(t, envOptions{configure: func(d *Deps) { d.Logger = slog.New(capture) }})
+	env.useFastPasswordHashes()
+	long := strings.Repeat("a", 127) + "é" + strings.Repeat("z", 40_000)
+	for range usernameFailureThreshold {
+		wantStatus(t, env.loginFrom("203.0.113.5:4000", long, "wrong"), http.StatusUnauthorized)
+	}
+	wantThrottled(t, env.loginFrom("203.0.113.5:4000", long, "wrong"))
+	wantStatus(t, env.loginFrom("203.0.113.6:4000", "ghost", "wrong"), http.StatusUnauthorized)
+	records := capture.loginFailures()
+	if len(records) != usernameFailureThreshold+2 {
+		t.Fatalf("%d login failure records, want %d", len(records), usernameFailureThreshold+2)
+	}
+	for i, r := range records[:usernameFailureThreshold+1] {
+		reason := loginReasonUnknownUser
+		if i == usernameFailureThreshold {
+			reason = loginReasonThrottled
+		}
+		want := map[string]string{"username": strings.Repeat("a", 127), "username_truncated": "true", "client_ip": "203.0.113.5", "reason": reason}
+		if !reflect.DeepEqual(r.attrs, want) {
+			t.Errorf("record %d = %v, want %v", i, r.attrs, want)
+		}
+	}
+	want := map[string]string{"username": "ghost", "client_ip": "203.0.113.6", "reason": loginReasonUnknownUser}
+	if last := records[len(records)-1]; !reflect.DeepEqual(last.attrs, want) {
+		t.Errorf("short username record = %v, want %v", last.attrs, want)
+	}
+	out := capture.output()
+	if strings.Contains(out, strings.Repeat("a", 127)+"é") || strings.Contains(out, "zz") {
+		t.Fatal("log output contains the username beyond 128 bytes")
+	}
+	if !strings.Contains(out, `"username_truncated":true`) {
+		t.Fatalf("JSON log output lacks a boolean username_truncated attribute: %s", out)
 	}
 }
 
@@ -867,7 +1020,7 @@ func TestLoginDoesNotStoreRefreshTokenAfterConcurrentSessionEnd(t *testing.T) {
 		t.Fatalf("tokenVersion = %d, want %d", v, version+1)
 	}
 	env.server.limiter.mu.Lock()
-	_, userKept := env.server.limiter.usernames.get("admin")
+	_, userKept := env.server.limiter.usernames.get(usernameKey("admin"))
 	_, addrKept := env.server.limiter.addresses.get(defaultRemoteAddr)
 	env.server.limiter.mu.Unlock()
 	if userKept || addrKept {

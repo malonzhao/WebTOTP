@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -20,7 +21,7 @@ const (
 	loginReasonThrottled     = "throttled"
 )
 
-// login 在限流放行并预占一次失败后对每个请求恰好做一次密码比较，凭据通过校验即清除限流记录，凭据有效时按读到的会话版本签发一对新令牌，仅当版本未变时把刷新令牌存为该用户的当前值。
+// login 是受限流保护的登录接口，凭据有效时签发一对新令牌并保存刷新令牌。
 func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -128,9 +129,32 @@ func (s *server) upgradePasswordHash(ctx context.Context, user store.User, passw
 	}
 }
 
+// maxLoggedUsernameBytes 是失败登录日志中用户名的最大字节数。
+const maxLoggedUsernameBytes = 128
+
 // logLoginFailure 为一次失败或被限流的登录写一条结构化警告，不含密码。
 func (s *server) logLoginFailure(username, client, reason string) {
-	s.logger.Warn("login failed", "username", username, "client_ip", client, "reason", reason)
+	logged, truncated := truncateUsername(username)
+	attrs := []any{slog.String("username", logged), slog.String("client_ip", client), slog.String("reason", reason)}
+	if truncated {
+		attrs = append(attrs, slog.Bool("username_truncated", true))
+	}
+	s.logger.Warn("login failed", attrs...)
+}
+
+// truncateUsername 返回在 UTF-8 字符边界截到不超过 maxLoggedUsernameBytes 字节的用户名，以及是否发生了截断。
+func truncateUsername(username string) (string, bool) {
+	if len(username) <= maxLoggedUsernameBytes {
+		return username, false
+	}
+	cut := 0
+	for i := range username {
+		if i > maxLoggedUsernameBytes {
+			break
+		}
+		cut = i
+	}
+	return username[:cut], true
 }
 
 // refresh 用当前存储且版本一致的刷新令牌换取一对新令牌，并以条件更新保证同一令牌只被兑换一次，任何校验失败都返回 401。

@@ -44,7 +44,7 @@ func runRotateKey(ctx context.Context, args []string, lookup config.LookupFunc, 
 	return exitOK
 }
 
-// rotateKey 校验配置、取得数据库锁、打开已初始化的数据库，并在一个事务里把全部绑定的密文从当前密钥改为新密钥，返回数据库路径与重新加密的条数。
+// rotateKey 是 rotate-key 子命令的主体，在持有数据库锁时把全部绑定的密文从当前密钥改为新密钥，返回数据库路径与重新加密的条数。
 func rotateKey(ctx context.Context, lookup config.LookupFunc, workDir string, logger *slog.Logger) (path string, n int, err error) {
 	cfg, err := config.LoadKeyRotation(workDir, lookup)
 	if err != nil {
@@ -89,7 +89,7 @@ func rotateKey(ctx context.Context, lookup config.LookupFunc, workDir string, lo
 	return path, n, nil
 }
 
-// reencrypt 先用 current 解密全部密文，有任何失败时返回失败条数且不产生结果，再用 next 以新 nonce 逐条加密并确认能解回同一明文。
+// reencrypt 返回把全部密文从 current 换为 next 加密并经过回读校验的新密文，任何一条无法用 current 解密时报出失败条数且不产生结果。
 func reencrypt(bindings []store.BindingSecret, current, next *secretbox.Box) ([]string, error) {
 	plaintexts := make([]string, len(bindings))
 	failed := 0

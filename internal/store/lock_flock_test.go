@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// TestLockDatabaseCreatesPrivateLockFile 验证锁文件位于 <数据库路径>.lock，缺失的父目录建为 0700、锁文件为 0600，且不创建数据库文件。
-func TestLockDatabaseCreatesPrivateLockFile(t *testing.T) {
+// TestLockDatabaseCreatesLockFile 验证锁文件位于 <数据库路径>.lock，缺失的父目录建为 0700、锁文件为 0644，且不创建数据库文件。
+func TestLockDatabaseCreatesLockFile(t *testing.T) {
 	old := syscall.Umask(0)
 	t.Cleanup(func() { syscall.Umask(old) })
 	root := t.TempDir()
@@ -31,7 +31,7 @@ func TestLockDatabaseCreatesPrivateLockFile(t *testing.T) {
 	}
 	wantMode(t, filepath.Join(root, "data"), 0o700)
 	wantMode(t, filepath.Join(root, "data", "nested"), 0o700)
-	wantMode(t, dbPath+".lock", 0o600)
+	wantMode(t, dbPath+".lock", 0o644)
 	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
 		t.Fatalf("database file exists after locking: %v", err)
 	}
@@ -64,6 +64,34 @@ func TestLockDatabaseIsExclusive(t *testing.T) {
 	if err := again(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestLockDatabaseReadOnlyLockFile 验证进程对已有锁文件只有读权限时仍能加锁并保持排他，对应锁文件由另一个用户创建的情形。
+func TestLockDatabaseReadOnlyLockFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root bypasses file permissions")
+	}
+	dbPath := filepath.Join(t.TempDir(), "otp.db")
+	if err := os.WriteFile(LockPath(dbPath), nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.OpenFile(LockPath(dbPath), os.O_RDWR, 0); err == nil {
+		f.Close()
+		t.Fatal("the lock file is writable, so the test cannot exercise a read-only lock file")
+	}
+	unlock, err := LockDatabase(dbPath)
+	if err != nil {
+		t.Fatalf("LockDatabase on a read-only lock file: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := unlock(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := LockDatabase(dbPath); !errors.Is(err, ErrDatabaseLocked) {
+		t.Fatalf("second LockDatabase error = %v, want ErrDatabaseLocked", err)
+	}
+	wantMode(t, LockPath(dbPath), 0o444)
 }
 
 // TestLockDatabaseUnwritableDirectory 验证无法创建锁文件时返回点名路径、但不是 ErrDatabaseLocked 的错误。

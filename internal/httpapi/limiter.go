@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"sync"
 	"time"
 )
@@ -28,7 +29,7 @@ type usernameRecord struct {
 	lockedUntil time.Time
 }
 
-// loginLimiter 是按客户端地址与提交的用户名统计失败登录并计算退避的内存限流器，可并发使用。
+// loginLimiter 是按客户端地址与提交用户名的 SHA-256 统计失败登录并计算退避的内存限流器，可并发使用。
 type loginLimiter struct {
 	mu        sync.Mutex
 	addresses *boundedMap[addressRecord]
@@ -43,7 +44,7 @@ func newLoginLimiter(capacity int) *loginLimiter {
 	}
 }
 
-// reserve 在同一把锁内完成限流检查与预占：地址或用户名被锁定时返回距离解锁的最长剩余时间且不计数、不延长锁定，否则先把本次尝试计为一次失败并返回 0。
+// reserve 是登录前的限流检查与失败预占，被锁定时返回距离解锁的最长剩余时间，放行时返回 0。
 func (l *loginLimiter) reserve(address, username string, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -60,7 +61,7 @@ func (l *loginLimiter) lockedFor(address, username string, now time.Time) time.D
 	if rec, ok := l.addresses.get(address); ok {
 		wait = max(wait, rec.lockedUntil.Sub(now))
 	}
-	if rec, ok := l.usernames.get(username); ok {
+	if rec, ok := l.usernames.get(usernameKey(username)); ok {
 		wait = max(wait, rec.lockedUntil.Sub(now))
 	}
 	return wait
@@ -79,7 +80,7 @@ func (l *loginLimiter) countFailure(address, username string, now time.Time) {
 	if n := len(addr.failures); n >= addressFailureThreshold {
 		addr.lockedUntil = now.Add(loginBackoff(n - addressFailureThreshold))
 	}
-	user := l.usernames.update(username)
+	user := l.usernames.update(usernameKey(username))
 	user.failures++
 	if user.failures >= usernameFailureThreshold {
 		user.lockedUntil = now.Add(loginBackoff(user.failures - usernameFailureThreshold))
@@ -91,15 +92,13 @@ func (l *loginLimiter) recordSuccess(address, username string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.addresses.remove(address)
-	l.usernames.remove(username)
+	l.usernames.remove(usernameKey(username))
 }
 
-// reset 清空全部记录。
-func (l *loginLimiter) reset() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.addresses.clear()
-	l.usernames.clear()
+// usernameKey 返回用户名在限流表中的定长键，即其 SHA-256 摘要。
+func usernameKey(username string) string {
+	sum := sha256.Sum256([]byte(username))
+	return string(sum[:])
 }
 
 // loginBackoff 返回超出阈值 excess 次时的退避时长：30 秒起每次翻倍，封顶 15 分钟。
@@ -163,15 +162,4 @@ func (m *boundedMap[V]) remove(key string) {
 		m.order.Remove(el)
 		delete(m.items, key)
 	}
-}
-
-// clear 删除全部键。
-func (m *boundedMap[V]) clear() {
-	m.order.Init()
-	clear(m.items)
-}
-
-// len 返回当前键数。
-func (m *boundedMap[V]) len() int {
-	return len(m.items)
 }
