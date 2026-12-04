@@ -46,16 +46,6 @@ func TestTimestampScanRejectsUnknown(t *testing.T) {
 	}
 }
 
-func TestTimestampValueWritesMilliseconds(t *testing.T) {
-	v, err := Timestamp{Time: time.Date(2025, 11, 20, 9, 5, 34, 111_999_999, time.UTC)}.Value()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v != int64(1763629534111) {
-		t.Fatalf("Value() = %#v, want int64 1763629534111", v)
-	}
-}
-
 func TestTimestampScanFromDatabaseColumns(t *testing.T) {
 	db := openLegacy(t, nil)
 	ctx := context.Background()

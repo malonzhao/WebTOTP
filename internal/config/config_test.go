@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/malonzhao/WebTOTP/internal/secretbox"
 )
 
 // validKey 是一个恰好 32 字节的 ASCII 加密密钥。
@@ -90,7 +92,7 @@ func TestParseEncryptionKey(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse error: %v", err)
 			}
-			if string(cfg.EncryptionKey) != *tc.key || len(cfg.EncryptionKey) != EncryptionKeySize {
+			if string(cfg.EncryptionKey) != *tc.key || len(cfg.EncryptionKey) != secretbox.KeySize {
 				t.Fatalf("EncryptionKey = %q, want %q", cfg.EncryptionKey, *tc.key)
 			}
 		})
@@ -410,26 +412,4 @@ func TestLoadDotEnvScenarios(t *testing.T) {
 			t.Fatal("Load succeeded, want error")
 		}
 	})
-}
-
-func TestLoadFromProcess(t *testing.T) {
-	t.Chdir(writeDotEnv(t, "JWT_SECRET=from-dotenv\nPORT=3000\n"))
-	t.Setenv("ENCRYPTION_KEY", validKey)
-	t.Setenv("PORT", "9000")
-	t.Setenv("JWT_REFRESH_SECRET", "refresh")
-	t.Setenv("JWT_EXPIRES_IN", "")
-	t.Setenv("JWT_SECRET", "")
-	if err := os.Unsetenv("JWT_SECRET"); err != nil {
-		t.Fatalf("unset JWT_SECRET: %v", err)
-	}
-	cfg, err := LoadFromProcess()
-	if err != nil {
-		t.Fatalf("LoadFromProcess error: %v", err)
-	}
-	if cfg.Port != 9000 {
-		t.Fatalf("Port = %d, want 9000", cfg.Port)
-	}
-	if cfg.JWTSecret != "from-dotenv" {
-		t.Fatalf("JWTSecret = %q, want from-dotenv", cfg.JWTSecret)
-	}
 }

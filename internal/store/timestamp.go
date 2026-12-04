@@ -1,13 +1,12 @@
 package store
 
 import (
-	"database/sql/driver"
 	"fmt"
 	"strings"
 	"time"
 )
 
-// Timestamp 是 DATETIME 列的读写适配类型，读取兼容整数毫秒、文本与驱动转换后的时间，写入为 Unix 毫秒整数。
+// Timestamp 是 DATETIME 列的读取适配类型，兼容整数毫秒、文本与驱动转换后的时间。
 type Timestamp struct {
 	Time time.Time
 }
@@ -92,9 +91,4 @@ func parseDriverTimeText(s string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
-}
-
-// Value 实现 driver.Valuer，写出 Unix 毫秒整数。
-func (t Timestamp) Value() (driver.Value, error) {
-	return t.Time.UnixMilli(), nil
 }

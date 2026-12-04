@@ -46,7 +46,7 @@ Alternative: a migration that converts text timestamps to integers. Rejected; it
 
 ### 4. Shared helpers and dead code
 
-A small `internal/pathutil` (or an exported helper in `httpapi` used by `webui`) provides `IsAPIPath`; the default frontend origin lives only in `config`; `secretbox.KeySize` is the single key-size constant and `config` uses it. `config.LoadFromProcess` and its test, `Timestamp.Value`, and the unreachable `pattern == ""` branch in `dispatch` are removed.
+A small `internal/pathutil` (or an exported helper in `httpapi` used by `webui`) provides `IsAPIPath`; the default frontend origin lives only in `config`; `secretbox.KeySize` is the single key-size constant and `config` uses it. `config.LoadFromProcess` and its test and `Timestamp.Value` are removed. The `pattern == ""` branch in `dispatch` stays: a path such as `/api%2Fplatforms` decodes to a path under `/api`, but `ServeMux` matches the escaped path, finds no pattern, and would otherwise answer with its plain-text 404 instead of the JSON one, as `TestEncodedSlashInFirstSegmentIsJSON404` asserts.
 
 ### 5. Server locales
 

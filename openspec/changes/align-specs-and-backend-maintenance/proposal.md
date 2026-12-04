@@ -18,7 +18,7 @@ The main specs and the backend have drifted apart in ways the other changes do n
 - **BREAKING (API)**: a request to a route that reads a JSON body, with a non-empty body whose `Content-Type` is not JSON, is rejected with 415 instead of being treated as empty. `application/*+json` media types, which are treated as no body today, are accepted as JSON.
 - Specs: the error-language requirement is narrowed to the three localized messages, the compatibility requirement names the non-JSON body as an exception, the graceful-shutdown requirement includes the timeout exit status, and database requirements name v1.1.0 explicitly.
 - A canceled request is logged at debug level and gets no response body.
-- Shared helpers and constants are deduplicated, and dead code is removed: `config.LoadFromProcess`, `Timestamp.Value`, and the unreachable branch in `dispatch`.
+- Shared helpers and constants are deduplicated, and dead code is removed: `config.LoadFromProcess` and `Timestamp.Value`.
 - Unused server locale entries are removed, and a test keeps the locale files limited to keys the code uses.
 - Go fuzz tests are added for the hand-written parsers, with their seed corpora run by `go test`.
 - Tests are added for shutdown with in-flight requests, the timeout exit status, and an unexpected server exit. They call `run` in the test process with a listener they own, so no port is probed and `-race` covers the server code; the existing subprocess tests keep the probed port for signal handling.

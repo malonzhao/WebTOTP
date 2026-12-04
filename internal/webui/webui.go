@@ -13,6 +13,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/malonzhao/WebTOTP/internal/pathutil"
 )
 
 // indexName 是 Web 产物入口页的文件名。
@@ -113,7 +115,7 @@ func hasIndex(fsys fs.FS) bool {
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	setSecurityHeaders(w.Header())
 	cleaned := path.Clean("/" + r.URL.Path)
-	if isAPIPath(r.URL.Path) || isAPIPath(cleaned) || !h.available {
+	if pathutil.IsAPIPath(r.URL.Path) || pathutil.IsAPIPath(cleaned) || !h.available {
 		writeError(w, r, http.StatusNotFound)
 		return
 	}
@@ -235,11 +237,6 @@ func assetName(raw, cleaned string) (string, bool) {
 		return "", false
 	}
 	return name, true
-}
-
-// isAPIPath 判断路径是否为 /api 或位于 /api/ 之下。
-func isAPIPath(p string) bool {
-	return p == "/api" || strings.HasPrefix(p, "/api/")
 }
 
 // contentType 按扩展名返回 Content-Type，内置表优先，其次标准库，最终兜底 application/octet-stream。
