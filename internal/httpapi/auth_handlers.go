@@ -67,14 +67,14 @@ func (s *server) refresh(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("refresh: %w", err)
 	}
-	if !user.IsActive || user.RefreshToken == nil || *user.RefreshToken != token {
+	if !user.IsActive || user.RefreshToken == nil || *user.RefreshToken != store.HashRefreshToken(token) {
 		return invalid
 	}
 	tokens, err := s.issueTokens(user)
 	if err != nil {
 		return fmt.Errorf("refresh: %w", err)
 	}
-	replaced, err := s.store.ReplaceRefreshToken(r.Context(), user.ID, token, tokens.RefreshToken)
+	replaced, err := s.store.ReplaceRefreshToken(r.Context(), user.ID, user.TokenVersion, token, tokens.RefreshToken)
 	if err != nil {
 		return fmt.Errorf("refresh: %w", err)
 	}

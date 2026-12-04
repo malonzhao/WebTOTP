@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,10 +24,11 @@ type DB struct {
 	newID func() string
 }
 
-// Options 是 Open 的可选注入项，零值使用系统时钟与 NewID。
+// Options 是 Open 的可选注入项，零值使用系统时钟、NewID 与丢弃输出的 logger。
 type Options struct {
-	Now   func() time.Time
-	NewID func() string
+	Now    func() time.Time
+	NewID  func() string
+	Logger *slog.Logger
 }
 
 // ResolveDatabasePath 把 DATABASE_URL 解析成绝对文件路径，空串时使用 homeDir 返回目录下的 .otp/otp.db。
@@ -55,13 +57,13 @@ func ResolveDatabasePath(databaseURL string, homeDir func() (string, error)) (st
 	return abs, nil
 }
 
-// Open 打开 path 处的数据库文件，必要时创建父目录，并确认连接可用。
+// Open 打开 path 处的数据库文件，必要时以 0700 创建父目录，确认连接可用后收紧数据库文件的权限。
 func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("open database %q: %w", path, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
 		return nil, fmt.Errorf("open database %q: create parent directory: %w", abs, err)
 	}
 	conn, err := sql.Open("sqlite", dataSourceName(abs))
@@ -75,6 +77,11 @@ func Open(ctx context.Context, path string, opts Options) (*DB, error) {
 	if err := probe(ctx, conn); err != nil {
 		return nil, errors.Join(fmt.Errorf("open database %q: %w", abs, err), conn.Close())
 	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	restrictFileMode(abs, logger)
 	db := &DB{sql: conn, path: abs, now: opts.Now, newID: opts.NewID}
 	if db.now == nil {
 		db.now = time.Now

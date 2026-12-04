@@ -21,9 +21,7 @@ func TestUserAuth_ValidCredentials(t *testing.T) {
 	if access == "" || refresh == "" {
 		t.Fatalf("empty tokens")
 	}
-	if got := env.storedRefreshToken(adminID); got == nil || *got != refresh {
-		t.Fatalf("stored refresh token = %v, want the issued one", got)
-	}
+	env.wantStoredRefreshToken(adminID, refresh)
 	claims := tokenClaims(t, access)
 	if claims["sub"] != adminID || claims["username"] != "admin" {
 		t.Fatalf("claims = %v", claims)
@@ -57,6 +55,7 @@ func TestUserAuth_WrongPasswordOrUnknownUser(t *testing.T) {
 // TestUserAuth_LoginDisabledUser 对应 “Login with username and password” 下的场景 “Disabled user”。
 func TestUserAuth_LoginDisabledUser(t *testing.T) {
 	env := newEnv(t, envOptions{})
+	env.storeRefreshToken(carolID, env.golden.token(t, "carol-refresh-far-future"))
 	before := env.storedRefreshToken(carolID)
 	wantError(t, env.do("POST", "/api/auth/login", map[string]any{"username": "carol", "password": "carol-pass-1"}),
 		http.StatusUnauthorized, "Invalid username or password")
@@ -150,9 +149,11 @@ func TestUserAuth_TokensIssuedByEarlierRelease(t *testing.T) {
 		wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(env.golden.token(t, label))...), http.StatusOK)
 	}
 	aliceRefresh := env.golden.token(t, "alice-refresh-far-future")
-	if stored := env.storedRefreshToken(aliceID); stored == nil || *stored != aliceRefresh {
-		t.Fatalf("legacy.db does not hold alice's golden refresh token")
+	if stored := env.storedRefreshToken(aliceID); stored != nil {
+		t.Fatalf("stored refresh token of alice = %q after the upgrade, want NULL", *stored)
 	}
+	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": aliceRefresh}), invalidTokenBody)
+	env.storeRefreshToken(aliceID, aliceRefresh)
 	resp := env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": aliceRefresh})
 	wantStatus(t, resp, http.StatusOK)
 	for _, label := range []string{"admin-access-hs384", "admin-access-hs512", "admin-access-none", "admin-access-other-secret"} {
@@ -172,9 +173,7 @@ func TestUserAuth_ValidRefresh(t *testing.T) {
 	if newRefresh == refresh {
 		t.Fatalf("refresh token was not rotated")
 	}
-	if stored := env.storedRefreshToken(adminID); stored == nil || *stored != newRefresh {
-		t.Fatalf("stored refresh token = %v", stored)
-	}
+	env.wantStoredRefreshToken(adminID, newRefresh)
 	wantStatus(t, env.do("GET", "/api/users/profile", nil, bearer(newAccess)...), http.StatusOK)
 	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": refresh}), invalidTokenBody)
 }
@@ -235,9 +234,7 @@ func mustIssueRefresh(t *testing.T, tokens *auth.Tokens, userID, username string
 func TestUserAuth_RefreshDisabledUser(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	carolRefresh := env.golden.token(t, "carol-refresh-far-future")
-	if stored := env.storedRefreshToken(carolID); stored == nil || *stored != carolRefresh {
-		t.Fatalf("legacy.db does not hold carol's golden refresh token")
-	}
+	env.storeRefreshToken(carolID, carolRefresh)
 	before := env.snapshotAll()
 	wantBody(t, env.do("POST", "/api/auth/refresh", map[string]any{"refreshToken": carolRefresh}), invalidTokenBody)
 	if after := env.snapshotAll(); after != before {
@@ -284,9 +281,7 @@ func TestRefreshConcurrentSameTokenRotatesOnce(t *testing.T) {
 	if winners[0] == refresh {
 		t.Fatalf("refresh token was not rotated")
 	}
-	if stored := env.storedRefreshToken(adminID); stored == nil || *stored != winners[0] {
-		t.Fatalf("stored refresh token = %v, want the one from the successful response", stored)
-	}
+	env.wantStoredRefreshToken(adminID, winners[0])
 	wantBody(t, env.do("POST", "/api/auth/refresh", body), invalidTokenBody)
 }
 
@@ -301,9 +296,7 @@ func TestRefreshWithinSameSecondReturnsSameToken(t *testing.T) {
 		if got := resp.object(t)["refreshToken"]; got != refresh {
 			t.Fatalf("refresh token = %v, want the submitted one", got)
 		}
-		if stored := env.storedRefreshToken(adminID); stored == nil || *stored != refresh {
-			t.Fatalf("stored refresh token = %v", stored)
-		}
+		env.wantStoredRefreshToken(adminID, refresh)
 	}
 }
 

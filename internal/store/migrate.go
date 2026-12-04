@@ -48,6 +48,7 @@ type rowQuerier interface {
 // migrations 是按版本号升序排列的全部 schema 步骤。
 var migrations = []migration{
 	{version: 1, apply: applyBaseline},
+	{version: 2, apply: applyTokenVersion},
 }
 
 // Prepare 在一个事务里建立 schema_migrations、接管或初始化基线 schema，并执行尚未记录的步骤，生成的管理员密码在提交后交给 OnAdminPasswordGenerated。
@@ -143,6 +144,17 @@ func applyBaseline(ctx context.Context, db *DB, tx *sql.Tx, run *prepareRun) err
 		return fmt.Errorf("create baseline schema: %w", err)
 	}
 	return seed(ctx, db, tx, run)
+}
+
+// applyTokenVersion 是版本 2：为 users 增加 tokenVersion 列并清空所有存储的 refreshToken，不改 updatedAt。
+func applyTokenVersion(ctx context.Context, _ *DB, tx *sql.Tx, _ *prepareRun) error {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE "users" ADD COLUMN "tokenVersion" INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return fmt.Errorf("add users.tokenVersion: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE "users" SET "refreshToken" = NULL`); err != nil {
+		return fmt.Errorf("clear users.refreshToken: %w", err)
+	}
+	return nil
 }
 
 // seed 写入默认管理员与默认平台，未提供管理员密码时生成一个并记在 run 中。

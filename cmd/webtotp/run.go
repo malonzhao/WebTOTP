@@ -180,7 +180,7 @@ func openDatabase(ctx context.Context, cfg config.Config, homeDir func() (string
 	if err != nil {
 		return nil, err
 	}
-	db, err := store.Open(ctx, path, store.Options{})
+	db, err := store.Open(ctx, path, store.Options{Logger: logger})
 	if err != nil {
 		return nil, err
 	}

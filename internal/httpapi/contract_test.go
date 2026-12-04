@@ -442,6 +442,8 @@ func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars m
 func TestContractReplay(t *testing.T) {
 	cf := loadContract(t)
 	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
+	env.storeRefreshToken(aliceID, env.golden.token(t, "alice-refresh-far-future"))
+	env.storeRefreshToken(carolID, env.golden.token(t, "carol-refresh-far-future"))
 	cmp := bodyComparer{legacyIDs: env.legacyIDs()}
 	srv := httptest.NewServer(env.handler)
 	defer srv.Close()

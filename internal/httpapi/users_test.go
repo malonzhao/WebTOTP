@@ -35,9 +35,7 @@ func TestUserAccount_PasswordSuccessfulChange(t *testing.T) {
 	resp := env.do("PATCH", "/api/users/password",
 		map[string]any{"currentPassword": "alice-pass-1", "newPassword": "new-secret", "confirmPassword": "new-secret"}, bearer(access)...)
 	wantBody(t, resp, `{"message":"Password updated successfully"}`)
-	if stored := env.storedRefreshToken(aliceID); stored == nil || *stored != refresh {
-		t.Fatalf("password change touched the refresh token")
-	}
+	env.wantStoredRefreshToken(aliceID, refresh)
 	env.login("alice", "new-secret")
 	wantError(t, env.do("POST", "/api/auth/login", map[string]any{"username": "alice", "password": "alice-pass-1"}),
 		http.StatusUnauthorized, "Invalid username or password")

@@ -22,6 +22,9 @@ const legacyAdminID = "cmx69azdm0000y3e9fqr4u4tb"
 // legacyAliceID 是 legacy.db 中 alice 用户的 id。
 const legacyAliceID = "cmx69azmz0000y3doo6zrze4b"
 
+// legacyBobID 是 legacy.db 中 bob 用户的 id。
+const legacyBobID = "cmx69azp00001y3dozzer7kmj"
+
 // fakeClock 是测试用的可控时钟。
 type fakeClock struct {
 	mu  sync.Mutex
@@ -151,6 +154,13 @@ func snapshotTable(t *testing.T, db *DB, table string) []string {
 	if err != nil {
 		t.Fatalf("columns of %s: %v", table, err)
 	}
+	return snapshotColumns(t, db, table, cols)
+}
+
+// snapshotColumns 以 quote() 形式按 rowid 顺序读出表的指定列，保留每个值的存储类型。
+func snapshotColumns(t *testing.T, db *DB, table string, cols []string) []string {
+	t.Helper()
+	ctx := context.Background()
 	quoted := make([]string, len(cols))
 	for i, c := range cols {
 		quoted[i] = fmt.Sprintf(`quote("%s")`, c)

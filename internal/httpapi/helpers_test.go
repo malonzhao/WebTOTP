@@ -387,6 +387,20 @@ func (e *testEnv) storedRefreshToken(userID string) *string {
 	return &v.String
 }
 
+// storeRefreshToken 以哈希形式把 token 写成某用户存储的 refreshToken，模拟该用户当前持有它。
+func (e *testEnv) storeRefreshToken(userID, token string) {
+	e.t.Helper()
+	e.exec(`UPDATE "users" SET "refreshToken" = ? WHERE "id" = ?`, store.HashRefreshToken(token), userID)
+}
+
+// wantStoredRefreshToken 断言某用户存储的 refreshToken 是 token 的哈希。
+func (e *testEnv) wantStoredRefreshToken(userID, token string) {
+	e.t.Helper()
+	if stored := e.storedRefreshToken(userID); stored == nil || *stored != store.HashRefreshToken(token) {
+		e.t.Fatalf("stored refresh token of %s = %v, want the hash of the issued token", userID, stored)
+	}
+}
+
 // exec 在测试连接上执行一条 SQL。
 func (e *testEnv) exec(query string, args ...any) {
 	e.t.Helper()
