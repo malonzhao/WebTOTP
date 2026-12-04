@@ -11,6 +11,12 @@ import (
 // validKey 是一个恰好 32 字节的 ASCII 加密密钥。
 const validKey = "0123456789abcdef0123456789abcdef"
 
+// testJWTSecret 是不构成弱点的测试用 JWT_SECRET。
+const testJWTSecret = "config-test-access-secret-0123456789"
+
+// testRefreshSecret 是不构成弱点的测试用 JWT_REFRESH_SECRET。
+const testRefreshSecret = "config-test-refresh-secret-0123456789"
+
 // mapLookup 把 map 包装为 LookupFunc。
 func mapLookup(m map[string]string) LookupFunc {
 	return func(key string) (string, bool) {
@@ -23,8 +29,8 @@ func mapLookup(m map[string]string) LookupFunc {
 func baseEnv(overrides map[string]*string) map[string]string {
 	env := map[string]string{
 		"ENCRYPTION_KEY":     validKey,
-		"JWT_SECRET":         "access-secret",
-		"JWT_REFRESH_SECRET": "refresh-secret",
+		"JWT_SECRET":         testJWTSecret,
+		"JWT_REFRESH_SECRET": testRefreshSecret,
 	}
 	for key, value := range overrides {
 		if value == nil {
@@ -114,13 +120,13 @@ func TestParseJWTSecret(t *testing.T) {
 
 func TestParseRefreshSecret(t *testing.T) {
 	tests := []struct {
-		name         string
-		secret       *string
-		wantSecret   string
-		wantFallback bool
+		name        string
+		secret      *string
+		wantSecret  string
+		wantDerived bool
 	}{
-		{"missing", nil, DefaultRefreshSecret, true},
-		{"empty", ptr(""), DefaultRefreshSecret, true},
+		{"missing", nil, DeriveRefreshSecret(testJWTSecret), true},
+		{"empty", ptr(""), DeriveRefreshSecret(testJWTSecret), true},
 		{"set", ptr("my-refresh-secret"), "my-refresh-secret", false},
 	}
 	for _, tc := range tests {
@@ -132,13 +138,10 @@ func TestParseRefreshSecret(t *testing.T) {
 			if cfg.JWTRefreshSecret != tc.wantSecret {
 				t.Fatalf("JWTRefreshSecret = %q, want %q", cfg.JWTRefreshSecret, tc.wantSecret)
 			}
-			if cfg.RefreshSecretIsFallback != tc.wantFallback {
-				t.Fatalf("RefreshSecretIsFallback = %v, want %v", cfg.RefreshSecretIsFallback, tc.wantFallback)
+			if cfg.RefreshSecretDerived != tc.wantDerived {
+				t.Fatalf("RefreshSecretDerived = %v, want %v", cfg.RefreshSecretDerived, tc.wantDerived)
 			}
 		})
-	}
-	if DefaultRefreshSecret != "default-refresh-secret" {
-		t.Fatalf("DefaultRefreshSecret = %q", DefaultRefreshSecret)
 	}
 }
 
@@ -156,7 +159,15 @@ func TestParseAccessTokenTTL(t *testing.T) {
 		{"minutes", ptr("30m"), 30 * time.Minute, 1800, false},
 		{"hours", ptr("2h"), 2 * time.Hour, 7200, false},
 		{"days", ptr("7d"), 7 * 24 * time.Hour, 604800, false},
-		{"bare number", ptr("1800"), 1800 * time.Millisecond, 1, false},
+		{"lower bound", ptr("60s"), 60 * time.Second, 60, false},
+		{"upper bound", ptr("30d"), 30 * 24 * time.Hour, 2592000, false},
+		{"bare milliseconds within range", ptr("60000"), 60 * time.Second, 60, false},
+		{"bare number read as milliseconds", ptr("1800"), 0, 0, true},
+		{"zero", ptr("0"), 0, 0, true},
+		{"negative", ptr("-1h"), 0, 0, true},
+		{"just below lower bound", ptr("59s"), 0, 0, true},
+		{"above upper bound", ptr("31d"), 0, 0, true},
+		{"saturated", ptr("1000y"), 0, 0, true},
 		{"invalid", ptr("10x"), 0, 0, true},
 		{"leading space", ptr(" 30m"), 0, 0, true},
 		{"compound", ptr("1m30s"), 0, 0, true},
@@ -168,8 +179,10 @@ func TestParseAccessTokenTTL(t *testing.T) {
 				if err == nil {
 					t.Fatal("Parse succeeded, want error")
 				}
-				if !strings.Contains(err.Error(), "JWT_EXPIRES_IN") {
-					t.Fatalf("error %q does not name JWT_EXPIRES_IN", err)
+				for _, want := range []string{"JWT_EXPIRES_IN", "between 60s and 30d", "1800s"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("error %q does not contain %q", err, want)
+					}
 				}
 				return
 			}
@@ -299,8 +312,8 @@ func TestLoadDotEnvScenarios(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Load error: %v", err)
 		}
-		if !cfg.RefreshSecretIsFallback {
-			t.Fatalf("JWTRefreshSecret = %q, want fallback", cfg.JWTRefreshSecret)
+		if !cfg.RefreshSecretDerived {
+			t.Fatalf("JWTRefreshSecret = %q, want derived", cfg.JWTRefreshSecret)
 		}
 	})
 	t.Run("no .env file", func(t *testing.T) {
@@ -308,7 +321,7 @@ func TestLoadDotEnvScenarios(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Load error: %v", err)
 		}
-		if cfg.JWTSecret != "access-secret" {
+		if cfg.JWTSecret != testJWTSecret {
 			t.Fatalf("JWTSecret = %q", cfg.JWTSecret)
 		}
 	})
@@ -329,8 +342,11 @@ func TestLoadDotEnvScenarios(t *testing.T) {
 		if string(cfg.EncryptionKey) != "abcdefghijklmnopqrstuvwxyz123456" || cfg.AccessTokenTTL != 1800*time.Second {
 			t.Fatalf("cfg = %+v", cfg)
 		}
-		if !cfg.RefreshSecretIsFallback {
-			t.Fatal("RefreshSecretIsFallback = false, want true")
+		if !cfg.RefreshSecretDerived {
+			t.Fatal("RefreshSecretDerived = false, want true")
+		}
+		if len(cfg.Weaknesses) == 0 {
+			t.Fatal("published example values produced no weaknesses")
 		}
 	})
 	t.Run("malformed .env fails", func(t *testing.T) {

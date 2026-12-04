@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,7 +46,7 @@ func TestPrepareEmptyDatabaseMatchesLegacySchemaAndSeeds(t *testing.T) {
 	clock := &fakeClock{now: time.UnixMilli(1763629534111)}
 	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), clock)
 	ctx := context.Background()
-	if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash}); err != nil {
+	if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash, AdminPassword: testAdminPassword}); err != nil {
 		t.Fatal(err)
 	}
 	legacy := openTest(t, copyLegacyDB(t), nil)
@@ -74,7 +76,7 @@ func TestPrepareEmptyDatabaseMatchesLegacySchemaAndSeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if admin.PasswordHash != "hashed:admin123" || !admin.IsActive || admin.RefreshToken != nil {
+	if admin.PasswordHash != "hashed:"+testAdminPassword || !admin.IsActive || admin.RefreshToken != nil {
 		t.Fatalf("admin = %+v", admin)
 	}
 	if !admin.CreatedAt.Equal(clock.Now()) || !admin.UpdatedAt.Equal(clock.Now()) {
@@ -217,5 +219,213 @@ func TestPrepareRollsBackOnHashFailure(t *testing.T) {
 	}
 	if n := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'table'`); n != 0 {
 		t.Fatalf("failed preparation left %d tables behind", n)
+	}
+}
+
+// testAdminPassword 是测试用、满足长度要求的 ADMIN_PASSWORD。
+const testAdminPassword = "store-test-admin-password"
+
+// generatedPasswordPattern 匹配生成的 20 位字母数字管理员密码。
+var generatedPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9]{20}$`)
+
+// adminPasswordHash 读取 admin 用户存储的密码哈希。
+func adminPasswordHash(t *testing.T, db *DB) string {
+	t.Helper()
+	return queryString(t, db, `SELECT "password" FROM "users" WHERE "username" = 'admin'`)
+}
+
+// TestPrepareSeedsAdminFromAdminPassword 对应首次初始化场景 “Empty data volume”：管理员密码取自 ADMIN_PASSWORD 且不生成密码。
+func TestPrepareSeedsAdminFromAdminPassword(t *testing.T) {
+	for _, password := range []string{testAdminPassword, "十二个字符的管理员密码测试"} {
+		t.Run(password, func(t *testing.T) {
+			db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+			generated := 0
+			err := db.Prepare(context.Background(), PrepareOptions{
+				HashPassword:             fakeHash,
+				AdminPassword:            password,
+				OnAdminPasswordGenerated: func(string) { generated++ },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := adminPasswordHash(t, db); got != "hashed:"+password {
+				t.Fatalf("admin password hash = %q, want hashed:%s", got, password)
+			}
+			if generated != 0 {
+				t.Fatalf("OnAdminPasswordGenerated called %d times, want 0", generated)
+			}
+			if n := queryInt(t, db, `SELECT count(*) FROM "platforms"`); n != int64(len(SeedPlatforms)) {
+				t.Fatalf("platforms = %d, want %d", n, len(SeedPlatforms))
+			}
+		})
+	}
+}
+
+// TestPrepareGeneratesAdminPasswordOnce 对应首次初始化场景 “Empty data volume without an administrator password”：生成的密码只报告一次且不是 admin123。
+func TestPrepareGeneratesAdminPasswordOnce(t *testing.T) {
+	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	var reported []string
+	opts := PrepareOptions{
+		HashPassword:             fakeHash,
+		OnAdminPasswordGenerated: func(p string) { reported = append(reported, p) },
+	}
+	if err := db.Prepare(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(reported) != 1 {
+		t.Fatalf("OnAdminPasswordGenerated called %d times, want 1", len(reported))
+	}
+	password := reported[0]
+	if !generatedPasswordPattern.MatchString(password) {
+		t.Fatalf("generated password %q is not 20 alphanumeric characters", password)
+	}
+	if got := adminPasswordHash(t, db); got != "hashed:"+password || got == "hashed:admin123" {
+		t.Fatalf("admin password hash = %q, want hashed:<generated>", got)
+	}
+	if err := db.Prepare(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(reported) != 1 {
+		t.Fatalf("second Prepare reported a password again: %v", reported)
+	}
+}
+
+// TestPrepareRejectsShortAdminPassword 对应首次初始化场景 “Administrator password too short”：按字符计数，拒绝时不留下任何表且错误不含取值。
+func TestPrepareRejectsShortAdminPassword(t *testing.T) {
+	for i, password := range []string{"admin123", "elevenchars", "密码密码密码密码密码密"} {
+		t.Run(fmt.Sprintf("case %d", i), func(t *testing.T) {
+			db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+			hashed := false
+			err := db.Prepare(context.Background(), PrepareOptions{
+				HashPassword:  func(p string) (string, error) { hashed = true; return fakeHash(p) },
+				AdminPassword: password,
+			})
+			if err == nil {
+				t.Fatal("Prepare succeeded, want error")
+			}
+			if !strings.Contains(err.Error(), "ADMIN_PASSWORD") || strings.Contains(err.Error(), password) {
+				t.Fatalf("error %q does not name ADMIN_PASSWORD or contains the value", err)
+			}
+			if hashed {
+				t.Fatal("password was hashed before the length check")
+			}
+			if n := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE type = 'table'`); n != 0 {
+				t.Fatalf("rejected preparation left %d tables behind", n)
+			}
+		})
+	}
+}
+
+// TestPrepareIgnoresAdminPasswordOnInitializedDatabase 对应首次初始化场景 “Administrator password on an initialized database”：已有库的密码不变。
+func TestPrepareIgnoresAdminPasswordOnInitializedDatabase(t *testing.T) {
+	for name, open := range map[string]func(*testing.T) *DB{
+		"legacy": func(t *testing.T) *DB { return openTest(t, copyLegacyDB(t), nil) },
+		"fresh":  func(t *testing.T) *DB { return openFresh(t, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := open(t)
+			before := snapshotTable(t, db, "users")
+			generated := 0
+			for _, password := range []string{"short", testAdminPassword} {
+				err := db.Prepare(context.Background(), PrepareOptions{
+					HashPassword:             fakeHash,
+					AdminPassword:            password,
+					OnAdminPasswordGenerated: func(string) { generated++ },
+				})
+				if err != nil {
+					t.Fatalf("Prepare with ADMIN_PASSWORD %q: %v", password, err)
+				}
+			}
+			if after := snapshotTable(t, db, "users"); !reflect.DeepEqual(before, after) {
+				t.Fatalf("users changed:\n before %v\n after  %v", before, after)
+			}
+			if generated != 0 {
+				t.Fatalf("OnAdminPasswordGenerated called %d times, want 0", generated)
+			}
+		})
+	}
+}
+
+func TestPrepareDoesNotReportPasswordWhenRolledBack(t *testing.T) {
+	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	boom := errors.New("boom")
+	reported := 0
+	err := db.Prepare(context.Background(), PrepareOptions{
+		HashPassword:             func(string) (string, error) { return "", boom },
+		OnAdminPasswordGenerated: func(string) { reported++ },
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want wrapping boom", err)
+	}
+	if reported != 0 {
+		t.Fatalf("OnAdminPasswordGenerated called %d times after a rollback", reported)
+	}
+}
+
+func TestInitialized(t *testing.T) {
+	ctx := context.Background()
+	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	if ok, err := db.Initialized(ctx); err != nil || ok {
+		t.Fatalf("empty database Initialized = %v, %v; want false", ok, err)
+	}
+	if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.Initialized(ctx); err != nil || !ok {
+		t.Fatalf("prepared database Initialized = %v, %v; want true", ok, err)
+	}
+	legacy := openTest(t, copyLegacyDB(t), nil)
+	if ok, err := legacy.Initialized(ctx); err != nil || !ok {
+		t.Fatalf("legacy database Initialized = %v, %v; want true", ok, err)
+	}
+}
+
+func TestCheckAdminPassword(t *testing.T) {
+	tests := []struct {
+		password string
+		wantErr  bool
+	}{
+		{"", true},
+		{"admin123", true},
+		{"elevenchars", true},
+		{"twelve-chars", false},
+		{"密码密码密码密码密码密", true},
+		{"密码密码密码密码密码密码", false},
+	}
+	for _, tc := range tests {
+		err := CheckAdminPassword(tc.password)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("CheckAdminPassword(%q) = %v, wantErr %v", tc.password, err, tc.wantErr)
+		}
+		if err != nil && (!strings.Contains(err.Error(), "ADMIN_PASSWORD") || (tc.password != "" && strings.Contains(err.Error(), tc.password))) {
+			t.Errorf("error %q does not name ADMIN_PASSWORD or contains the value", err)
+		}
+	}
+}
+
+func TestGenerateAdminPassword(t *testing.T) {
+	seen := map[string]bool{}
+	chars := map[rune]bool{}
+	for range 500 {
+		p, err := GenerateAdminPassword()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !generatedPasswordPattern.MatchString(p) {
+			t.Fatalf("generated password %q is not 20 alphanumeric characters", p)
+		}
+		if seen[p] {
+			t.Fatalf("generated password %q twice", p)
+		}
+		seen[p] = true
+		for _, r := range p {
+			chars[r] = true
+		}
+	}
+	if len(chars) != len(adminPasswordAlphabet) {
+		t.Fatalf("500 passwords used %d distinct characters, want all %d", len(chars), len(adminPasswordAlphabet))
+	}
+	if adminPasswordByteLimit != 248 {
+		t.Fatalf("adminPasswordByteLimit = %d, want 248", adminPasswordByteLimit)
 	}
 }

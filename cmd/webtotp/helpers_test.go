@@ -22,11 +22,14 @@ import (
 // testEncryptionKey 是测试用的 32 字节 ENCRYPTION_KEY。
 const testEncryptionKey = "enc-key-0123456789abcdefghijklmn"
 
-// testJWTSecret 是测试用的 JWT_SECRET。
-const testJWTSecret = "jwt-access-secret-9f8e7d6c5b4a"
+// testJWTSecret 是测试用、不构成弱点的 JWT_SECRET。
+const testJWTSecret = "jwt-access-secret-9f8e7d6c5b4a-0123456789"
 
-// testRefreshSecret 是测试用的 JWT_REFRESH_SECRET。
-const testRefreshSecret = "jwt-refresh-secret-1a2b3c4d5e6f"
+// testRefreshSecret 是测试用、不构成弱点的 JWT_REFRESH_SECRET。
+const testRefreshSecret = "jwt-refresh-secret-1a2b3c4d5e6f-0123456789"
+
+// testAdminPassword 是测试用、满足长度要求的 ADMIN_PASSWORD。
+const testAdminPassword = "cmd-test-admin-password-42"
 
 // readyTimeout 是等待子进程开始监听的上限。
 const readyTimeout = 20 * time.Second
@@ -138,6 +141,7 @@ func baseEnv(t *testing.T, root string, port int) testEnv {
 		"ENCRYPTION_KEY":     testEncryptionKey,
 		"JWT_SECRET":         testJWTSecret,
 		"JWT_REFRESH_SECRET": testRefreshSecret,
+		"ADMIN_PASSWORD":     testAdminPassword,
 	}
 }
 
@@ -289,8 +293,8 @@ type tokenPair struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
-// login 用给定账号登录并返回令牌对，状态码不是 200 时终止测试。
-func login(t *testing.T, base, username, password string) tokenPair {
+// postLogin 用给定账号请求登录并返回状态码与响应体。
+func postLogin(t *testing.T, base, username, password string) (int, []byte) {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"username": username, "password": password})
 	if err != nil {
@@ -305,8 +309,15 @@ func login(t *testing.T, base, username, password string) tokenPair {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("login status = %d, body %s", resp.StatusCode, raw)
+	return resp.StatusCode, raw
+}
+
+// login 用给定账号登录并返回令牌对，状态码不是 200 时终止测试。
+func login(t *testing.T, base, username, password string) tokenPair {
+	t.Helper()
+	status, raw := postLogin(t, base, username, password)
+	if status != http.StatusOK {
+		t.Fatalf("login status = %d, body %s", status, raw)
 	}
 	var tokens tokenPair
 	if err := json.Unmarshal(raw, &tokens); err != nil {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/malonzhao/WebTOTP/internal/auth"
@@ -83,8 +84,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Error("cannot start", "error", err)
 		return exitFailure
 	}
-	if cfg.RefreshSecretIsFallback {
-		logger.Warn("JWT_REFRESH_SECRET is not set; signing refresh tokens with the built-in fallback secret of earlier releases")
+	if cfg.RefreshSecretDerived {
+		logger.Warn("JWT_REFRESH_SECRET is not set; signing refresh tokens with a key derived from JWT_SECRET; set JWT_REFRESH_SECRET to its own random value of at least 32 bytes")
 	}
 
 	web, source, webDir, err := resolveWeb(opts.webDir, cfg.WebDir)
@@ -96,7 +97,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, workDir s
 		logger.Warn("no web app is available: the executable contains no web bundle and no web directory was given; serving the API only")
 	}
 
-	db, err := openDatabase(ctx, cfg.DatabaseURL, homeDirFrom(lookup))
+	db, err := openDatabase(ctx, cfg, homeDirFrom(lookup), logger)
 	if err != nil {
 		logger.Error("cannot start", "error", err)
 		return exitFailure
@@ -173,9 +174,9 @@ func homeDirFrom(lookup config.LookupFunc) func() (string, error) {
 	}
 }
 
-// openDatabase 解析数据库路径、打开数据库并完成 schema 准备，失败时关闭已打开的连接。
-func openDatabase(ctx context.Context, databaseURL string, homeDir func() (string, error)) (*store.DB, error) {
-	path, err := store.ResolveDatabasePath(databaseURL, homeDir)
+// openDatabase 解析数据库路径、打开数据库、按是否为新库检查密钥与管理员密码，再完成 schema 准备，失败时关闭已打开的连接。
+func openDatabase(ctx context.Context, cfg config.Config, homeDir func() (string, error), logger *slog.Logger) (*store.DB, error) {
+	path, err := store.ResolveDatabasePath(cfg.DatabaseURL, homeDir)
 	if err != nil {
 		return nil, err
 	}
@@ -183,10 +184,54 @@ func openDatabase(ctx context.Context, databaseURL string, homeDir func() (strin
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Prepare(ctx, store.PrepareOptions{HashPassword: auth.HashPassword}); err != nil {
+	initialized, err := db.Initialized(ctx)
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if err := checkFirstRun(cfg, initialized, logger); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	err = db.Prepare(ctx, store.PrepareOptions{
+		HashPassword:  auth.HashPassword,
+		AdminPassword: cfg.AdminPassword,
+		OnAdminPasswordGenerated: func(password string) {
+			logger.Warn("initial administrator password generated",
+				"username", store.SeedUsername,
+				"password", password,
+				"hint", "sign in and change this password now; this is the only time it is logged, and setting ADMIN_PASSWORD before the first start avoids it")
+		},
+	})
+	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
+}
+
+// checkFirstRun 在新库上拒绝密钥弱点与过短的 ADMIN_PASSWORD，在已初始化的库上为每个弱点记一条警告并说明 ADMIN_PASSWORD 被忽略。
+func checkFirstRun(cfg config.Config, initialized bool, logger *slog.Logger) error {
+	if initialized {
+		for _, w := range cfg.Weaknesses {
+			logger.Warn("weak secret", "problem", w.Problem, "variables", strings.Join(w.Variables, ","), "remedy", w.Remedy)
+		}
+		if cfg.AdminPassword != "" {
+			logger.Info("ADMIN_PASSWORD is ignored because the database is already initialized; no stored password was changed")
+		}
+		return nil
+	}
+	var errs []error
+	if len(cfg.Weaknesses) > 0 {
+		problems := make([]string, 0, len(cfg.Weaknesses))
+		for _, w := range cfg.Weaknesses {
+			problems = append(problems, w.Problem)
+		}
+		errs = append(errs, fmt.Errorf("refusing to initialize a new database with weak secrets: %s; generate ENCRYPTION_KEY with `openssl rand -hex 16` and each JWT secret with `openssl rand -hex 32`", strings.Join(problems, "; ")))
+	}
+	if cfg.AdminPassword != "" {
+		if err := store.CheckAdminPassword(cfg.AdminPassword); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // newHandler 用配置与数据库构造整个站点的 HTTP 处理器。
