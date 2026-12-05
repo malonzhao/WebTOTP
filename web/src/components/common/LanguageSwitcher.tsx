@@ -29,8 +29,7 @@ const LanguageSwitcher: React.FC = () => {
   const { i18n, t } = useTranslation();
 
   const handleLanguageChange = (languageCode: string) => {
-    i18n.changeLanguage(languageCode);
-    // Save language preference to localStorage
+    void i18n.changeLanguage(languageCode);
     localStorage.setItem('i18nextLng', languageCode);
   };
 

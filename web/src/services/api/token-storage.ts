@@ -16,7 +16,7 @@ export function tokenSubject(accessToken: string): string | null {
       return null;
     }
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=');
-    const { sub } = JSON.parse(atob(base64));
+    const { sub } = JSON.parse(atob(base64)) as { sub?: unknown };
     return typeof sub === 'string' ? sub : null;
   } catch {
     return null;

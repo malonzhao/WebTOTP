@@ -1,12 +1,11 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-// Import language resources
 import en from './locales/en.json';
 import zhCN from './locales/zh-CN.json';
 import zhTW from './locales/zh-TW.json';
 
-// Language resources
+/** 各语言的翻译资源。 */
 const resources = {
   en: {
     translation: en,
@@ -19,19 +18,20 @@ const resources = {
   },
 };
 
-// Get browser language
+/** 旧版 IE 在 navigator 上提供的语言字段。 */
+type LegacyNavigator = Navigator & { userLanguage?: string };
+
+/** 返回已保存的语言偏好，没有时按浏览器语言推断，默认 en。 */
 const getBrowserLanguage = () => {
   if (typeof window === 'undefined') return 'en';
   
-  const browserLang = navigator.language || (navigator as any).userLanguage;
+  const browserLang = navigator.language || (navigator as LegacyNavigator).userLanguage || '';
   const savedLang = localStorage.getItem('i18nextLng');
   
-  // Use saved language if exists
   if (savedLang && ['en', 'zh-CN', 'zh-TW'].includes(savedLang)) {
     return savedLang;
   }
   
-  // Auto-detect browser language
   if (browserLang.startsWith('zh')) {
     if (browserLang === 'zh-TW' || browserLang === 'zh-HK' || browserLang === 'zh-MO') {
       return 'zh-TW';
@@ -42,8 +42,7 @@ const getBrowserLanguage = () => {
   return 'en';
 };
 
-// i18n configuration
-i18n
+void i18n
   .use(initReactI18next)
   .init({
     resources,

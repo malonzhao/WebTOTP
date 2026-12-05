@@ -604,7 +604,7 @@ export default function Dashboard() {
         onClose={closeBinding}
         busy={busy}
       >
-        <form onSubmit={bind} className="space-y-4" noValidate>
+        <form onSubmit={(event) => void bind(event)} className="space-y-4" noValidate>
           <FormErrors
             errors={errors}
             labels={{
@@ -924,7 +924,7 @@ export default function Dashboard() {
         onClose={() => setPlatformEditor(null)}
         busy={busy}
       >
-        <form onSubmit={savePlatform} className="space-y-4" noValidate>
+        <form onSubmit={(event) => void savePlatform(event)} className="space-y-4" noValidate>
           <FormErrors
             errors={errors}
             labels={{ platformName: t("platforms.platformName") }}

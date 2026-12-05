@@ -11,3 +11,12 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
   const message = (error as ResponseError | null)?.response?.data?.message;
   return typeof message === 'string' && message ? message : fallback;
 }
+
+/** 返回错误响应中的消息，字符串数组按渲染结果拼接，消息为空或缺失时返回兜底文案。 */
+export function responseMessage(error: unknown, fallback: string): string {
+  const message = (error as ResponseError | null)?.response?.data?.message;
+  if (Array.isArray(message)) {
+    return message.join('');
+  }
+  return typeof message === 'string' && message ? message : fallback;
+}
