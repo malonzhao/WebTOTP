@@ -6,6 +6,7 @@ import { startThemeSync } from './theme';
 import Dashboard from './pages/Dashboard';
 import { LoginForm } from './components/auth/LoginForm';
 import LanguageSwitcher from './components/common/LanguageSwitcher';
+import ThemeSwitcher from './components/common/ThemeSwitcher';
 import { reportError } from './utils/report-error';
 
 function App() {
@@ -82,15 +83,18 @@ function App() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-        <div className="max-w-md w-full space-y-8 p-8">
-          <div className="flex items-center justify-center">
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">
+        <div className="flex justify-end gap-2 p-4">
+          <LanguageSwitcher />
+          <ThemeSwitcher />
+        </div>
+        <div className="flex flex-1 items-center justify-center">
+          <div className="max-w-md w-full space-y-8 p-8">
             <h1 className="text-3xl font-bold text-center text-gray-900 dark:text-gray-100">
               {t('common.appName')}
             </h1>
-            <div className='ml-1'><LanguageSwitcher /></div>
+            <LoginForm />
           </div>
-          <LoginForm />
         </div>
       </div>
     );

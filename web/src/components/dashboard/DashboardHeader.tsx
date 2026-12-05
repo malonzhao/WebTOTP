@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../stores/auth.store";
 import LanguageSwitcher from "../common/LanguageSwitcher";
+import ThemeSwitcher from "../common/ThemeSwitcher";
 import UserSettingsDropdown from "../common/UserSettingsDropdown";
 import { UserSettingsForm } from "../auth/UserSettingsForm";
 import { Modal } from "../common/Modal";
@@ -14,7 +15,7 @@ interface DashboardHeaderProps {
   settingsButtonRef: RefObject<HTMLButtonElement | null>;
 }
 
-/** 仪表盘页头，包含应用名、语言切换、设置菜单及其打开的用户设置对话框。 */
+/** 仪表盘页头，包含应用名、语言切换、主题切换、设置菜单及其打开的用户设置对话框。 */
 export function DashboardHeader({
   announce,
   onShowPlatformsManagement,
@@ -37,6 +38,7 @@ export function DashboardHeader({
           <h1 className="text-xl font-bold">{t("common.appName")}</h1>
           <div className="flex items-center gap-2">
             <LanguageSwitcher />
+            <ThemeSwitcher />
             <UserSettingsDropdown
               onShowUserSettings={() => {
                 resetSettingsDialog();

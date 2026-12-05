@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChevronDownIcon, GlobeAltIcon } from '@heroicons/react/24/outline';
 import { LANGUAGE_STORAGE_KEY } from '../../i18n/language';
 
 interface LanguageOption {
@@ -26,6 +27,9 @@ const languageOptions: LanguageOption[] = [
   },
 ];
 
+/** 语言下拉框的固定宽度类，避免切换语言时宽度变化。 */
+const languageSelectWidth = 'w-36';
+
 const LanguageSwitcher: React.FC = () => {
   const { i18n, t } = useTranslation();
 
@@ -42,7 +46,7 @@ const LanguageSwitcher: React.FC = () => {
         aria-label={t('language.switchLanguage')}
         value={currentLanguage}
         onChange={(e) => handleLanguageChange(e.target.value)}
-        className="appearance-none bg-white dark:bg-gray-800 border border-gray-500 dark:border-gray-400 rounded-md min-h-11 px-2 py-2 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:text-white"
+        className={`header-control appearance-none pl-9 pr-8 ${languageSelectWidth}`}
       >
         {languageOptions.map((language) => (
           <option key={language.code} value={language.code}>
@@ -50,23 +54,14 @@ const LanguageSwitcher: React.FC = () => {
           </option>
         ))}
       </select>
-      <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-700 dark:text-gray-300">
-        <svg
-          aria-hidden="true"
-          className="h-4 w-4"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </div>
+      <GlobeAltIcon
+        aria-hidden="true"
+        className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-700 dark:text-gray-300"
+      />
+      <ChevronDownIcon
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-700 dark:text-gray-300"
+      />
     </div>
   );
 };
