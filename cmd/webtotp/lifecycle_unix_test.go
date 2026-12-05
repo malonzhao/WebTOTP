@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"net"
 	"net/http"
@@ -85,13 +86,13 @@ func TestGracefulShutdown(t *testing.T) {
 			p.waitReady(t, port)
 			tokens := assertSeededLogin(t, port)
 			p.stop(t, sig)
-			assertSingleFileDatabase(t, filepath.Join(root, "data", "otp.db"))
+			assertSingleFileDatabase(t, filepath.Join(root, "data", "data.db"))
 			assertNotContains(t, p.stderr.String(), testEncryptionKey, testJWTSecret, testRefreshSecret, testAdminPassword, tokens.AccessToken, tokens.RefreshToken)
 		})
 	}
 }
 
-// TestDefaultDatabaseUnderHome 验证未设置 DATABASE_URL 时数据库位于 $HOME/.otp/otp.db。
+// TestDefaultDatabaseUnderHome 验证未设置 DATABASE_URL 时数据库位于 $HOME/.WebTOTP/data.db。
 func TestDefaultDatabaseUnderHome(t *testing.T) {
 	root := t.TempDir()
 	port := freePort(t)
@@ -101,7 +102,7 @@ func TestDefaultDatabaseUnderHome(t *testing.T) {
 	p.waitReady(t, port)
 	assertSeededLogin(t, port)
 	p.stop(t, syscall.SIGTERM)
-	want := filepath.Join(env["HOME"], ".otp", "otp.db")
+	want := filepath.Join(env["HOME"], ".WebTOTP", "data.db")
 	if _, err := os.Stat(want); err != nil {
 		t.Fatalf("database not created at %s: %v", want, err)
 	}
@@ -109,6 +110,43 @@ func TestDefaultDatabaseUnderHome(t *testing.T) {
 		t.Errorf("startup log does not name database path %s", want)
 	}
 	assertSingleFileDatabase(t, want)
+}
+
+// TestDefaultDatabaseIgnoresLegacyLocation 验证 $HOME/.otp/otp.db 已存在时服务器仍在 $HOME/.WebTOTP/data.db 新建数据库，且旧文件字节不变、旁边没有产生任何副产物。
+func TestDefaultDatabaseIgnoresLegacyLocation(t *testing.T) {
+	root := t.TempDir()
+	port := freePort(t)
+	env := baseEnv(t, root, port)
+	delete(env, "DATABASE_URL")
+	legacyDir := filepath.Join(env["HOME"], ".otp")
+	legacy := []byte("legacy-bytes-that-must-stay-untouched\x00\x01\x02")
+	writeFile(t, legacyDir, "otp.db", string(legacy))
+	p := start(t, env, emptyWorkDir(t))
+	p.waitReady(t, port)
+	assertSeededLogin(t, port)
+	p.stop(t, syscall.SIGTERM)
+	want := filepath.Join(env["HOME"], ".WebTOTP", "data.db")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("database not created at %s: %v", want, err)
+	}
+	if !strings.Contains(p.stderr.String(), want) {
+		t.Errorf("startup log does not name database path %s", want)
+	}
+	assertSingleFileDatabase(t, want)
+	got, err := os.ReadFile(filepath.Join(legacyDir, "otp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, legacy) {
+		t.Errorf("legacy database changed: got %q want %q", got, legacy)
+	}
+	entries, err := os.ReadDir(legacyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "otp.db" {
+		t.Errorf("legacy directory has unexpected entries: %v", entries)
+	}
 }
 
 // TestWebDirOverride 验证 --web-dir 与 WEB_DIR 指定的目录提供 Web 文件，且 --web-dir 优先。
@@ -255,7 +293,7 @@ func TestUnwritableDatabaseLocationFails(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	dbPath := filepath.Join(readOnly, "data", "otp.db")
+	dbPath := filepath.Join(readOnly, "data", "data.db")
 	port := freePort(t)
 	env := baseEnv(t, root, port)
 	env["DATABASE_URL"] = "file:" + dbPath

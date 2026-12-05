@@ -47,7 +47,7 @@ func TestOpenCreatesPrivateDirectoryAndFile(t *testing.T) {
 	t.Cleanup(func() { syscall.Umask(old) })
 	root := t.TempDir()
 	dir := filepath.Join(root, "data", "nested")
-	path := filepath.Join(dir, "otp.db")
+	path := filepath.Join(dir, "data.db")
 	db, logs := openWithLogger(t, path)
 	if err := db.Prepare(context.Background(), PrepareOptions{HashPassword: fakeHash}); err != nil {
 		t.Fatal(err)

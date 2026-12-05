@@ -216,7 +216,7 @@ func rekeyLegacyCopy(t *testing.T, root, key string) ([]goldenBinding, map[strin
 
 // databasePath 返回 baseEnv 在 root 下配置的数据库文件路径。
 func databasePath(root string) string {
-	return filepath.Join(root, "data", "otp.db")
+	return filepath.Join(root, "data", "data.db")
 }
 
 // copyLegacyInto 把 legacy.db 复制到 root 下的数据库位置。

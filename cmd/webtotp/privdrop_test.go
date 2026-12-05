@@ -67,11 +67,11 @@ func TestPrivilegeDropTarget(t *testing.T) {
 func TestPlanOwnership(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "data")
-	path := filepath.Join(dir, "otp.db")
-	writeFile(t, dir, "otp.db", "database")
+	path := filepath.Join(dir, "data.db")
+	writeFile(t, dir, "data.db", "database")
 	writeFile(t, dir, filepath.Base(store.LockPath(path)), "")
 	writeFile(t, dir, "notes.txt", "unrelated")
-	writeFile(t, filepath.Join(dir, "nested"), "otp.db", "unrelated")
+	writeFile(t, filepath.Join(dir, "nested"), "data.db", "unrelated")
 	outside := filepath.Join(root, "outside.txt")
 	writeFile(t, root, "outside.txt", "outside the data directory")
 	if err := os.Symlink(outside, path+"-journal"); err != nil {
@@ -107,7 +107,7 @@ func TestPlanOwnershipRefusesRootDirectory(t *testing.T) {
 		{name: "planOwnership", call: func(p string) error { _, err := planOwnership(p); return err }},
 	} {
 		t.Run(check.name, func(t *testing.T) {
-			err := check.call(filepath.Join(root, "otp.db"))
+			err := check.call(filepath.Join(root, "data.db"))
 			if err == nil {
 				t.Fatalf("%s accepted a database in the root directory", check.name)
 			}
@@ -119,7 +119,7 @@ func TestPlanOwnershipRefusesRootDirectory(t *testing.T) {
 		})
 	}
 	sub := filepath.Join(root, "otp")
-	if dir, err := databaseDirectory(filepath.Join(sub, "otp.db")); err != nil || dir != sub {
+	if dir, err := databaseDirectory(filepath.Join(sub, "data.db")); err != nil || dir != sub {
 		t.Fatalf("databaseDirectory = %q, %v; want %q", dir, err, sub)
 	}
 }
@@ -127,7 +127,7 @@ func TestPlanOwnershipRefusesRootDirectory(t *testing.T) {
 // TestPlanOwnershipNewDirectory 验证数据库目录与文件尚不存在时只选中目录、不报错。
 func TestPlanOwnershipNewDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "missing")
-	plan, err := planOwnership(filepath.Join(dir, "otp.db"))
+	plan, err := planOwnership(filepath.Join(dir, "data.db"))
 	if err != nil {
 		t.Fatalf("planOwnership: %v", err)
 	}

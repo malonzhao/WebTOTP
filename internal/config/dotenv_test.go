@@ -24,8 +24,8 @@ func TestParseDotEnv(t *testing.T) {
 		},
 		{
 			name:    "backtick quotes are removed and references inside them expand",
-			content: "A=`file:/data/otp.db`\nB=`it's \"quoted\" # kept` # comment\nC=`${HOME}/x`\n",
-			want:    map[string]string{"A": "file:/data/otp.db", "B": `it's "quoted" # kept`, "C": "/home/tester/x"},
+			content: "A=`file:/data/data.db`\nB=`it's \"quoted\" # kept` # comment\nC=`${HOME}/x`\n",
+			want:    map[string]string{"A": "file:/data/data.db", "B": `it's "quoted" # kept`, "C": "/home/tester/x"},
 		},
 		{
 			name:    "plain assignments",
@@ -99,8 +99,8 @@ func TestParseDotEnv(t *testing.T) {
 		},
 		{
 			name:    "forward reference to a later key",
-			content: "A=${LATER}x\nLATER=1\nDATABASE_URL=file:${DATA_DIR}/otp.db\nDATA_DIR=/data\n",
-			want:    map[string]string{"A": "1x", "LATER": "1", "DATABASE_URL": "file:/data/otp.db", "DATA_DIR": "/data"},
+			content: "A=${LATER}x\nLATER=1\nDATABASE_URL=file:${DATA_DIR}/data.db\nDATA_DIR=/data\n",
+			want:    map[string]string{"A": "1x", "LATER": "1", "DATABASE_URL": "file:/data/data.db", "DATA_DIR": "/data"},
 		},
 		{
 			name:    "chained references",
@@ -139,8 +139,8 @@ func TestParseDotEnv(t *testing.T) {
 		},
 		{
 			name:    "database url from env example",
-			content: "DATABASE_URL=file:${HOME}/.otp/otp.db\n",
-			want:    map[string]string{"DATABASE_URL": "file:/home/tester/.otp/otp.db"},
+			content: "DATABASE_URL=file:${HOME}/.WebTOTP/data.db\n",
+			want:    map[string]string{"DATABASE_URL": "file:/home/tester/.WebTOTP/data.db"},
 		},
 		{
 			name:    "windows line endings and byte order mark",

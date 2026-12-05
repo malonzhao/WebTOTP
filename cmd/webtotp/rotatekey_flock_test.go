@@ -362,7 +362,7 @@ func TestRotateKeyMissingDatabase(t *testing.T) {
 		env := rotationEnv(t, root, legacyEncryptionKey, testNewEncryptionKey)
 		delete(env, "DATABASE_URL")
 		code, out := rotate(t, env, emptyWorkDir(t))
-		dbPath := filepath.Join(env["HOME"], ".otp", "otp.db")
+		dbPath := filepath.Join(env["HOME"], ".WebTOTP", "data.db")
 		if code == 0 || !strings.Contains(out, dbPath) {
 			t.Fatalf("rotate-key exit status = %d, want non-zero naming %s\n%s", code, dbPath, out)
 		}

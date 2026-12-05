@@ -139,7 +139,7 @@ func baseEnv(t *testing.T, root string, port int) testEnv {
 		"HOME":               home,
 		"TMPDIR":             tmp,
 		"PORT":               strconv.Itoa(port),
-		"DATABASE_URL":       "file:" + filepath.Join(root, "data", "otp.db"),
+		"DATABASE_URL":       "file:" + filepath.Join(root, "data", "data.db"),
 		"ENCRYPTION_KEY":     testEncryptionKey,
 		"JWT_SECRET":         testJWTSecret,
 		"JWT_REFRESH_SECRET": testRefreshSecret,
