@@ -14,6 +14,7 @@ export type ApiOperation =
   | 'loadBindings'
   | 'loadMoreBindings'
   | 'createBinding'
+  | 'updateBinding'
   | 'deleteBinding'
   | 'generateCodes';
 
@@ -36,6 +37,7 @@ const FALLBACK_KEYS: Record<ApiOperation, string> = {
   loadBindings: 'errors.loadUserPlatformsFailed',
   loadMoreBindings: 'errors.loadMoreFailed',
   createBinding: 'errors.createUserPlatformFailed',
+  updateBinding: 'errors.updateUserPlatformFailed',
   deleteBinding: 'errors.deleteUserPlatformFailed',
   generateCodes: 'errors.generateOTPFailed',
 };
@@ -48,8 +50,12 @@ const STATUS_KEYS: Partial<Record<ApiOperation, Partial<Record<number, string>>>
   updatePlatform: { 404: 'errors.platformNotFound', 409: 'errors.platformExists' },
   deletePlatform: { 404: 'errors.platformNotFound', 409: 'platforms.inUse' },
   createBinding: { 400: 'errors.secretRejected', 404: 'errors.platformNotFound', 409: 'errors.bindingExists' },
+  updateBinding: { 404: 'errors.bindingNotFound', 409: 'errors.bindingExists' },
   deleteBinding: { 404: 'errors.bindingNotFound' },
 };
+
+/** 服务端以该消息表示被引用的平台不存在。 */
+const PLATFORM_NOT_FOUND_MESSAGE = 'Platform not found';
 
 /** 原样展示服务端已本地化消息时使用的 i18n 键。 */
 const SERVER_MESSAGE_KEY = 'errors.serverMessage';
@@ -106,6 +112,9 @@ export function describeApiError(operation: ApiOperation, error: unknown): ApiEr
   if (response && operation === 'login') {
     const login = describeLogin(response);
     if (login) return login;
+  }
+  if (operation === 'updateBinding' && status === 404 && response && serverMessage(response) === PLATFORM_NOT_FOUND_MESSAGE) {
+    return { key: 'errors.platformNotFound' };
   }
   const specific = status === undefined ? undefined : STATUS_KEYS[operation]?.[status];
   return { key: specific ?? FALLBACK_KEYS[operation] };

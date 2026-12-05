@@ -120,7 +120,7 @@ func (s *server) handler(web http.Handler) http.Handler {
 	})
 }
 
-// register 注册 16 条 API 路由与返回 JSON 404 的兜底路由。
+// register 注册 17 条 API 路由与返回 JSON 404 的兜底路由。
 func (s *server) register() {
 	s.routes.Handle("POST /api/auth/login", s.public(s.login))
 	s.routes.Handle("POST /api/auth/refresh", s.public(s.refresh))
@@ -138,6 +138,7 @@ func (s *server) register() {
 
 	s.routes.Handle("GET /api/user-platforms", s.protected(s.listBindings))
 	s.routes.Handle("POST /api/user-platforms", s.protected(s.createBinding))
+	s.routes.Handle("PATCH /api/user-platforms/{id}", s.protected(s.updateBinding))
 	s.routes.Handle("DELETE /api/user-platforms/{id}", s.protected(s.deleteBinding))
 	s.routes.Handle("POST /api/user-platforms/otp/batch", s.protected(s.batchCodes))
 	s.routes.Handle("POST /api/user-platforms/{id}/otp", s.protected(s.singleCode))

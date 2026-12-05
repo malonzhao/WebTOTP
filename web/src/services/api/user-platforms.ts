@@ -7,6 +7,12 @@ export interface CreateUserPlatformDto {
   secret: string;
 }
 
+/** 修改绑定的请求体，只包含要变更的字段。 */
+export interface UpdateUserPlatformDto {
+  platformId?: string;
+  accountName?: string;
+}
+
 export interface OTPResponse {
   token: string;
   expiresIn: number;
@@ -35,6 +41,10 @@ export class UserPlatformsService {
 
   async create(createUserPlatformDto: CreateUserPlatformDto): Promise<UserPlatformWithPlatform> {
     return apiClient.post('/user-platforms', createUserPlatformDto);
+  }
+
+  async update(id: string, updateUserPlatformDto: UpdateUserPlatformDto): Promise<UserPlatformWithPlatform> {
+    return apiClient.patch(`/user-platforms/${id}`, updateUserPlatformDto);
   }
 
   async delete(id: string): Promise<void> {

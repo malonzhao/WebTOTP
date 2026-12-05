@@ -31,3 +31,14 @@ export function validateBinding(draft: BindingDraft): FieldErrors<keyof BindingD
   if (secret) errors.secret = secret;
   return errors;
 }
+
+/** 编辑绑定表单的字段值。 */
+export type BindingEditDraft = Pick<BindingDraft, 'platformId' | 'accountName'>;
+
+/** 提交编辑绑定表单时的校验结果，值为各字段错误的 i18n 键。 */
+export function validateBindingEdit(draft: BindingEditDraft): FieldErrors<keyof BindingEditDraft> {
+  const errors: FieldErrors<keyof BindingEditDraft> = {};
+  if (!draft.platformId.trim()) errors.platformId = 'validation.required';
+  if (!draft.accountName.trim()) errors.accountName = 'validation.required';
+  return errors;
+}

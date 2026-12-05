@@ -119,6 +119,78 @@ func (s *server) createBinding(w http.ResponseWriter, r *http.Request, user stor
 	return nil
 }
 
+// updateBinding 修改当前用户自己绑定的账号名或平台，两个字段都未提供时不写库并返回当前绑定。
+func (s *server) updateBinding(w http.ResponseWriter, r *http.Request, user store.User) error {
+	body, err := readJSONBody(r)
+	if err != nil {
+		return err
+	}
+	platformID, hasPlatformID := body.stringField("platformId")
+	accountName, hasAccountName := body.stringField("accountName")
+	var invalid []string
+	if !hasPlatformID && body.has("platformId") {
+		invalid = append(invalid, "Platform ID must be a string")
+	}
+	if !hasAccountName && body.has("accountName") {
+		invalid = append(invalid, "Account name must be a string")
+	}
+	if len(invalid) > 0 {
+		return badRequest(invalid...)
+	}
+	id := r.PathValue("id")
+	current, err := s.ownedBinding(r.Context(), id, user.ID)
+	if err != nil {
+		return err
+	}
+	if !hasAccountName && !hasPlatformID {
+		s.writeJSON(w, r, http.StatusOK, newBindingView(current))
+		return nil
+	}
+	if !hasAccountName {
+		accountName = current.AccountName
+	}
+	if !hasPlatformID {
+		platformID = current.PlatformID
+	}
+	if platformID != current.PlatformID {
+		if _, err := s.platformByID(r, platformID); err != nil {
+			return err
+		}
+	}
+	if platformID != current.PlatformID || accountName != current.AccountName {
+		other, err := s.store.BindingByAccount(r.Context(), user.ID, platformID, accountName)
+		switch {
+		case err == nil && other.ID != current.ID:
+			return errBindingExists
+		case err != nil && !errors.Is(err, store.ErrNotFound):
+			return fmt.Errorf("update binding: %w", err)
+		}
+	}
+	b, err := s.store.UpdateBinding(r.Context(), id, platformID, accountName)
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return errBindingExists
+	case errors.Is(err, store.ErrNotFound):
+		return s.updateNotFound(r, id)
+	case err != nil:
+		return fmt.Errorf("update binding: %w", err)
+	}
+	s.writeJSON(w, r, http.StatusOK, newBindingView(b))
+	return nil
+}
+
+// updateNotFound 区分更新时被并发删除的是绑定还是目标平台，分别返回对应的 404。
+func (s *server) updateNotFound(r *http.Request, id string) error {
+	_, err := s.store.BindingByID(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return errBindingNotFound
+	case err != nil:
+		return fmt.Errorf("update binding: %w", err)
+	}
+	return errPlatformNotFound
+}
+
 // deleteBinding 删除当前用户自己的绑定。
 func (s *server) deleteBinding(w http.ResponseWriter, r *http.Request, user store.User) error {
 	id := r.PathValue("id")

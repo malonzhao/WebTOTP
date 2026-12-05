@@ -149,6 +149,28 @@ func (db *DB) CreateBinding(ctx context.Context, nb NewBinding) (Binding, error)
 	return b, nil
 }
 
+// UpdateBinding 修改绑定的平台、账号名与 updatedAt 并返回带平台的完整记录，三元组重复时返回 ErrConflict，绑定或平台不存在时返回 ErrNotFound。
+func (db *DB) UpdateBinding(ctx context.Context, id, platformID, accountName string) (Binding, error) {
+	var b Binding
+	err := db.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE "user_platforms" SET "platformId" = ?, "accountName" = ?, "updatedAt" = ? WHERE "id" = ?`,
+			platformID, accountName, db.now().UnixMilli(), id)
+		if err := checkAffected(res, err, "update binding %q", id); err != nil {
+			return err
+		}
+		b, err = scanBinding(tx.QueryRowContext(ctx, bindingSelect+` WHERE b."id" = ?`, id))
+		if err != nil {
+			return wrapRowError(err, "read updated binding %q", id)
+		}
+		return nil
+	})
+	if err != nil {
+		return Binding{}, err
+	}
+	return b, nil
+}
+
 // DeleteBinding 删除绑定，不存在时返回 ErrNotFound。
 func (db *DB) DeleteBinding(ctx context.Context, id string) error {
 	res, err := db.sql.ExecContext(ctx, `DELETE FROM "user_platforms" WHERE "id" = ?`, id)

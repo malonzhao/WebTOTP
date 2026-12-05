@@ -29,6 +29,7 @@ const COPIED_MS = 1500;
 interface AccountCardProps {
   item: UserPlatformWithPlatform;
   announce: (message: string) => void;
+  onEdit: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
   onDelete: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
 }
 
@@ -36,6 +37,7 @@ interface AccountCardProps {
 export const AccountCard = memo(function AccountCard({
   item,
   announce,
+  onEdit,
   onDelete,
 }: AccountCardProps) {
   const { t, i18n } = useTranslation();
@@ -119,6 +121,16 @@ export const AccountCard = memo(function AccountCard({
             <EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />
           </Menu.Button>
           <Menu.Items className="absolute right-0 z-20 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-600 dark:bg-gray-800">
+            <Menu.Item>
+              {({ active }) => (
+                <button
+                  className={`menu-action text-gray-700 dark:text-gray-200 ${active ? "bg-gray-100 dark:bg-gray-700" : ""}`}
+                  onClick={() => onEdit(item, menuButtonRef.current)}
+                >
+                  {t("dashboard.editBinding")}
+                </button>
+              )}
+            </Menu.Item>
             <Menu.Item>
               {({ active }) => (
                 <button

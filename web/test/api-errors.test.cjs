@@ -40,6 +40,7 @@ const fallbacks = {
   loadBindings: 'errors.loadUserPlatformsFailed',
   loadMoreBindings: 'errors.loadMoreFailed',
   createBinding: 'errors.createUserPlatformFailed',
+  updateBinding: 'errors.updateUserPlatformFailed',
   deleteBinding: 'errors.deleteUserPlatformFailed',
   generateCodes: 'errors.generateOTPFailed',
 };
@@ -148,4 +149,13 @@ test('stores show the localized message and never the server text', async t => {
   await env.i18n.changeLanguage('zh-CN');
   await assert.rejects(() => env.useAuthStore.getState().updateUsername({ username: 'taken' }));
   assert.equal(env.useAuthStore.getState().updateUsernameError, '该用户名已被使用，请换一个。');
+});
+
+test('updating a binding tells the two 404s apart by the server message', t => {
+  const { describe } = load(t);
+  assert.deepEqual(describe('updateBinding', httpError(404, { message: 'User platform not found' })), { key: 'errors.bindingNotFound' });
+  assert.deepEqual(describe('updateBinding', httpError(404, { message: 'Platform not found' })), { key: 'errors.platformNotFound' });
+  assert.deepEqual(describe('updateBinding', httpError(404)), { key: 'errors.bindingNotFound' });
+  assert.deepEqual(describe('updateBinding', httpError(409, { message: 'conflict' })), { key: 'errors.bindingExists' });
+  assert.deepEqual(describe('updateBinding', httpError(500)), { key: 'errors.updateUserPlatformFailed' });
 });

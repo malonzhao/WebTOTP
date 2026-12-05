@@ -46,3 +46,17 @@ test('a complete binding passes validation', t => {
   const errors = validateBinding({ platformId: 'p1', accountName: 'me@example.com', secret: 'jbsw y3dp-ehpk 3pxp' });
   assert.deepEqual({ ...errors }, {});
 });
+
+test('binding edit validation requires a platform and a non-blank account name', t => {
+  const { validateBindingEdit } = load(t);
+  const errors = validateBindingEdit({ platformId: '', accountName: '  ' });
+  assert.deepEqual(Object.entries(errors), [
+    ['platformId', 'validation.required'],
+    ['accountName', 'validation.required'],
+  ]);
+});
+
+test('a complete binding edit passes validation without a secret', t => {
+  const { validateBindingEdit } = load(t);
+  assert.deepEqual({ ...validateBindingEdit({ platformId: 'p1', accountName: ' alice@work ' }) }, {});
+});

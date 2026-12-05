@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const axios = require('axios');
 const { setup } = require('./auth-harness.cjs');
 
 /** 用可控的单调时钟与墙钟加载绑定 store。 */
@@ -291,4 +292,60 @@ test('a codes error clears once no loaded account needs a code, including when t
   advance(5000);
   await store.getState().refreshOTPs(['a', 'b']);
   assert.equal(store.getState().codesError, null);
+});
+
+/** 构造带状态码与服务端消息的请求错误。 */
+function httpError(status, message) {
+  const config = { method: 'patch', url: '/test' };
+  return new axios.AxiosError('Request failed', 'ERR_BAD_REQUEST', config, null,
+    { config, data: { message }, status, statusText: 'test', headers: {} });
+}
+
+/** 加载带可控 update 的绑定 store，初始含 a、b、c 三项与 a 的验证码。 */
+function updateFixture(t, update) {
+  const env = setup(undefined, {
+    '../services/api/user-platforms': { userPlatformsService: { update } },
+    '../i18n': { __esModule: true, default: { t: key => key } },
+  });
+  t.after(() => env.cleanup());
+  const store = env.loadModule('stores/user-platforms.store.ts').useUserPlatformsStore;
+  const otp = { token: '123456', expiresAt: 1 };
+  store.setState({ userPlatforms: ['a', 'b', 'c'].map(id => ({ id, accountName: id })), total: 3, otpData: new Map([['a', otp]]) });
+  return { store, otp };
+}
+
+test('updating a binding replaces it in place and leaves the codes untouched', async t => {
+  const calls = [];
+  const { store, otp } = updateFixture(t, async (id, patch) => {
+    calls.push([id, patch]);
+    return { id, accountName: 'renamed' };
+  });
+  const before = store.getState().otpData;
+  const updated = await store.getState().updateUserPlatform('b', { accountName: 'renamed' });
+  assert.deepEqual(calls, [['b', { accountName: 'renamed' }]]);
+  assert.deepEqual(updated, { id: 'b', accountName: 'renamed' });
+  assert.deepEqual(store.getState().userPlatforms.map(item => item.id), ['a', 'b', 'c']);
+  assert.equal(store.getState().userPlatforms[1].accountName, 'renamed');
+  assert.equal(store.getState().total, 3);
+  assert.equal(store.getState().otpData, before);
+  assert.equal(store.getState().otpData.get('a'), otp);
+});
+
+test('updating a missing binding removes it locally and rethrows', async t => {
+  const failure = httpError(404, 'User platform not found');
+  const { store } = updateFixture(t, async () => { throw failure; });
+  await assert.rejects(store.getState().updateUserPlatform('a', { accountName: 'x' }), failure);
+  assert.deepEqual(store.getState().userPlatforms.map(item => item.id), ['b', 'c']);
+  assert.equal(store.getState().total, 2);
+  assert.equal(store.getState().otpData.has('a'), false);
+});
+
+test('updating to a missing platform or hitting a conflict keeps the binding', async t => {
+  for (const failure of [httpError(404, 'Platform not found'), httpError(409, 'conflict'), new Error('offline')]) {
+    const { store, otp } = updateFixture(t, async () => { throw failure; });
+    await assert.rejects(store.getState().updateUserPlatform('a', { platformId: 'p' }), failure);
+    assert.deepEqual(store.getState().userPlatforms.map(item => item.id), ['a', 'b', 'c']);
+    assert.equal(store.getState().total, 3);
+    assert.equal(store.getState().otpData.get('a'), otp);
+  }
 });
