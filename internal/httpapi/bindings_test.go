@@ -827,3 +827,217 @@ func TestTOTPBindings_TextCreatedAtIsReturned(t *testing.T) {
 	resp := env.do("GET", "/api/platforms/ctextplatform", nil, bearer(tok)...)
 	wantBody(t, resp, `{"id":"ctextplatform","name":"TextTime","createdAt":"2025-11-20T09:05:34.000Z","updatedAt":"2025-11-20T09:05:34.500Z"}`)
 }
+
+// patchBinding 以 token 对绑定 id 发送 PATCH 请求。
+func (e *testEnv) patchBinding(token, id string, body any) *response {
+	e.t.Helper()
+	return e.do("PATCH", "/api/user-platforms/"+id, body, bearer(token)...)
+}
+
+// codeAt 返回绑定在给定时刻的单个验证码。
+func (e *testEnv) codeAt(token, id string, at time.Time) string {
+	e.t.Helper()
+	e.clock.Set(at)
+	resp := e.do("POST", "/api/user-platforms/"+id+"/otp", nil, bearer(token)...)
+	wantStatus(e.t, resp, http.StatusOK)
+	return resp.object(e.t)["token"].(string)
+}
+
+// TestTOTPBindings_UpdateRename 对应场景 “Rename the account”。
+func TestTOTPBindings_UpdateRename(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	created := env.createBinding(tok, githubPlatformID, "before-rename", "JBSWY3DPEHPK3PXP")
+	id := created["id"].(string)
+	env.clock.Advance(time.Minute)
+	resp := env.patchBinding(tok, id, map[string]any{"accountName": "after-rename"})
+	wantStatus(t, resp, http.StatusOK)
+	m := resp.object(t)
+	if m["id"] != id || m["userId"] != adminID || m["platformId"] != githubPlatformID || m["accountName"] != "after-rename" ||
+		m["createdAt"] != created["createdAt"] || m["updatedAt"] == created["updatedAt"] {
+		t.Fatalf("binding = %s", resp.body)
+	}
+	if _, ok := m["encryptedSecret"]; ok {
+		t.Fatalf("response exposes encryptedSecret: %s", resp.body)
+	}
+	before, _ := time.Parse(time.RFC3339Nano, created["updatedAt"].(string))
+	after, _ := time.Parse(time.RFC3339Nano, m["updatedAt"].(string))
+	if !after.After(before) {
+		t.Fatalf("updatedAt %v is not later than %v", m["updatedAt"], created["updatedAt"])
+	}
+	wantBodyField(t, m["platform"], `{"id":"`+githubPlatformID+`","name":"GitHub","createdAt":"2026-12-02T15:04:13.214Z","updatedAt":"2026-12-02T15:04:13.214Z"}`)
+	if n := env.count(`SELECT count(*) FROM "user_platforms" WHERE "id" = ? AND "accountName" = 'after-rename'`, id); n != 1 {
+		t.Fatal("rename not stored")
+	}
+}
+
+// TestTOTPBindings_UpdateMove 对应场景 “Move to another platform”。
+func TestTOTPBindings_UpdateMove(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	resp := env.patchBinding(tok, adminOctocatID, map[string]any{"platformId": googlePlatformID})
+	wantStatus(t, resp, http.StatusOK)
+	m := resp.object(t)
+	if m["id"] != adminOctocatID || m["platformId"] != googlePlatformID || m["accountName"] != "octocat" {
+		t.Fatalf("binding = %s", resp.body)
+	}
+	if p := m["platform"].(map[string]any); p["id"] != googlePlatformID || p["name"] != "Google" {
+		t.Fatalf("platform = %v", p)
+	}
+	if n := env.count(`SELECT count(*) FROM "user_platforms" WHERE "id" = ? AND "platformId" = ?`, adminOctocatID, googlePlatformID); n != 1 {
+		t.Fatal("move not stored")
+	}
+}
+
+// TestTOTPBindings_UpdateKeepsCodes 对应场景 “Codes are unchanged”。
+func TestTOTPBindings_UpdateKeepsCodes(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	want := env.codeAt(tok, adminOctocatID, referenceTime)
+	stored, _ := env.storedSecret(adminOctocatID)
+	wantStatus(t, env.patchBinding(tok, adminOctocatID, map[string]any{"platformId": googlePlatformID, "accountName": "renamed-octocat"}), http.StatusOK)
+	if got := env.codeAt(tok, adminOctocatID, referenceTime); got != want {
+		t.Fatalf("code after update = %s, want %s", got, want)
+	}
+	if after, _ := env.storedSecret(adminOctocatID); after != stored {
+		t.Fatal("stored secret changed")
+	}
+}
+
+// TestTOTPBindings_UpdateEmptyBody 对应场景 “Empty body”。
+func TestTOTPBindings_UpdateEmptyBody(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	before := env.snapshot("user_platforms")
+	var listed any
+	_, _, _, data := env.listBindings(tok, "?limit=100")
+	for _, d := range data {
+		if d.(map[string]any)["id"] == adminOctocatID {
+			listed = d
+		}
+	}
+	env.clock.Advance(time.Minute)
+	resp := env.patchBinding(tok, adminOctocatID, map[string]any{})
+	wantStatus(t, resp, http.StatusOK)
+	wantBodyField(t, resp.object(t), string(mustJSON(t, listed)))
+	resp = env.patchBinding(tok, adminOctocatID, nil)
+	wantStatus(t, resp, http.StatusOK)
+	wantBodyField(t, resp.object(t), string(mustJSON(t, listed)))
+	if after := env.snapshot("user_platforms"); after != before {
+		t.Fatalf("bindings changed")
+	}
+}
+
+// mustJSON 把值编码为 JSON。
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestTOTPBindings_UpdateNonString 对应场景 “Non-string field”。
+func TestTOTPBindings_UpdateNonString(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	before := env.snapshot("user_platforms")
+	wantValidation(t, env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": 5}), "Account name must be a string")
+	wantValidation(t, env.patchBinding(tok, adminOctocatID, map[string]any{"platformId": true}), "Platform ID must be a string")
+	wantValidation(t, env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": nil, "platformId": googlePlatformID}), "Account name must be a string")
+	wantValidation(t, env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": []any{}, "platformId": 1}),
+		"Platform ID must be a string", "Account name must be a string")
+	if after := env.snapshot("user_platforms"); after != before {
+		t.Fatal("a rejected update changed the bindings")
+	}
+}
+
+// TestTOTPBindings_UpdateUnknownPlatform 对应 “Binding updates are validated” 下的场景 “Unknown platform”。
+func TestTOTPBindings_UpdateUnknownPlatform(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	before := env.snapshot("user_platforms")
+	wantError(t, env.patchBinding(tok, adminOctocatID, map[string]any{"platformId": unknownID, "accountName": "x"}),
+		http.StatusNotFound, "Platform not found")
+	if after := env.snapshot("user_platforms"); after != before {
+		t.Fatal("a rejected update changed the bindings")
+	}
+}
+
+// TestTOTPBindings_UpdateOtherUsers 对应场景 “Another user's binding”。
+func TestTOTPBindings_UpdateOtherUsers(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	before := env.snapshot("user_platforms")
+	wantError(t, env.patchBinding(tok, aliceSlackBindingID, map[string]any{"accountName": "stolen"}), http.StatusForbidden, "Forbidden")
+	wantError(t, env.patchBinding(tok, aliceSlackBindingID, map[string]any{}), http.StatusForbidden, "Forbidden")
+	if after := env.snapshot("user_platforms"); after != before {
+		t.Fatal("a rejected update changed the bindings")
+	}
+}
+
+// TestTOTPBindings_UpdateUnknownBinding 对应 “Binding updates are validated” 下的场景 “Unknown binding”。
+func TestTOTPBindings_UpdateUnknownBinding(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	before := env.snapshot("user_platforms")
+	wantError(t, env.patchBinding(tok, unknownID, map[string]any{"accountName": "x"}), http.StatusNotFound, "User platform not found")
+	wantError(t, env.patchBinding(tok, unknownID, map[string]any{}), http.StatusNotFound, "User platform not found")
+	if after := env.snapshot("user_platforms"); after != before {
+		t.Fatal("a rejected update changed the bindings")
+	}
+}
+
+// TestTOTPBindings_UpdateClash 对应场景 “Clash with another own binding”。
+func TestTOTPBindings_UpdateClash(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	env.createBinding(tok, githubPlatformID, "alice", "JBSWY3DPEHPK3PXP")
+	bob := env.createBinding(tok, githubPlatformID, "bob", "GEZDGNBVGY3TQOJQ")["id"].(string)
+	env.createBinding(tok, googlePlatformID, "bob", "GEZDGNBVGY3TQOJQ")
+	before := env.snapshot("user_platforms")
+	wantError(t, env.patchBinding(tok, bob, map[string]any{"accountName": "alice"}), http.StatusConflict, "User platform already exists")
+	wantError(t, env.patchBinding(tok, bob, map[string]any{"platformId": googlePlatformID}), http.StatusConflict, "User platform already exists")
+	if after := env.snapshot("user_platforms"); after != before {
+		t.Fatal("a rejected update changed the bindings")
+	}
+	if n := env.count(`SELECT count(*) FROM "user_platforms" WHERE "id" = ? AND "accountName" = 'bob' AND "platformId" = ?`, bob, githubPlatformID); n != 1 {
+		t.Fatal("second binding is no longer GitHub / bob")
+	}
+	env.createBinding(env.access(aliceID, "alice"), githubPlatformID, "carol", "JBSWY3DPEHPK3PXP")
+	wantStatus(t, env.patchBinding(tok, bob, map[string]any{"accountName": "carol"}), http.StatusOK)
+}
+
+// TestTOTPBindings_UpdateUnchangedValues 对应场景 “Unchanged values are not a clash”。
+func TestTOTPBindings_UpdateUnchangedValues(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	resp := env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": "octocat", "platformId": githubPlatformID})
+	wantStatus(t, resp, http.StatusOK)
+	if m := resp.object(t); m["accountName"] != "octocat" || m["platformId"] != githubPlatformID {
+		t.Fatalf("binding = %s", resp.body)
+	}
+	wantStatus(t, env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": "octocat"}), http.StatusOK)
+}
+
+// TestTOTPBindings_UpdateIgnoresSecret 对应场景 “Secret field is ignored”。
+func TestTOTPBindings_UpdateIgnoresSecret(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	want := env.codeAt(tok, adminOctocatID, referenceTime)
+	stored, _ := env.storedSecret(adminOctocatID)
+	for _, body := range []map[string]any{
+		{"secret": "GEZDGNBVGY3TQOJQ"},
+		{"secret": "GEZDGNBVGY3TQOJQ", "accountName": "octocat-renamed"},
+		{"secret": 5, "encryptedSecret": "a:b:c"},
+	} {
+		wantStatus(t, env.patchBinding(tok, adminOctocatID, body), http.StatusOK)
+		if after, _ := env.storedSecret(adminOctocatID); after != stored {
+			t.Fatalf("%v: stored secret changed", body)
+		}
+		if got := env.codeAt(tok, adminOctocatID, referenceTime); got != want {
+			t.Fatalf("%v: code = %s, want %s", body, got, want)
+		}
+	}
+}

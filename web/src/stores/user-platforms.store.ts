@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { UserPlatformWithPlatform } from '../types';
-import { userPlatformsService, CreateUserPlatformDto, BatchOTPResponse } from '../services/api/user-platforms';
+import { userPlatformsService, CreateUserPlatformDto, UpdateUserPlatformDto, BatchOTPResponse } from '../services/api/user-platforms';
 import { describeApiError, type ApiOperation } from '../services/api/errors';
 import { monotonicNow, wallNow } from '../utils/clock';
 import { otpRemainingMs, otpRemainingSeconds, type OTPEntry } from '../utils/otp-display';
@@ -46,6 +46,7 @@ interface UserPlatformsState {
   loadUserPlatforms: (page?: number, limit?: number, search?: string) => Promise<void>;
   loadMoreUserPlatforms: (limit?: number) => Promise<void>;
   createUserPlatform: (data: CreateUserPlatformDto) => Promise<UserPlatformWithPlatform>;
+  updateUserPlatform: (id: string, patch: UpdateUserPlatformDto) => Promise<UserPlatformWithPlatform>;
   deleteUserPlatform: (id: string) => Promise<void>;
   refreshOTPs: (ids: string[], options?: RefreshOptions) => Promise<void>;
   dismissLoadMoreError: () => void;
@@ -178,6 +179,30 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       const created = await userPlatformsService.create(data);
       await get().loadUserPlatforms();
       return created;
+    },
+
+    updateUserPlatform: async (id, patch) => {
+      try {
+        const updated = await userPlatformsService.update(id, patch);
+        set(state => ({
+          userPlatforms: state.userPlatforms.map(item => (item.id === id ? updated : item)),
+        }));
+        return updated;
+      } catch (error) {
+        if (describeApiError('updateBinding', error).key === 'errors.bindingNotFound') {
+          set(state => {
+            if (!state.userPlatforms.some(item => item.id === id)) return {};
+            const otpData = new Map(state.otpData);
+            otpData.delete(id);
+            return {
+              otpData,
+              userPlatforms: state.userPlatforms.filter(item => item.id !== id),
+              total: Math.max(0, state.total - 1),
+            };
+          });
+        }
+        throw error;
+      }
     },
 
     deleteUserPlatform: async (id) => {

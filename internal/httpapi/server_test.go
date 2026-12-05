@@ -193,6 +193,7 @@ func TestAPIConventions_BodyNotValidJSON(t *testing.T) {
 		{"POST", "/api/platforms", `{"name":"x"`, true},
 		{"PUT", "/api/platforms/" + githubPlatformID, `{"name"}`, true},
 		{"POST", "/api/user-platforms", `null`, true},
+		{"PATCH", "/api/user-platforms/" + adminOctocatID, `{"accountName":`, true},
 		{"POST", "/api/user-platforms/otp/batch", `{"ids":[}`, true},
 	}
 	for _, tc := range cases {

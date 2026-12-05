@@ -331,6 +331,76 @@ func TestBindingSearchOnFreshDatabase(t *testing.T) {
 	}
 }
 
+func TestBindingUpdate(t *testing.T) {
+	for name, open := range map[string]func(*testing.T, *fakeClock) *DB{"fresh": openFresh, "legacy": openLegacy} {
+		t.Run(name, func(t *testing.T) {
+			clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+			db := open(t, clock)
+			ctx := context.Background()
+			admin, err := db.UserByUsername(ctx, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			github, err := db.PlatformByName(ctx, "GitHub")
+			if err != nil {
+				t.Fatal(err)
+			}
+			google, err := db.PlatformByName(ctx, "Google")
+			if err != nil {
+				t.Fatal(err)
+			}
+			alice := createBinding(t, db, admin.ID, github.ID, "update-alice")
+			bob := createBinding(t, db, admin.ID, github.ID, "update-bob")
+
+			clock.Advance(time.Minute)
+			renamed, err := db.UpdateBinding(ctx, bob.ID, github.ID, "update-carol")
+			if err != nil {
+				t.Fatalf("rename: %v", err)
+			}
+			if renamed.ID != bob.ID || renamed.UserID != admin.ID || renamed.PlatformID != github.ID ||
+				renamed.AccountName != "update-carol" || renamed.EncryptedSecret != bob.EncryptedSecret ||
+				!renamed.CreatedAt.Equal(bob.CreatedAt) || !renamed.UpdatedAt.Equal(clock.Now()) ||
+				!renamed.UpdatedAt.After(bob.UpdatedAt) || !reflect.DeepEqual(renamed.Platform, github) {
+				t.Fatalf("renamed = %+v", renamed)
+			}
+			if n := queryInt(t, db, `SELECT count(*) FROM "user_platforms" WHERE "id" = ? AND typeof("updatedAt") = 'integer'`, bob.ID); n != 1 {
+				t.Fatal("updated timestamp is not an integer")
+			}
+
+			clock.Advance(time.Minute)
+			moved, err := db.UpdateBinding(ctx, bob.ID, google.ID, "update-carol")
+			if err != nil {
+				t.Fatalf("move: %v", err)
+			}
+			if moved.PlatformID != google.ID || !reflect.DeepEqual(moved.Platform, google) ||
+				!moved.UpdatedAt.Equal(clock.Now()) || !moved.UpdatedAt.After(renamed.UpdatedAt) {
+				t.Fatalf("moved = %+v", moved)
+			}
+			if byID, err := db.BindingByID(ctx, bob.ID); err != nil || !reflect.DeepEqual(byID, moved) {
+				t.Fatalf("BindingByID after move = %+v, %v", byID, err)
+			}
+
+			before := snapshotTable(t, db, "user_platforms")
+			clock.Advance(time.Minute)
+			if _, err := db.UpdateBinding(ctx, bob.ID, github.ID, "update-alice"); !errors.Is(err, ErrConflict) {
+				t.Fatalf("clash: err = %v, want ErrConflict", err)
+			}
+			if _, err := db.UpdateBinding(ctx, "cunknown000000000000000000", github.ID, "x"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("unknown binding: err = %v, want ErrNotFound", err)
+			}
+			if _, err := db.UpdateBinding(ctx, bob.ID, "cunknown000000000000000000", "x"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("unknown platform: err = %v, want ErrNotFound", err)
+			}
+			if after := snapshotTable(t, db, "user_platforms"); !reflect.DeepEqual(after, before) {
+				t.Fatal("a rejected update changed the bindings")
+			}
+			if got, err := db.BindingByID(ctx, alice.ID); err != nil || !reflect.DeepEqual(got, alice) {
+				t.Fatalf("other binding changed: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestConcurrentAccessOnSingleConnection(t *testing.T) {
 	db := openLegacy(t, nil)
 	ctx := context.Background()

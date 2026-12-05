@@ -18,6 +18,7 @@ import { AccountCard } from "../components/dashboard/AccountCard";
 import { BindAccountModal } from "../components/dashboard/BindAccountModal";
 import { ConfirmDeleteModal } from "../components/dashboard/ConfirmDeleteModal";
 import type { DeleteTarget } from "../components/dashboard/ConfirmDeleteModal";
+import { EditBindingModal } from "../components/dashboard/EditBindingModal";
 import { PlatformManager } from "../components/dashboard/PlatformManager";
 import { PlatformEditor } from "../components/dashboard/PlatformEditor";
 import type { PlatformDraft } from "../components/dashboard/PlatformEditor";
@@ -52,6 +53,8 @@ export default function Dashboard() {
   const [bindOpen, setBindOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [editTarget, setEditTarget] =
+    useState<UserPlatformWithPlatform | null>(null);
   const [platformEditor, setPlatformEditor] = useState<PlatformDraft | null>(
     null,
   );
@@ -59,6 +62,10 @@ export default function Dashboard() {
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const managerTitleRef = useRef<HTMLHeadingElement>(null);
   const deleteFocus = useRef<{
+    trigger: HTMLElement | null;
+    fallback: () => HTMLElement | null;
+  }>({ trigger: null, fallback: () => null });
+  const editFocus = useRef<{
     trigger: HTMLElement | null;
     fallback: () => HTMLElement | null;
   }>({ trigger: null, fallback: () => null });
@@ -96,6 +103,16 @@ export default function Dashboard() {
     setSearch("");
     announce(t("dashboard.accountAdded"));
   }, [announce, t]);
+  const editBinding = useCallback(
+    (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
+      editFocus.current = {
+        trigger,
+        fallback: () => listHeadingRef.current,
+      };
+      setEditTarget(item);
+    },
+    [],
+  );
   const deleteBinding = useCallback(
     (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
       deleteFocus.current = {
@@ -213,6 +230,7 @@ export default function Dashboard() {
               key={item.id}
               item={item}
               announce={announce}
+              onEdit={editBinding}
               onDelete={deleteBinding}
             />
           ))}
@@ -242,6 +260,13 @@ export default function Dashboard() {
         open={bindOpen}
         onClose={() => setBindOpen(false)}
         onAdded={accountAdded}
+      />
+      <EditBindingModal
+        item={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={announceSuccess}
+        returnFocus={() => editFocus.current.trigger}
+        fallbackFocus={() => editFocus.current.fallback()}
       />
       <ConfirmDeleteModal
         target={deleteTarget}
