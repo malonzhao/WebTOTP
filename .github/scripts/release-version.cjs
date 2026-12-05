@@ -1,8 +1,11 @@
 const fs = require('node:fs');
 const cp = require('node:child_process');
 
-const VERSION_PATTERN = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\n?$/;
 const TAG_PATTERN = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const LEVELS = ['none', 'patch', 'minor', 'major'];
+const LABELS = new Map(LEVELS.map(level => [`release:${level}`, level]));
+const PREFIXES = new Map([['feat', 'minor'], ...['fix', 'refactor', 'build', 'deps', 'dependabot'].map(p => [p, 'patch'])]);
+const RETRY_DELAYS = [5000, 10000, 20000];
 
 const stable = name => {
   const m = typeof name === 'string' && TAG_PATTERN.exec(name);
@@ -10,33 +13,101 @@ const stable = name => {
 };
 const compare = (a, b) => a.map((n, i) => (n > b[i]) - (n < b[i])).find(Boolean) || 0;
 
-function parseVersion(raw) {
-  const m = typeof raw === 'string' && VERSION_PATTERN.exec(raw);
-  if (!m) throw Error(`VERSION must be a stable X.Y.Z with at most one trailing newline; found ${raw == null ? 'no VERSION file' : JSON.stringify(raw)}`);
-  return m.slice(1).join('.');
-}
-
 function assertTag(tag) {
   if (!stable(tag)) throw Error(`Expected a stable vMAJOR.MINOR.PATCH tag; got ${JSON.stringify(tag ?? '')}`);
 }
 
-function decide({event, version = null, sha, previousVersion = null, tag = '', tags = [], onMain = false}) {
+function latestStable(tags) {
+  return tags.filter(t => stable(t.name)).reduce((max, t) => !max || compare(stable(t.name), stable(max.name)) > 0 ? t : max, null);
+}
+
+function levelOf({number, labels = [], title = '', branch = ''}) {
+  const chosen = labels.filter(label => LABELS.has(label));
+  if (chosen.length > 1) throw Error(`PR #${number} has conflicting release labels: ${chosen.join(', ')}`);
+  if (chosen.length === 1) return LABELS.get(chosen[0]);
+  if (title.startsWith('BREAKING')) return 'major';
+  const parts = branch.split('/');
+  return parts.length > 1 && PREFIXES.get(parts[0]) || 'none';
+}
+
+function nextVersion(base, levels) {
+  const level = levels.reduce((max, l) => LEVELS.indexOf(l) > LEVELS.indexOf(max) ? l : max, 'none');
+  if (level === 'none') return null;
+  const [x, y, z] = stable(`v${base}`);
+  if (level === 'major') return `${x + 1n}.0.0`;
+  if (level === 'minor') return `${x}.${y + 1n}.0`;
+  return `${x}.${y}.${z + 1n}`;
+}
+
+function mergedPulls(sha, pulls) {
+  if (!Array.isArray(pulls)) throw Error(`The pull request lookup for commit ${sha} did not return a list`);
+  return pulls.filter(p => p && p.merged_at && p.base?.ref === 'main' && p.merge_commit_sha === sha).map(p => ({
+    number: p.number,
+    title: p.title ?? '',
+    branch: p.head?.ref ?? '',
+    labels: (p.labels ?? []).map(l => typeof l === 'string' ? l : l.name),
+    sha,
+  }));
+}
+
+function attempt(what, fn) {
+  try {
+    return fn();
+  } catch (error) {
+    throw Error(`${what} failed: ${error.message}`);
+  }
+}
+
+function headPulls({sha, subject, lookupPulls, lookupPull, sleep, delays}) {
+  const lookup = () => mergedPulls(sha, attempt(`Looking up the pull requests of commit ${sha}`, () => lookupPulls(sha)));
+  let prs = lookup();
+  const text = subject(sha).trim();
+  const m = /\(#([1-9][0-9]*)\)$/.exec(text) || /^Merge pull request #([1-9][0-9]*) from /.exec(text);
+  if (prs.length || !m) return prs;
+  for (const delay of delays) {
+    sleep(delay);
+    prs = lookup();
+    if (prs.length) return prs;
+  }
+  const number = Number(m[1]);
+  prs = mergedPulls(sha, [attempt(`Looking up PR #${number}`, () => lookupPull(number))]);
+  if (!prs.length) throw Error(`Commit ${sha} names PR #${number}, but PR #${number} is not merged into main as that commit, and no merged PR is associated with it`);
+  return prs;
+}
+
+function planMain({sha, tags, isAncestor, contains = () => false, listCommits, lookupPulls, lookupPull, subject, hasRelease, sleep = () => {}, delays = RETRY_DELAYS}) {
+  const base = latestStable(tags.filter(t => stable(t.name) && t.commit !== false && isAncestor(t.sha)));
+  if (base && base.sha === sha) return {base, prs: [], result: decide({event: 'main', sha, base, tags})};
+  const prs = listCommits(base ? base.sha : null).flatMap(commit => commit === sha
+    ? headPulls({sha, subject, lookupPulls, lookupPull, sleep, delays})
+    : mergedPulls(commit, attempt(`Looking up the pull requests of commit ${commit}`, () => lookupPulls(commit))));
+  const version = nextVersion(base ? base.name.slice(1) : '0.0.0', prs.map(levelOf));
+  const coveredBy = version && latestStable(tags.filter(t => stable(t.name) && t.commit !== false && t.sha !== sha
+    && compare(stable(t.name), stable(`v${version}`)) >= 0 && contains(t.sha)));
+  if (coveredBy) return {base, prs, coveredBy, result: {release: false, createTag: false, tag: '', sha}};
+  if (base && !attempt(`Looking up the GitHub Release of ${base.name}`, () => hasRelease(base.name)))
+    throw Error(`The base tag ${base.name} (${base.sha}) has no GitHub Release; publish it with a workflow_dispatch of the Release workflow (tag=${base.name}), then re-run this run in full`);
+  return {base, prs, result: decide({event: 'main', sha, base, tags, prs})};
+}
+
+function decide({event, sha, base = null, tag = '', tags = [], prs = [], onMain = false}) {
   if (event === 'main') {
-    if (version === previousVersion) return {release: false, createTag: false, tag: '', sha};
-    const current = parseVersion(version);
-    const name = `v${current}`;
+    if (base && base.sha === sha) return {release: true, createTag: false, tag: base.name, sha};
+    const version = nextVersion(base ? base.name.slice(1) : '0.0.0', prs.map(levelOf));
+    if (!version) return {release: false, createTag: false, tag: '', sha};
+    const name = `v${version}`;
     const existing = tags.find(t => t.name === name);
-    if (existing && existing.sha !== sha) throw Error(`${name} already exists on another commit (${existing.sha}); this version was already released`);
-    const latest = tags.filter(t => t.name !== name).map(t => stable(t.name)).filter(Boolean)
-      .reduce((max, v) => !max || compare(v, max) > 0 ? v : max, null);
-    if (latest && compare(stable(name), latest) <= 0) throw Error(`${current} is not higher than the latest release ${latest.join('.')}`);
+    if (existing && existing.sha !== sha) throw Error(`${name} already exists on another commit (${existing.sha})`);
     return {release: true, createTag: !existing, tag: name, sha};
   }
   if (event === 'tag' || event === 'dispatch') {
     assertTag(tag);
-    const current = parseVersion(version);
-    if (`v${current}` !== tag) throw Error(`Tag ${tag} does not match VERSION ${current}`);
+    if (event === 'dispatch' && !tags.some(t => t.name === tag)) throw Error(`Tag ${tag} does not exist`);
     if (!onMain) throw Error(`Release commit ${sha} must belong to main`);
+    if (event === 'tag') {
+      const latest = latestStable(tags.filter(t => t.name !== tag));
+      if (latest && compare(stable(tag), stable(latest.name)) <= 0) throw Error(`${tag} is not higher than the latest release ${latest.name}`);
+    }
     return {release: true, createTag: false, tag, sha};
   }
   throw Error(`Unsupported release event ${JSON.stringify(event)}`);
@@ -60,62 +131,74 @@ function gitStatus(args, meaning) {
   throw Error(`git ${args.join(' ')} exited with ${r.status} while ${meaning}: ${r.stderr.trim()}`);
 }
 
-function chooseBase(before, resolve) {
-  const usable = typeof before === 'string' && before !== '' && !/^0+$/.test(before);
-  const sha = usable ? resolve(before) : null;
-  return sha ? {source: 'push before', sha} : {source: 'first parent', sha: null};
-}
-
-function readPushBefore(path) {
-  if (!path) return null;
-  let event;
-  try {
-    event = JSON.parse(fs.readFileSync(path, 'utf8'));
-  } catch (error) {
-    throw Error(`Could not read the push event from ${path}: ${error.message}`);
-  }
-  return event?.before ?? null;
-}
-
-function describeBase(base) {
-  return base.sha ? `${base.sha} (${base.source})` : `an empty tree (no ${base.source})`;
-}
-
-function readVersion(rev) {
-  const entry = gitOut(['ls-tree', '-z', rev, '--', 'VERSION']);
-  if (!entry) return null;
-  if (entry.split(' ')[1] !== 'blob') throw Error(`VERSION at ${rev} is not a file`);
-  return gitOut(['cat-file', 'blob', `${rev}:VERSION`], 'latin1');
-}
-
 function listTags() {
   const format = '%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)';
   return gitOut(['for-each-ref', `--format=${format}`, 'refs/tags']).split('\n').filter(Boolean).map(line => {
     const [name, type, id, peeledType, peeledId] = line.split('\0');
-    if (type === 'commit') return {name, sha: id};
-    if (peeledType === 'commit') return {name, sha: peeledId};
+    if (type === 'commit') return {name, sha: id, commit: true};
+    if (peeledType === 'commit') return {name, sha: peeledId, commit: true};
     const r = gitStatus(['rev-parse', '--verify', '-q', `${id}^{commit}`], `peeling tag ${name}`);
-    return {name, sha: r.status === 0 ? r.stdout.trim() : id};
+    return r.status === 0 ? {name, sha: r.stdout.trim(), commit: true} : {name, sha: id, commit: false};
   });
 }
 
-function readInputs(env) {
+function gh(path) {
+  const r = cp.spawnSync('gh', ['api', '-H', 'Accept: application/vnd.github+json', path], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
+  if (r.error) throw Error(`gh api ${path} could not run: ${r.error.message}`);
+  return r;
+}
+
+function ghJson(path) {
+  const r = gh(path);
+  if (r.status !== 0) throw Error(`gh api ${path} exited with ${r.status}: ${r.stderr.trim()}`);
+  try {
+    return JSON.parse(r.stdout);
+  } catch (error) {
+    throw Error(`gh api ${path} returned invalid JSON: ${error.message}`);
+  }
+}
+
+function sleepMs(ms) {
+  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function retryDelays(raw) {
+  if (raw === undefined || raw === '') return RETRY_DELAYS;
+  const delays = raw.split(',').map(Number);
+  if (delays.some(d => !Number.isInteger(d) || d < 0)) throw Error(`RELEASE_PR_RETRY_DELAYS must be comma-separated milliseconds; got ${JSON.stringify(raw)}`);
+  return delays;
+}
+
+function readMain(env) {
+  if (!env.GITHUB_SHA) throw Error('GITHUB_SHA is not set');
+  if (!env.GITHUB_REPOSITORY) throw Error('GITHUB_REPOSITORY is not set');
+  if (gitOut(['rev-parse', '--is-shallow-repository']).trim() === 'true') throw Error('The checkout is shallow; the release check needs fetch-depth 0');
+  const sha = gitOut(['rev-parse', '--verify', `${env.GITHUB_SHA}^{commit}`]).trim();
+  const repo = env.GITHUB_REPOSITORY;
+  return planMain({
+    sha,
+    tags: listTags(),
+    isAncestor: commit => gitStatus(['merge-base', '--is-ancestor', commit, sha], `checking whether ${commit} is in the history of ${sha}`).status === 0,
+    contains: commit => gitStatus(['merge-base', '--is-ancestor', sha, commit], `checking whether ${commit} contains ${sha}`).status === 0,
+    listCommits: base => gitOut(['rev-list', '--first-parent', base ? `${base}..${sha}` : sha]).split('\n').filter(Boolean).reverse(),
+    lookupPulls: commit => ghJson(`repos/${repo}/commits/${commit}/pulls`),
+    lookupPull: number => ghJson(`repos/${repo}/pulls/${number}`),
+    subject: commit => gitOut(['log', '-1', '--format=%s', commit]),
+    hasRelease: tag => {
+      const path = `repos/${repo}/releases/tags/${tag}`;
+      const r = gh(path);
+      if (r.status === 0) return true;
+      if (/\bHTTP 404\b/.test(r.stderr)) return false;
+      throw Error(`gh api ${path} exited with ${r.status}: ${r.stderr.trim()}`);
+    },
+    sleep: sleepMs,
+    delays: retryDelays(env.RELEASE_PR_RETRY_DELAYS),
+  });
+}
+
+function readRef(env) {
   const name = env.GITHUB_EVENT_NAME || '';
   const ref = env.GITHUB_REF || '';
-  if (name === 'push' && ref === 'refs/heads/main') {
-    if (!env.GITHUB_SHA) throw Error('GITHUB_SHA is not set');
-    if (gitOut(['rev-parse', '--is-shallow-repository']).trim() === 'true') throw Error('The checkout is shallow; the release check needs fetch-depth 0');
-    const sha = gitOut(['rev-parse', '--verify', `${env.GITHUB_SHA}^{commit}`]).trim();
-    let base = chooseBase(readPushBefore(env.GITHUB_EVENT_PATH), before => {
-      const r = gitStatus(['rev-parse', '--verify', '-q', `${before}^{commit}`], `resolving the push before commit ${before}`);
-      return r.status === 0 ? r.stdout.trim() : null;
-    });
-    if (!base.sha) {
-      const parent = gitStatus(['rev-parse', '--verify', '-q', `${sha}^1`], `finding the parent of ${sha}`);
-      base = {...base, sha: parent.status === 0 ? parent.stdout.trim() : null};
-    }
-    return {event: 'main', sha, version: readVersion(sha), previousVersion: base.sha ? readVersion(base.sha) : null, base, tags: listTags()};
-  }
   let event, tag;
   if (name === 'workflow_dispatch') [event, tag] = ['dispatch', env.DISPATCH_TAG || ''];
   else if (name === 'push' && ref.startsWith('refs/tags/')) [event, tag] = ['tag', ref.slice('refs/tags/'.length)];
@@ -125,17 +208,40 @@ function readInputs(env) {
   if (resolved.status !== 0) throw Error(`Tag ${tag} does not exist or does not point to a commit`);
   const sha = resolved.stdout.trim();
   const onMain = gitStatus(['merge-base', '--is-ancestor', sha, 'origin/main'], `checking whether ${sha} belongs to origin/main`).status === 0;
-  return {event, tag, sha, version: readVersion(sha), onMain};
+  return decide({event, tag, sha, tags: listTags(), onMain});
+}
+
+function covered({coveredBy, result}) {
+  return `${result.sha} is already covered by ${coveredBy.name}; nothing to release`;
+}
+
+function summarize({base, prs, coveredBy, result}) {
+  const cell = value => String(value).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const rows = prs.map(p => `| #${p.number} | ${cell(p.title)} | \`${cell(p.branch)}\` | ${cell(p.labels.join(', ') || '-')} | ${levelOf(p)} |`);
+  const decision = coveredBy ? covered({coveredBy, result}) : !result.release ? 'nothing to release' : result.createTag ? `release ${result.tag}` : `continue with the existing ${result.tag}`;
+  return [
+    '## Release decision',
+    '',
+    `Base: ${base ? `${base.name} (${base.sha})` : 'no stable tag in the pushed history (0.0.0)'}; commit: ${result.sha}`,
+    '',
+    ...(rows.length ? ['| PR | Title | Branch | Labels | Level |', '| --- | --- | --- | --- | --- |', ...rows] : ['No merged PR since the base.']),
+    '',
+    `Decision: ${decision}`,
+    '',
+  ].join('\n');
 }
 
 function run(env) {
   if (!env.GITHUB_OUTPUT) throw Error('GITHUB_OUTPUT is not set');
-  const inputs = readInputs(env);
-  const result = decide(inputs);
-  const since = inputs.base ? ` since ${describeBase(inputs.base)}` : '';
+  const onMain = env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main';
+  const plan = onMain ? readMain(env) : {result: readRef(env)};
+  const {result} = plan;
   fs.appendFileSync(env.GITHUB_OUTPUT, `release=${result.release}\ncreate_tag=${result.createTag}\ntag=${result.tag}\nsha=${result.sha}\n`);
-  if (!result.release) console.log(`::notice::VERSION at ${result.sha} is unchanged${since}; nothing to release`);
-  else console.log(`Releasing ${result.tag} from ${result.sha}${inputs.base ? ` (VERSION changed${since})` : ''}; ${result.createTag ? 'the tag will be created after validation' : 'the tag already exists at this commit'}`);
+  if (onMain && env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summarize(plan));
+  const base = plan.base ? plan.base.name : 'the first commit';
+  if (plan.coveredBy) console.log(`::notice::${covered(plan)}`);
+  else if (!result.release) console.log(`::notice::No PR merged since ${base} implies a version bump; nothing to release`);
+  else console.log(`Releasing ${result.tag} from ${result.sha}; ${result.createTag ? `computed from ${plan.prs.length} PR(s) merged since ${base}, the tag will be created after validation` : 'the tag already exists at this commit'}`);
 }
 
 if (require.main === module) {
@@ -146,4 +252,4 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { decide, chooseBase };
+module.exports = { decide, levelOf, nextVersion, planMain, mergedPulls, summarize };

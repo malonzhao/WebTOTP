@@ -5,7 +5,6 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: [VERSION]
   workflow_dispatch:
     inputs:
       tag:
@@ -29,6 +28,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      pull-requests: read
     outputs:
       image: ${{ steps.image.outputs.name }}
       release: ${{ steps.image.outputs.release }}
@@ -46,6 +46,7 @@ jobs:
         id: image
         env:
           DISPATCH_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           node .github/scripts/release-version.cjs
@@ -73,7 +74,7 @@ jobs:
             echo "- Commit: \`$SHA\`"
             echo "- Tag: $tag_state"
             echo
-            echo 'Releases run one at a time and only the newest queued release waits: an older waiting run is replaced, ends as cancelled, and publishes nothing. After merging several VERSION changes, check the Release runs for cancelled ones.'
+            echo 'Releases run one at a time and only the newest queued release waits: an older waiting run is replaced and ends as cancelled, and the run that replaced it publishes its PRs because every run covers all PRs merged since the latest tag.'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
