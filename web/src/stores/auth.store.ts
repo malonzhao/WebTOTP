@@ -1,12 +1,11 @@
-import { AxiosHeaders, type RawAxiosHeaders } from 'axios';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import i18n from '../i18n';
 import { authService, AuthService, type UpdatePasswordDto, type UpdateUsernameDto } from '../services/api/auth';
 import type { LoginDto } from '../services/api/dto/auth.dto';
+import { describeApiError, type ApiOperation } from '../services/api/errors';
 import { tokenSubject } from '../services/api/token-storage';
 import type { AuthTokens, User } from '../types';
-import { errorStatus, responseMessage } from '../utils/api-error';
 import { reportError } from '../utils/report-error';
 import { useUserPlatformsStore } from './user-platforms.store';
 
@@ -40,24 +39,10 @@ export interface AuthState {
 /** 持久化到 localStorage 的认证状态子集。 */
 type PersistedAuthState = Pick<AuthState, 'tokens' | 'isAuthenticated'>;
 
-/** 请求错误中登录限流提示需要的响应部分。 */
-type ThrottledResponse = { status?: number; headers?: AxiosHeaders | RawAxiosHeaders };
-
-/** 把登录 429 响应的 Retry-After 转成本地化的等待提示，无有效整数秒时返回 null。 */
-const throttledLoginMessage = (error: unknown): string | null => {
-  const response = (error as { response?: ThrottledResponse } | null)?.response;
-  if (response?.status !== 429) {
-    return null;
-  }
-  const retryAfter = String(AxiosHeaders.from(response.headers).get('Retry-After') ?? '').trim();
-  const seconds = Number(retryAfter);
-  if (!/^\d+$/.test(retryAfter) || !Number.isSafeInteger(seconds)) {
-    return null;
-  }
-  const unit = seconds < 60 ? 'second' : 'minute';
-  const value = seconds < 60 ? seconds : Math.ceil(seconds / 60);
-  const wait = new Intl.NumberFormat(i18n.language, { style: 'unit', unit, unitDisplay: 'long' }).format(value);
-  return i18n.t('auth.tooManyAttempts', { wait });
+/** 按操作把 API 错误翻译为当前界面语言的提示。 */
+const apiErrorText = (operation: ApiOperation, error: unknown): string => {
+  const { key, params } = describeApiError(operation, error);
+  return i18n.t(key, params);
 };
 
 export const useAuthStore = create<AuthState>()(
@@ -100,9 +85,9 @@ export const useAuthStore = create<AuthState>()(
             isLoading: false
           });
         } catch (error) {
-          reportError('Login failed', error);
+          reportError('Login request failed', error);
           set({
-            error: throttledLoginMessage(error) ?? responseMessage(error, 'Login failed'),
+            error: apiErrorText('login', error),
             isLoading: false
           });
           throw error;
@@ -188,13 +173,14 @@ export const useAuthStore = create<AuthState>()(
             updatePasswordSuccess: visit === settingsDialogVisit,
           });
         } catch (error) {
+          const { key, params } = describeApiError('changePassword', error);
           set(visit !== settingsDialogVisit ? {
             updatePasswordLoading: false,
-          } : errorStatus(error) === 401 ? {
-            currentPasswordError: i18n.t('auth.currentPasswordIncorrect'),
+          } : key === 'auth.currentPasswordIncorrect' ? {
+            currentPasswordError: i18n.t(key, params),
             updatePasswordLoading: false,
           } : {
-            updatePasswordError: responseMessage(error, 'Password update failed'),
+            updatePasswordError: i18n.t(key, params),
             updatePasswordLoading: false,
           });
           throw error;
@@ -229,7 +215,7 @@ export const useAuthStore = create<AuthState>()(
         } catch (error) {
           set({
             updateUsernameError: visit === settingsDialogVisit
-              ? responseMessage(error, 'Username update failed')
+              ? apiErrorText('changeUsername', error)
               : null,
             updateUsernameLoading: false,
           });

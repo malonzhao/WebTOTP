@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { Platform, UserPlatformWithPlatform } from "../../types";
 import { Modal } from "../common/Modal";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
-import { isPlatformInUse, usePlatformsStore } from "../../stores/platforms.store";
-import { deleteErrorKey } from "../../utils/binding-form";
+import { usePlatformsStore } from "../../stores/platforms.store";
+import { describeApiError } from "../../services/api/errors";
 
 /** 待确认删除的对象，可以是一个绑定或一个平台。 */
 export type DeleteTarget =
@@ -59,7 +59,11 @@ export function ConfirmDeleteModal({
       }
       onDeleted();
     } catch (error) {
-      setFormError(t(deleteErrorKey(target.kind, isPlatformInUse(error))));
+      const { key, params } = describeApiError(
+        target.kind === "binding" ? "deleteBinding" : "deletePlatform",
+        error,
+      );
+      setFormError(t(key, params));
     } finally {
       setBusy(false);
     }

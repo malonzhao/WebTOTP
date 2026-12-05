@@ -23,11 +23,11 @@ test('Errors are shown where they occur: a duplicate platform created in the bin
   });
   t.after(() => env.cleanup());
   const store = env.loadPlatformsStore();
-  const { apiErrorMessage } = env.loadModule('utils/api-error.ts');
+  const { describeApiError } = env.loadModule('services/api/errors.ts');
   await store.getState().loadPlatforms();
   let failure;
   await assert.rejects(() => store.getState().createPlatform({ name: 'GitHub' }), error => { failure = error; return true; });
-  assert.equal(apiErrorMessage(failure, env.i18n.t('errors.createPlatformFailed')), 'Platform already exists');
+  assert.deepEqual({ ...describeApiError('createPlatform', failure) }, { key: 'errors.platformExists' });
   assert.equal(store.getState().loadError, null);
   assert.deepEqual(Array.from(store.getState().platforms, p => p.id), ['p1']);
 
@@ -46,7 +46,7 @@ test('Errors are shown where they occur: a load-more error survives code refresh
   let codesFail = false;
   const service = {
     async findAll(page) {
-      if (page === 2 && pageTwoFails) throw httpError(503, 'Service unavailable');
+      if (page === 2 && pageTwoFails) throw httpError(503, env.i18n.t('errors.loadMoreFailed'));
       return { data: [{ id: `row-${page}` }], total: 2, hasMore: page === 1 };
     },
     async generateBatchOTP(ids) {
@@ -63,22 +63,22 @@ test('Errors are shown where they occur: a load-more error survives code refresh
   const store = env.loadStore();
   await store.getState().loadUserPlatforms();
   await store.getState().loadMoreUserPlatforms();
-  assert.equal(store.getState().loadMoreError, 'Service unavailable');
+  assert.equal(store.getState().loadMoreError, env.i18n.t('errors.loadMoreFailed'));
   await store.getState().refreshOTPs(['row-1']);
   assert.equal(store.getState().otpData.get('row-1').token, '123456');
-  assert.equal(store.getState().loadMoreError, 'Service unavailable');
+  assert.equal(store.getState().loadMoreError, env.i18n.t('errors.loadMoreFailed'));
   codesFail = true;
   now += 40000;
   await store.getState().refreshOTPs(['row-1'], { force: true });
   assert.equal(store.getState().codesError, env.i18n.t('errors.generateOTPFailed'));
-  assert.equal(store.getState().loadMoreError, 'Service unavailable');
+  assert.equal(store.getState().loadMoreError, env.i18n.t('errors.loadMoreFailed'));
   assert.equal(store.getState().listError, null);
 
   store.getState().dismissLoadMoreError();
   assert.equal(store.getState().loadMoreError, null);
   assert.equal(store.getState().codesError, env.i18n.t('errors.generateOTPFailed'));
   await store.getState().loadMoreUserPlatforms();
-  assert.equal(store.getState().loadMoreError, 'Service unavailable');
+  assert.equal(store.getState().loadMoreError, env.i18n.t('errors.loadMoreFailed'));
   pageTwoFails = false;
   await store.getState().loadMoreUserPlatforms();
   assert.equal(store.getState().loadMoreError, null);
@@ -94,12 +94,12 @@ test('creating or deleting a binding returns its error to the dialog without set
   const env = setup(undefined, { '../services/api/user-platforms': { userPlatformsService: service } });
   t.after(() => env.cleanup());
   const store = env.loadStore();
-  const { apiErrorMessage } = env.loadModule('utils/api-error.ts');
+  const { describeApiError } = env.loadModule('services/api/errors.ts');
   await store.getState().loadUserPlatforms();
   let failure;
   await assert.rejects(() => store.getState().createUserPlatform({ platformId: 'p', accountName: 'x', secret: 'y' }),
     error => { failure = error; return true; });
-  assert.equal(apiErrorMessage(failure, 'fallback'), 'Invalid secret');
+  assert.deepEqual({ ...describeApiError('createBinding', failure) }, { key: 'errors.secretRejected' });
   await assert.rejects(() => store.getState().deleteUserPlatform('a'), error => error.response.status === 404);
   const state = store.getState();
   assert.deepEqual([state.listError, state.loadMoreError, state.codesError], [null, null, null]);

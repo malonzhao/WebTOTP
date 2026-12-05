@@ -31,14 +31,3 @@ export function validateBinding(draft: BindingDraft): FieldErrors<keyof BindingD
   if (secret) errors.secret = secret;
   return errors;
 }
-
-/** 删除失败时显示的错误 i18n 键，平台仍被绑定引用时给出专门提示。 */
-export function deleteErrorKey(kind: 'binding' | 'platform', inUse: boolean): string {
-  if (kind === 'binding') return 'errors.deleteUserPlatformFailed';
-  return inUse ? 'platforms.inUse' : 'errors.deletePlatformFailed';
-}
-
-/** 保存平台失败时显示的错误 i18n 键。 */
-export function platformSaveErrorKey(editing: boolean): string {
-  return editing ? 'errors.updatePlatformFailed' : 'errors.createPlatformFailed';
-}

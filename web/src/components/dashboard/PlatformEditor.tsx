@@ -6,8 +6,7 @@ import { Modal } from "../common/Modal";
 import { FormErrors } from "../common/FormErrors";
 import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
-import { apiErrorMessage } from "../../utils/api-error";
-import { platformSaveErrorKey } from "../../utils/binding-form";
+import { describeApiError } from "../../services/api/errors";
 
 /** 正在编辑的平台，id 为空表示新建。 */
 export type PlatformDraft = { id?: Platform["id"]; name: string };
@@ -58,9 +57,11 @@ export function PlatformEditor({ target, onClose, onSaved }: PlatformEditorProps
       void loadUserPlatforms();
       onSaved();
     } catch (error) {
-      setFormError(
-        apiErrorMessage(error, t(platformSaveErrorKey(!!target.id))),
+      const { key, params } = describeApiError(
+        target.id ? "updatePlatform" : "createPlatform",
+        error,
       );
+      setFormError(t(key, params));
     } finally {
       setBusy(false);
     }

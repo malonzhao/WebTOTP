@@ -45,7 +45,7 @@
     "show": "顯示",
     "hide": "隱藏",
     "loginFailed": "登入失敗",
-    "tooManyAttempts": "登入嘗試次數過多，請於 {{wait}}後重試。",
+    "tooManyAttempts": "登入嘗試次數過多，請於 {{wait, number}}後重試。",
     "serverUnavailable": "無法連線至伺服器。登入狀態已保留，請在伺服器恢復後重試。",
     "registerFailed": "註冊失敗",
     "passwordUpdatedSuccessfully": "密碼更新成功",
@@ -155,7 +155,17 @@
     "networkError": "網路錯誤，請檢查您的連線",
     "serverError": "伺服器錯誤，請稍後重試",
     "unauthorized": "未授權存取，請重新登入",
-    "updatePasswordFailed": "密碼更新失敗"
+    "updatePasswordFailed": "密碼更新失敗",
+    "serverMessage": "{{message}}",
+    "updateUsernameFailed": "使用者名稱更新失敗，請重試。",
+    "loadProfileFailed": "無法載入個人資料，請重試。",
+    "newPasswordRejected": "新密碼未被接受，請確認兩次輸入一致且與目前密碼不同。",
+    "usernameTaken": "此使用者名稱已被使用，請換一個。",
+    "platformExists": "此平台名稱已被使用，請換一個名稱。",
+    "platformNotFound": "此平台已不存在，請重新整理頁面後重試。",
+    "secretRejected": "金鑰未被接受，請輸入服務提供的 Base32 金鑰，而不是連結。",
+    "bindingExists": "此平台下已有同名帳戶，請使用其他帳戶名稱。",
+    "bindingNotFound": "此帳戶已不存在，請重新整理頁面以更新清單。"
   },
   "language": {
     "english": "English",

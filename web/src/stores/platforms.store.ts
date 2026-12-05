@@ -1,14 +1,11 @@
 import { create } from 'zustand';
 import { Platform } from '../types';
 import { platformsService, CreatePlatformDto, UpdatePlatformDto } from '../services/api/platforms';
-import { apiErrorMessage, errorStatus } from '../utils/api-error';
+import { describeApiError } from '../services/api/errors';
 import i18n from '../i18n';
 
 /** 平台列表每页请求的条数，等于 API 允许的最大值。 */
 export const PLATFORM_PAGE_SIZE = 100;
-
-/** 判断删除平台的错误是否因为平台仍被绑定引用。 */
-export const isPlatformInUse = (error: unknown): boolean => errorStatus(error) === 409;
 
 interface PlatformsState {
   platforms: Platform[];
@@ -36,8 +33,9 @@ export const usePlatformsStore = create<PlatformsState>((set) => ({
       }
       set({ platforms: all, isLoading: false, loadError: null });
     } catch (error) {
+      const { key, params } = describeApiError('loadPlatforms', error);
       set({
-        loadError: apiErrorMessage(error, i18n.t('errors.loadPlatformsFailed')),
+        loadError: i18n.t(key, params),
         isLoading: false,
       });
     }

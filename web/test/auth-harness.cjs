@@ -53,7 +53,8 @@ function createStorageArea() {
 /** 用真实 Axios 与 Zustand 执行生产 TypeScript，只替换浏览器全局对象、HTTP adapter 与传入的模块；传入 area 时与其他实例共享 localStorage。 */
 function setup(adapter, mocks = {}, globals = {}, { area = createStorageArea() } = {}) {
   const i18n = createI18n();
-  mocks = { '../i18n': { __esModule: true, default: i18n }, ...mocks };
+  mocks = { '../i18n': { __esModule: true, default: i18n }, '../../i18n': { __esModule: true, default: i18n }, ...mocks };
+  const document = { documentElement: { lang: '' } };
   const cache = new Map();
   const window = new EventTarget();
   const { storage, disconnect } = area.connect(window);
@@ -72,7 +73,7 @@ function setup(adapter, mocks = {}, globals = {}, { area = createStorageArea() }
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
     });
     vm.runInNewContext(outputText, {
-      exports, window, localStorage: storage, CustomEvent, setTimeout, clearTimeout, setInterval, clearInterval, atob,
+      exports, window, document, localStorage: storage, CustomEvent, setTimeout, clearTimeout, setInterval, clearInterval, atob,
       console: { log() {}, warn() {}, error() {} },
       ...globals,
       require(name) {
@@ -92,7 +93,7 @@ function setup(adapter, mocks = {}, globals = {}, { area = createStorageArea() }
   const api = client.apiClient;
   axios.defaults.adapter = previousAdapter;
   return {
-    ...auth, storage, api, i18n, window, refreshRaceTiming: client.refreshRaceTiming,
+    ...auth, storage, api, i18n, window, document, refreshRaceTiming: client.refreshRaceTiming,
     loadModule: relative => load(path.join(src, relative)),
     loadPlatformsStore: () => load(path.join(src, 'stores/platforms.store.ts')).usePlatformsStore,
     loadStore: () => load(path.join(src, 'stores/user-platforms.store.ts')).useUserPlatformsStore,

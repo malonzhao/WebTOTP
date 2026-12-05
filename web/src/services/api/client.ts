@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import i18n from '../../i18n';
 import type { AuthTokens } from '../../types';
 import { reportError } from '../../utils/report-error';
 import { AUTH_GENERATION_KEY, clearStoredTokens, readStoredTokens, writeStoredTokens } from './token-storage';
@@ -159,6 +160,9 @@ class ApiClient {
       const token = localStorage.getItem('accessToken');
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+      }
+      if (i18n.language) {
+        config.headers['Accept-Language'] = i18n.language;
       }
       return config;
     });

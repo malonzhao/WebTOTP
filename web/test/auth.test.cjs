@@ -270,7 +270,7 @@ test('a failed login logs only the method, path, and status', async t => {
   await assert.rejects(() => env.useAuthStore.getState().login({ username: 'admin', password: 'hunter2-secret' }));
   assert.equal(entries.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(entries[0])),
-    ['Login failed', { name: 'AxiosError', method: 'POST', path: '/auth/login', status: 401 }]);
+    ['Login request failed', { name: 'AxiosError', method: 'POST', path: '/auth/login', status: 401 }]);
   const logged = JSON.stringify(entries);
   for (const secret of ['hunter2-secret', 'stale-access-token', 'Bearer', 'Invalid credentials']) {
     assert.equal(logged.includes(secret), false, secret);

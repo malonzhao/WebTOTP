@@ -166,7 +166,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     try {
       await updateUsername(usernameFormData);
     } catch (error) {
-      reportError('Username update failed', error);
+      reportError('Username update request failed', error);
     }
   };
 

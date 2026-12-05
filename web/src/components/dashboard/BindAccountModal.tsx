@@ -6,7 +6,7 @@ import { Modal } from "../common/Modal";
 import { FormErrors } from "../common/FormErrors";
 import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
-import { apiErrorMessage } from "../../utils/api-error";
+import { describeApiError } from "../../services/api/errors";
 import { checkSecret } from "../../utils/secret";
 import {
   emptyBinding,
@@ -100,7 +100,8 @@ export function BindAccountModal({
       closeBinding();
       onAdded();
     } catch (error) {
-      setFormError(apiErrorMessage(error, t("errors.createUserPlatformFailed")));
+      const { key, params } = describeApiError("createBinding", error);
+      setFormError(t(key, params));
     } finally {
       setBusy(false);
     }
@@ -122,7 +123,8 @@ export function BindAccountModal({
       setShowInlinePlatform(false);
       setInlinePlatformName("");
     } catch (error) {
-      setInlineError(apiErrorMessage(error, t("errors.createPlatformFailed")));
+      const { key, params } = describeApiError("createPlatform", error);
+      setInlineError(t(key, params));
     } finally {
       setBusy(false);
     }

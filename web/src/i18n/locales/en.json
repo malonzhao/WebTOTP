@@ -45,7 +45,7 @@
     "show": "Show",
     "hide": "Hide",
     "loginFailed": "Login failed",
-    "tooManyAttempts": "Too many login attempts. Please try again in {{wait}}.",
+    "tooManyAttempts": "Too many login attempts. Please try again in {{wait, number}}.",
     "serverUnavailable": "The server cannot be reached. You are still signed in; retry when the server is available.",
     "registerFailed": "Registration failed",
     "passwordUpdatedSuccessfully": "Password updated successfully",
@@ -157,7 +157,17 @@
     "networkError": "Network error, please check your connection",
     "serverError": "Server error, please try again later",
     "unauthorized": "Unauthorized access, please login again",
-    "updatePasswordFailed": "Password update failed"
+    "updatePasswordFailed": "Password update failed",
+    "serverMessage": "{{message}}",
+    "updateUsernameFailed": "Could not update the username. Please try again.",
+    "loadProfileFailed": "Could not load your profile. Please try again.",
+    "newPasswordRejected": "The new password was rejected. Make sure it matches the confirmation and differs from the current password.",
+    "usernameTaken": "This username is already in use. Choose another one.",
+    "platformExists": "This platform name is already in use. Choose another name.",
+    "platformNotFound": "This platform no longer exists. Refresh the page and try again.",
+    "secretRejected": "The secret key was rejected. Enter the Base32 key shown by the service, not a link.",
+    "bindingExists": "This platform already has an account with this name. Use a different account name.",
+    "bindingNotFound": "This account no longer exists. Refresh the page to update the list."
   },
   "language": {
     "english": "English",
