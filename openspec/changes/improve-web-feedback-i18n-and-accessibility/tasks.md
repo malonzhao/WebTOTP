@@ -25,7 +25,7 @@
 
 ## 5. Integration checks
 
-- [ ] 5.1 Run `make lint`, `make test`, `make build`, and `openspec validate improve-web-feedback-i18n-and-accessibility --strict` on the final local head. Verify that all pass and record the head SHA.
+- [x] 5.1 Run `make lint`, `make test`, `make build`, and `openspec validate improve-web-feedback-i18n-and-accessibility --strict` on the final local head. Verify that all pass and record the head SHA.
 - [x] 5.2 Browser acceptance against `bin/webtotp` in all three languages, both themes, and at 375 px and desktop widths, using only the keyboard for: sign-in, adding and deleting an account, renaming and deleting a platform, changing username and password, and signing out. Record the observations.
 
 ## Workflow follow-up
