@@ -73,7 +73,7 @@ function setup(adapter, mocks = {}, globals = {}, { area = createStorageArea() }
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
     });
     vm.runInNewContext(outputText, {
-      exports, window, document, localStorage: storage, CustomEvent, setTimeout, clearTimeout, setInterval, clearInterval, atob,
+      exports, window, document, localStorage: storage, CustomEvent, setTimeout, clearTimeout, setInterval, clearInterval, atob, URL, URLSearchParams,
       console: { log() {}, warn() {}, error() {} },
       ...globals,
       require(name) {

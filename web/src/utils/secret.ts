@@ -20,7 +20,7 @@ const SPACE = String.raw`\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\
 const SEPARATORS = new RegExp(`[${SPACE}-]`, "g");
 
 /** 首尾空白，用于在判断 otpauth:// 前修剪原始值。 */
-const EDGE_SPACES = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
+export const EDGE_SPACES = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
 
 /** 按服务端规则规范化并校验用户输入的 Base32 密钥。 */
 export function checkSecret(raw: string): SecretCheck {

@@ -4,7 +4,7 @@
 
 See proposal.md for motivation and the delta spec for the behavior contract.
 
-Planning started on `feat/import-otpauth-links`, branched from remote `main` at `61a23bf346355708a22c6fb3b6039a70c631a2ce` (merge of PR #47, CI passed).
+Planning started on `feat/import-otpauth-links`, branched from remote `main` at `61a23bf346355708a22c6fb3b6039a70c631a2ce` (merge of PR #47, CI passed). Before implementation it was rebased onto `8cc35d0efaa23b2d437966fe403bfec71c03b9c1` (merge of PR #50, CI passed), which includes `polish-dashboard-interactions` (PR #48).
 
 Current state:
 - `web/src/utils/secret.ts` `checkSecret(raw)` mirrors the server's `totp.NormalizeSecret`. It returns `error: "uri"` when the trimmed input starts with `otpauth://` (case-insensitive). `binding-form.ts` maps that to `validation.secret.uri` ("This is a setup link, not the key...").

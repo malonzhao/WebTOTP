@@ -9,12 +9,16 @@ import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
 import { describeApiError } from "../../services/api/errors";
 import { checkSecret } from "../../utils/secret";
+import { parseOtpauth } from "../../utils/otpauth";
 import {
   emptyBinding,
   secretErrorKey,
   validateBinding,
 } from "../../utils/binding-form";
 import type { BindingDraft } from "../../utils/binding-form";
+
+/** 从设置链接导入时可被填入的字段。 */
+type ImportedField = "secret" | "accountName" | "platform";
 
 /** 添加账号对话框的属性。 */
 interface BindAccountModalProps {
@@ -54,6 +58,7 @@ export function BindAccountModal({
   const [inlinePlatformName, setInlinePlatformName] = useState("");
   const [showInlinePlatform, setShowInlinePlatform] = useState(false);
   const [inlineError, setInlineError] = useState("");
+  const [importedFields, setImportedFields] = useState<ImportedField[]>([]);
 
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -70,16 +75,63 @@ export function BindAccountModal({
     setSecretBlurred(false);
     setShowInlinePlatform(false);
     setInlinePlatformName("");
+    setImportedFields([]);
   };
-  const changeBinding = (field: keyof BindingDraft, value: string) => {
-    setBinding((current) => ({ ...current, [field]: value }));
+  const clearErrors = (fields: (keyof BindingDraft)[]) => {
     setErrors((current) => {
-      if (!current[field]) return current;
+      if (!fields.some((field) => current[field])) return current;
       const next = { ...current };
-      delete next[field];
+      for (const field of fields) delete next[field];
       return next;
     });
   };
+  const changeBinding = (field: keyof BindingDraft, value: string) => {
+    setBinding((current) => ({ ...current, [field]: value }));
+    clearErrors([field]);
+    setImportedFields([]);
+  };
+  const changeSecret = (value: string) => {
+    setSecretBlurred(false);
+    const link = parseOtpauth(value);
+    if (link.kind !== "ok") {
+      changeBinding("secret", value);
+      return;
+    }
+    const next = { ...binding, secret: link.secret };
+    const filled: ImportedField[] = ["secret"];
+    if (!binding.accountName.trim() && link.account) {
+      next.accountName = link.account;
+      filled.push("accountName");
+    }
+    if (!binding.platformId && link.issuer) {
+      const issuer = link.issuer.toLowerCase();
+      const match = platforms.find(
+        (platform) => platform.name.trim().toLowerCase() === issuer,
+      );
+      if (match) {
+        next.platformId = match.id;
+        filled.push("platform");
+      } else {
+        setInlinePlatformName(link.issuer);
+        setShowInlinePlatform(true);
+        setInlineError("");
+      }
+    }
+    setBinding(next);
+    const fields: (keyof BindingDraft)[] = ["secret", "accountName", "platformId"];
+    clearErrors(fields.filter((field) => next[field] !== binding[field]));
+    setImportedFields(filled);
+  };
+  const importedLabels: Record<ImportedField, string> = {
+    secret: t("dashboard.importedFields.secret"),
+    accountName: t("dashboard.importedFields.accountName"),
+    platform: t("dashboard.importedFields.platform"),
+  };
+  const importNote = importedFields.length
+    ? t("dashboard.importedFromLink", {
+        fields: importedFields.map((field) => importedLabels[field]),
+      })
+    : "";
   const secretKey = secretErrorKey(binding.secret, false, secretBlurred);
   const secretError = errors.secret || (secretKey ? t(secretKey) : "");
   const bind = async (event: FormEvent) => {
@@ -210,7 +262,10 @@ export function BindAccountModal({
                 id="inline-platform"
                 className="field"
                 value={inlinePlatformName}
-                onChange={(e) => setInlinePlatformName(e.target.value)}
+                onChange={(e) => {
+                  setInlinePlatformName(e.target.value);
+                  setImportedFields([]);
+                }}
                 aria-invalid={!!inlineError}
                 aria-describedby={
                   inlineError ? "inline-platform-error" : undefined
@@ -281,10 +336,7 @@ export function BindAccountModal({
               data-lpignore="true"
               data-form-type="other"
               value={binding.secret}
-              onChange={(e) => {
-                setSecretBlurred(false);
-                changeBinding("secret", e.target.value);
-              }}
+              onChange={(e) => changeSecret(e.target.value)}
               onBlur={() => setSecretBlurred(true)}
               aria-invalid={!!secretError}
               aria-describedby={`secret-hint${secretError ? " secret-error" : ""}`}
@@ -306,6 +358,11 @@ export function BindAccountModal({
           {secretError && (
             <p id="secret-error" className="field-error">
               {secretError}
+            </p>
+          )}
+          {importNote && (
+            <p id="secret-import-note" className="info-message mt-2">
+              {importNote}
             </p>
           )}
         </div>
