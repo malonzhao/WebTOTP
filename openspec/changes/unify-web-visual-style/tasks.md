@@ -22,8 +22,8 @@
 
 ## 5. Integration acceptance
 
-- [ ] 5.1 Run `make lint`, `make test`, and `make build` on the implementation head and confirm all pass
-- [ ] 5.2 In an isolated local environment (separate SQLite file, existing `.env` untouched), capture before and after screenshots of the sign-in page, the dashboard, each dialog, and each menu at 375 px and 1280 px in light and dark themes and all three languages, and re-run the `account-dashboard-actions` floating-group keyboard and layering scenarios
+- [x] 5.1 Run `make lint`, `make test`, and `make build` on the implementation head and confirm all pass
+- [x] 5.2 In an isolated local environment (separate SQLite file, existing `.env` untouched), capture before and after screenshots of the sign-in page, the dashboard, each dialog, and each menu at 375 px and 1280 px in light and dark themes and all three languages, and re-run the `account-dashboard-actions` floating-group keyboard and layering scenarios
 
 ## Workflow follow-up
 
