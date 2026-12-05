@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import type { Platform } from "../../types";
@@ -10,6 +11,8 @@ interface PlatformManagerProps {
   onClose: () => void;
   onEdit: (platform?: Platform) => void;
   onDelete: (platform: Platform) => void;
+  returnFocus?: () => HTMLElement | null;
+  titleRef?: Ref<HTMLHeadingElement>;
 }
 
 /** 平台管理对话框，列出平台并提供新建、改名与删除入口。 */
@@ -18,6 +21,8 @@ export function PlatformManager({
   onClose,
   onEdit,
   onDelete,
+  returnFocus,
+  titleRef,
 }: PlatformManagerProps) {
   const { t } = useTranslation();
   const { platforms, platformsLoading, platformLoadError, loadPlatforms } =
@@ -35,6 +40,8 @@ export function PlatformManager({
       open={open}
       title={t("dashboard.platformManagement")}
       onClose={onClose}
+      returnFocus={returnFocus}
+      titleRef={titleRef}
     >
       <button className="btn-primary mb-4" onClick={() => onEdit()}>
         {t("platforms.addPlatform")}

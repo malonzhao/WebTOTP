@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Platform, UserPlatformWithPlatform } from "../../types";
 import { Modal } from "../common/Modal";
@@ -16,6 +16,8 @@ interface ConfirmDeleteModalProps {
   target: DeleteTarget | null;
   onClose: () => void;
   onDeleted: () => void;
+  returnFocus?: () => HTMLElement | null;
+  fallbackFocus?: () => HTMLElement | null;
 }
 
 /** 绑定与平台共用的删除确认对话框。 */
@@ -23,6 +25,8 @@ export function ConfirmDeleteModal({
   target,
   onClose,
   onDeleted,
+  returnFocus,
+  fallbackFocus,
 }: ConfirmDeleteModalProps) {
   const { t } = useTranslation();
   const deleteUserPlatform = useUserPlatformsStore(
@@ -36,6 +40,7 @@ export function ConfirmDeleteModal({
   const [shownTarget, setShownTarget] = useState(target);
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const binding = target?.kind === "binding";
 
   if (target !== shownTarget) {
@@ -75,6 +80,9 @@ export function ConfirmDeleteModal({
       title={t(binding ? "dashboard.deleteBinding" : "platforms.deletePlatform")}
       onClose={onClose}
       busy={busy}
+      initialFocus={cancelRef}
+      returnFocus={returnFocus}
+      fallbackFocus={fallbackFocus}
     >
       <p className="mb-3 break-words font-medium">
         {target?.kind === "binding"
@@ -91,7 +99,7 @@ export function ConfirmDeleteModal({
       )}
       <div className="mt-6 flex justify-end gap-3">
         <button
-          autoFocus
+          ref={cancelRef}
           className="btn-secondary"
           disabled={busy}
           onClick={onClose}

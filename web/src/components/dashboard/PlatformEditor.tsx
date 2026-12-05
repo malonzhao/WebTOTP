@@ -16,10 +16,16 @@ interface PlatformEditorProps {
   target: PlatformDraft | null;
   onClose: () => void;
   onSaved: () => void;
+  fallbackFocus?: () => HTMLElement | null;
 }
 
 /** 新建或重命名平台的对话框。 */
-export function PlatformEditor({ target, onClose, onSaved }: PlatformEditorProps) {
+export function PlatformEditor({
+  target,
+  onClose,
+  onSaved,
+  fallbackFocus,
+}: PlatformEditorProps) {
   const { t } = useTranslation();
   const createPlatform = usePlatformsStore((state) => state.createPlatform);
   const updatePlatform = usePlatformsStore((state) => state.updatePlatform);
@@ -73,6 +79,7 @@ export function PlatformEditor({ target, onClose, onSaved }: PlatformEditorProps
       title={t(target?.id ? "platforms.editPlatform" : "platforms.addPlatform")}
       onClose={onClose}
       busy={busy}
+      fallbackFocus={fallbackFocus}
     >
       <form onSubmit={(event) => void savePlatform(event)} className="space-y-4" noValidate>
         <FormErrors

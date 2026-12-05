@@ -54,6 +54,13 @@ export default function Dashboard() {
   const [platformEditor, setPlatformEditor] = useState<PlatformDraft | null>(
     null,
   );
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const managerTitleRef = useRef<HTMLHeadingElement>(null);
+  const deleteFocus = useRef<{
+    trigger: HTMLElement | null;
+    fallback: () => HTMLElement | null;
+  }>({ trigger: null, fallback: () => null });
 
   useEffect(() => {
     void loadPlatforms();
@@ -89,14 +96,23 @@ export default function Dashboard() {
     announce(t("dashboard.accountAdded"));
   }, [announce, t]);
   const deleteBinding = useCallback(
-    (item: UserPlatformWithPlatform) =>
-      setDeleteTarget({ kind: "binding", item }),
+    (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
+      deleteFocus.current = {
+        trigger,
+        fallback: () => listHeadingRef.current,
+      };
+      setDeleteTarget({ kind: "binding", item });
+    },
     [],
   );
-  const deletePlatform = useCallback(
-    (platform: Platform) => setDeleteTarget({ kind: "platform", platform }),
-    [],
-  );
+  const deletePlatform = useCallback((platform: Platform) => {
+    const active = document.activeElement;
+    deleteFocus.current = {
+      trigger: active instanceof HTMLElement ? active : null,
+      fallback: () => managerTitleRef.current,
+    };
+    setDeleteTarget({ kind: "platform", platform });
+  }, []);
   const editPlatform = useCallback(
     (platform?: Platform) =>
       setPlatformEditor(
@@ -110,10 +126,15 @@ export default function Dashboard() {
       <DashboardHeader
         announce={announce}
         onShowPlatformsManagement={() => setManageOpen(true)}
+        settingsButtonRef={settingsButtonRef}
       />
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-5">
-          <h2 className="text-xl font-semibold">
+          <h2
+            ref={listHeadingRef}
+            tabIndex={-1}
+            className="text-xl font-semibold"
+          >
             {t("dashboard.boundPlatforms")}
           </h2>
           <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
@@ -230,17 +251,22 @@ export default function Dashboard() {
         target={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onDeleted={announceDeleted}
+        returnFocus={() => deleteFocus.current.trigger}
+        fallbackFocus={() => deleteFocus.current.fallback()}
       />
       <PlatformManager
         open={manageOpen}
         onClose={() => setManageOpen(false)}
         onEdit={editPlatform}
         onDelete={deletePlatform}
+        returnFocus={() => settingsButtonRef.current}
+        titleRef={managerTitleRef}
       />
       <PlatformEditor
         target={platformEditor}
         onClose={() => setPlatformEditor(null)}
         onSaved={announceSuccess}
+        fallbackFocus={() => managerTitleRef.current}
       />
     </div>
   );

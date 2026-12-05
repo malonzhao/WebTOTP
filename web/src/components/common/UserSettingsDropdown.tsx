@@ -1,4 +1,5 @@
 import React, { Fragment } from 'react';
+import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Menu, Transition } from '@headlessui/react';
 import { ChevronDownIcon, ArrowRightOnRectangleIcon, KeyIcon, Cog6ToothIcon } from '@heroicons/react/24/outline';
@@ -7,9 +8,10 @@ import { useAuthStore } from '../../stores/auth.store';
 interface UserSettingsDropdownProps {
   onShowUserSettings: () => void;
   onShowPlatformsManagement: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
-const UserSettingsDropdown: React.FC<UserSettingsDropdownProps> = ({ onShowUserSettings, onShowPlatformsManagement }) => {
+const UserSettingsDropdown: React.FC<UserSettingsDropdownProps> = ({ onShowUserSettings, onShowPlatformsManagement, buttonRef }) => {
   const { t } = useTranslation();
   const { logout } = useAuthStore();
 
@@ -20,7 +22,7 @@ const UserSettingsDropdown: React.FC<UserSettingsDropdownProps> = ({ onShowUserS
   return (
     <Menu as="div" className="relative inline-block text-left">
       <div>
-        <Menu.Button className="inline-flex w-full justify-center gap-x-1.5 rounded-md bg-gray-600 hover:bg-gray-700 dark:bg-gray-700 dark:hover:bg-gray-800 px-3 py-2 text-sm font-semibold text-white shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-gray-600">
+        <Menu.Button ref={buttonRef} className="inline-flex w-full justify-center gap-x-1.5 rounded-md bg-gray-600 hover:bg-gray-700 dark:bg-gray-700 dark:hover:bg-gray-800 px-3 py-2 text-sm font-semibold text-white shadow-sm ring-1 ring-inset ring-gray-300 dark:ring-gray-600">
           {t('common.settings')}
           <ChevronDownIcon className="-mr-1 h-5 w-5 text-white" aria-hidden="true" />
         </Menu.Button>
