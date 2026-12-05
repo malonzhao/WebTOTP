@@ -5,6 +5,9 @@ import { FormErrors } from '../common/FormErrors';
 import { validateLogin } from '../../utils/validation';
 import type { LoginDto } from '../../services/api/dto/auth.dto';
 
+/** 过期提示在空状态容器渲染后延迟插入的毫秒数。 */
+const EXPIRED_NOTICE_DELAY_MS = 250;
+
 export const LoginForm: React.FC = () => {
   const [formData, setFormData] = useState<LoginDto>({
     username: '',
@@ -17,7 +20,8 @@ export const LoginForm: React.FC = () => {
   const [showExpired, setShowExpired] = useState(false);
 
   useEffect(() => {
-    setShowExpired(endReason === 'expired');
+    const timer = setTimeout(() => setShowExpired(endReason === 'expired'), EXPIRED_NOTICE_DELAY_MS);
+    return () => clearTimeout(timer);
   }, [endReason]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {

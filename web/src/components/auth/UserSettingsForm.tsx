@@ -32,6 +32,8 @@ const VisibilityIcon: React.FC<{ visible: boolean }> = ({ visible }) => {
 
 export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess }) => {
   const loadingUser = useRef(false);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const usernameInputRef = useRef<HTMLInputElement>(null);
 
   const [passwordFormData, setPasswordFormData] = useState<UpdatePasswordDto>({
     currentPassword: '',
@@ -75,6 +77,13 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     ...passwordErrors,
     currentPassword: passwordErrors.currentPassword || currentPasswordError || undefined,
   }), [passwordErrors, currentPasswordError]);
+
+  /** 重试加载资料并保持键盘焦点在对话框内的处理函数。 */
+  const retryProfile = async () => {
+    if (profileLoading) return;
+    await loadCurrentUser();
+    (useAuthStore.getState().user ? usernameInputRef : retryButtonRef).current?.focus();
+  };
 
   useEffect(() => {
     if (!user && !loadingUser.current) {
@@ -220,10 +229,11 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
               <div role="alert" className="error-message mb-4">
                 {profileError}
                 <button
+                  ref={retryButtonRef}
                   type="button"
-                  className="ml-2 min-h-11 underline"
-                  disabled={profileLoading}
-                  onClick={() => void loadCurrentUser()}
+                  className="ml-2 min-h-11 underline aria-disabled:cursor-not-allowed"
+                  aria-disabled={profileLoading}
+                  onClick={() => void retryProfile()}
                 >
                   {profileLoading ? t('common.loading') : t('common.retry')}
                 </button>
@@ -235,6 +245,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                 {t('auth.newUsername')}
               </label>
               <input
+                ref={usernameInputRef}
                 type="text"
                 id="username"
                 name="username"
