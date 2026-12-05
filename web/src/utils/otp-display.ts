@@ -17,9 +17,22 @@ export function otpRemainingSeconds(entry: OTPEntry | undefined, monotonic: numb
   return Math.max(0, Math.ceil(otpRemainingMs(entry, monotonic, wall) / 1000));
 }
 
-/** 卡片上验证码的显示状态，visible 为 true 时才展示并允许复制 token。 */
+/** 验证码在给定时钟读数下剩余时间占整个周期的比例，限制在 0 到 1 之间。 */
+export function otpRemainingFraction(
+  entry: OTPEntry | undefined,
+  monotonic: number,
+  wall: number,
+  periodMs = 30_000,
+): number {
+  if (!entry) return 0;
+  const fraction = otpRemainingMs(entry, monotonic, wall) / periodMs;
+  return Math.min(1, Math.max(0, fraction));
+}
+
+/** 卡片上验证码的显示状态，visible 为 true 时才展示并允许复制 token，fraction 为进度条剩余比例。 */
 export interface CodeView {
   seconds: number;
+  fraction: number;
   token: string | undefined;
   visible: boolean;
 }
@@ -33,7 +46,9 @@ export function codeView(
 ): CodeView {
   const seconds = unavailable ? 0 : otpRemainingSeconds(entry, monotonic, wall);
   const token = unavailable ? undefined : entry?.token;
-  return { seconds, token, visible: !!(seconds && token) };
+  const visible = !!(seconds && token);
+  const fraction = visible ? otpRemainingFraction(entry, monotonic, wall) : 0;
+  return { seconds, fraction, token, visible };
 }
 
 /** 把验证码拆成前三位与其余部分，用于分组显示。 */

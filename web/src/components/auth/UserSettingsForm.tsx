@@ -2,7 +2,7 @@ import { FormErrors } from '../common/FormErrors';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
-import { EyeIcon, EyeSlashIcon } from '@heroicons/react/24/outline';
+import { VisibilityToggle } from '../common/VisibilityToggle';
 import { useAuthStore } from '../../stores/auth.store';
 import type { UpdatePasswordDto, UpdateUsernameDto } from '../../services/api/auth';
 import { validatePasswordChange } from '../../utils/validation';
@@ -19,16 +19,6 @@ const tabClassName = ({ selected }: { selected: boolean }) =>
       ? 'border-blue-700 text-blue-700 dark:border-blue-300 dark:text-blue-300'
       : 'border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:text-gray-100'
   }`;
-
-/** 密码可见性切换按钮的样式类名。 */
-const visibilityToggleClassName =
-  'absolute inset-y-0 right-0 flex min-w-11 items-center justify-center rounded-r-lg text-gray-700 hover:text-gray-900 dark:text-gray-200 dark:hover:text-white';
-
-/** 按密码当前是否可见显示睁眼或闭眼图标。 */
-const VisibilityIcon: React.FC<{ visible: boolean }> = ({ visible }) => {
-  const Icon = visible ? EyeSlashIcon : EyeIcon;
-  return <Icon className="h-5 w-5" aria-hidden="true" />;
-};
 
 export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess }) => {
   const loadingUser = useRef(false);
@@ -306,16 +296,12 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                   className="field pr-12"
                   placeholder={t('auth.currentPassword')}
                 />
-                <button
-                  type="button"
-                  aria-label={t('auth.showField', { field: t('auth.currentPassword') })}
-                  aria-pressed={showPassword.current}
-                  aria-controls="currentPassword"
-                  onClick={() => togglePasswordVisibility('current')}
-                  className={visibilityToggleClassName}
-                >
-                  <VisibilityIcon visible={showPassword.current} />
-                </button>
+                <VisibilityToggle
+                  shown={showPassword.current}
+                  onToggle={() => togglePasswordVisibility('current')}
+                  field={t('auth.currentPassword')}
+                  controls="currentPassword"
+                />
               </div>
               {visiblePasswordErrors.currentPassword && (
                 <p id="currentPassword-error" className="field-error">{visiblePasswordErrors.currentPassword}</p>
@@ -339,16 +325,12 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                   className="field pr-12"
                   placeholder={t('auth.newPassword')}
                 />
-                <button
-                  type="button"
-                  aria-label={t('auth.showField', { field: t('auth.newPassword') })}
-                  aria-pressed={showPassword.new}
-                  aria-controls="newPassword"
-                  onClick={() => togglePasswordVisibility('new')}
-                  className={visibilityToggleClassName}
-                >
-                  <VisibilityIcon visible={showPassword.new} />
-                </button>
+                <VisibilityToggle
+                  shown={showPassword.new}
+                  onToggle={() => togglePasswordVisibility('new')}
+                  field={t('auth.newPassword')}
+                  controls="newPassword"
+                />
               </div>
               {passwordErrors.newPassword && (
                 <p id="newPassword-error" className="field-error">{passwordErrors.newPassword}</p>
@@ -375,16 +357,12 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                   className="field pr-12"
                   placeholder={t('auth.confirmPassword')}
                 />
-                <button
-                  type="button"
-                  aria-label={t('auth.showField', { field: t('auth.confirmPassword') })}
-                  aria-pressed={showPassword.confirm}
-                  aria-controls="confirmPassword"
-                  onClick={() => togglePasswordVisibility('confirm')}
-                  className={visibilityToggleClassName}
-                >
-                  <VisibilityIcon visible={showPassword.confirm} />
-                </button>
+                <VisibilityToggle
+                  shown={showPassword.confirm}
+                  onToggle={() => togglePasswordVisibility('confirm')}
+                  field={t('auth.confirmPassword')}
+                  controls="confirmPassword"
+                />
               </div>
               {passwordErrors.confirmPassword && (
                 <p id="confirmPassword-error" className="field-error">{passwordErrors.confirmPassword}</p>

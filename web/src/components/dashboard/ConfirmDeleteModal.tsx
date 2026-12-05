@@ -38,14 +38,19 @@ export function ConfirmDeleteModal({
   );
   const deletePlatform = usePlatformsStore((state) => state.deletePlatform);
   const [shownTarget, setShownTarget] = useState(target);
+  const [lastTarget, setLastTarget] = useState(target);
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const binding = target?.kind === "binding";
+  const displayTarget = target ?? lastTarget;
+  const binding = displayTarget?.kind === "binding";
 
   if (target !== shownTarget) {
     setShownTarget(target);
-    if (target) setFormError("");
+    if (target) {
+      setLastTarget(target);
+      setFormError("");
+    }
   }
 
   const confirmDelete = async () => {
@@ -85,9 +90,9 @@ export function ConfirmDeleteModal({
       fallbackFocus={fallbackFocus}
     >
       <p className="mb-3 break-words font-medium">
-        {target?.kind === "binding"
-          ? `${target.item.platform?.name || ""} · ${target.item.accountName}`
-          : target?.platform.name}
+        {displayTarget?.kind === "binding"
+          ? `${displayTarget.item.platform?.name || ""} · ${displayTarget.item.accountName}`
+          : displayTarget?.platform.name}
       </p>
       <p className="text-sm text-gray-600 dark:text-gray-300">
         {t(binding ? "dashboard.deleteWarning" : "platforms.deletePlatformConfirm")}

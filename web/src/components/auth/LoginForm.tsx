@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth.store';
 import { FormErrors } from '../common/FormErrors';
+import { VisibilityToggle } from '../common/VisibilityToggle';
 import { validateLogin } from '../../utils/validation';
 import type { LoginDto } from '../../services/api/dto/auth.dto';
 
@@ -10,6 +11,7 @@ export const LoginForm: React.FC = () => {
     username: '',
     password: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Partial<LoginDto>>({});
   const { t } = useTranslation();
   
@@ -81,18 +83,26 @@ export const LoginForm: React.FC = () => {
           <label htmlFor="password" className="field-label">
             {t('auth.password')}
           </label>
-          <input
-            type="password"
-            id="password"
-            name="password"
-            autoComplete="current-password"
-            aria-invalid={!!errors.password}
-            aria-describedby={errors.password ? 'password-error' : undefined}
-            value={formData.password}
-            onChange={handleInputChange}
-            className="field"
-            placeholder={t('auth.password')}
-          />
+          <div className="relative">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? 'password-error' : undefined}
+              value={formData.password}
+              onChange={handleInputChange}
+              className="field pr-12"
+              placeholder={t('auth.password')}
+            />
+            <VisibilityToggle
+              shown={showPassword}
+              onToggle={() => setShowPassword(prev => !prev)}
+              field={t('auth.password')}
+              controls="password"
+            />
+          </div>
           {errors.password && (
             <p id="password-error" className="field-error">{errors.password}</p>
           )}

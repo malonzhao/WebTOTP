@@ -1,7 +1,12 @@
-import { Dialog } from "@headlessui/react";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogPanel,
+  DialogTitle,
+} from "@headlessui/react";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useTranslation } from "react-i18next";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import {
   formFieldSelector,
@@ -22,7 +27,13 @@ interface ModalProps {
   children: ReactNode;
 }
 
-/** 通用对话框，负责初始焦点、焦点困留与关闭后的焦点归还。 */
+/** 随对话框内容一同卸载、在卸载时调用回调的空组件。 */
+function UnmountSignal({ onUnmount }: { onUnmount: () => void }) {
+  useLayoutEffect(() => onUnmount, [onUnmount]);
+  return null;
+}
+
+/** 通用对话框，负责进出场过渡、初始焦点、焦点困留与离场结束后的焦点归还。 */
 export function Modal({
   open,
   title,
@@ -37,6 +48,7 @@ export function Modal({
   const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const focusCallbacks = useRef({ returnFocus, fallbackFocus });
+  const openedFrom = useRef<HTMLElement | null>(null);
   const pendingReturn = useRef(0);
   const initialTarget = useMemo(
     () => ({
@@ -61,20 +73,23 @@ export function Modal({
     if (!open) return;
     cancelAnimationFrame(pendingReturn.current);
     const active = document.activeElement;
-    const openedFrom =
+    if (panelRef.current?.contains(active)) return;
+    openedFrom.current =
       active instanceof HTMLElement && active !== document.body
         ? active
         : null;
-    return () => {
-      pendingReturn.current = requestAnimationFrame(() => {
-        const { returnFocus, fallbackFocus } = focusCallbacks.current;
-        pickConnected(
-          returnFocus ? returnFocus() : openedFrom,
-          fallbackFocus?.(),
-        )?.focus();
-      });
-    };
   }, [open]);
+
+  const restoreFocus = useCallback(() => {
+    cancelAnimationFrame(pendingReturn.current);
+    pendingReturn.current = requestAnimationFrame(() => {
+      const { returnFocus, fallbackFocus } = focusCallbacks.current;
+      pickConnected(
+        returnFocus ? returnFocus() : openedFrom.current,
+        fallbackFocus?.(),
+      )?.focus();
+    });
+  }, []);
 
   return (
     <Dialog
@@ -85,22 +100,27 @@ export function Modal({
       initialFocus={initialTarget}
       className="relative z-30"
     >
-      <div className="fixed inset-0 bg-black/50" aria-hidden="true" />
+      <UnmountSignal onUnmount={restoreFocus} />
+      <DialogBackdrop
+        transition
+        className="fixed inset-0 bg-black/50 transition-opacity duration-200 ease-out data-[closed]:opacity-0 data-[leave]:duration-150 data-[leave]:ease-in"
+      />
       <div className="fixed inset-0 overflow-y-auto">
         <div className="flex min-h-full items-center justify-center p-4">
-          <Dialog.Panel
+          <DialogPanel
             ref={panelRef}
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl dark:bg-gray-800 sm:p-6"
+            transition
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl transition duration-200 ease-out data-[closed]:scale-95 data-[closed]:opacity-0 data-[leave]:duration-150 data-[leave]:ease-in dark:bg-gray-800 sm:p-6"
             aria-busy={busy}
           >
             <div className="mb-5 flex items-start justify-between gap-3">
-              <Dialog.Title
+              <DialogTitle
                 ref={titleRef}
                 tabIndex={-1}
                 className="text-lg font-semibold"
               >
                 {title}
-              </Dialog.Title>
+              </DialogTitle>
               <button
                 type="button"
                 className="icon-button -mr-2 -mt-2"
@@ -112,7 +132,7 @@ export function Modal({
               </button>
             </div>
             {children}
-          </Dialog.Panel>
+          </DialogPanel>
         </div>
       </div>
     </Dialog>

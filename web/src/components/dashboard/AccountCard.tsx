@@ -1,7 +1,9 @@
-import { memo, useRef } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { Menu } from "@headlessui/react";
 import { useTranslation } from "react-i18next";
 import {
+  CheckIcon,
   DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
   ExclamationTriangleIcon,
@@ -18,6 +20,9 @@ import {
   otpRemainingSeconds,
   splitCode,
 } from "../../utils/otp-display";
+
+/** 复制成功后按钮显示对勾的时长，单位毫秒。 */
+const COPIED_MS = 1500;
 
 /** 验证码卡片的属性。 */
 interface AccountCardProps {
@@ -42,7 +47,11 @@ export const AccountCard = memo(function AccountCard({
   );
   const now = useOtpClock((state) => state.now);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const { seconds, token, visible } = codeView(
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const tokenRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  const { seconds, fraction, token, visible } = codeView(
     entry,
     unavailable,
     Math.max(now, monotonicNow()),
@@ -54,9 +63,29 @@ export const AccountCard = memo(function AccountCard({
     try {
       await copyCode(entry?.token || "");
       announce(t("dashboard.copiedAccount", { account: item.accountName }));
+      setCopied(true);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
     } catch {
       announce(t("dashboard.copyFailed"));
     }
+  };
+  const onBoxClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!visible) return;
+    if (event.target instanceof Element && event.target.closest("button"))
+      return;
+    const selection = window.getSelection();
+    const root = tokenRef.current;
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      selection.toString() &&
+      root &&
+      ((selection.anchorNode && root.contains(selection.anchorNode)) ||
+        (selection.focusNode && root.contains(selection.focusNode)))
+    )
+      return;
+    void copy();
   };
 
   return (
@@ -99,8 +128,12 @@ export const AccountCard = memo(function AccountCard({
           </Menu.Items>
         </Menu>
       </div>
-      <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
+      <div
+        className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-gray-50 p-3 dark:bg-gray-900 ${visible ? "cursor-pointer" : ""}`}
+        onClick={onBoxClick}
+      >
         <p
+          ref={tokenRef}
           className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-blue-700 dark:text-blue-300"}`}
           role={visible ? "img" : undefined}
           aria-label={visible ? token : undefined}
@@ -123,8 +156,24 @@ export const AccountCard = memo(function AccountCard({
             account: item.accountName,
           })}
         >
-          <DocumentDuplicateIcon className="h-5 w-5" aria-hidden="true" />
+          {copied ? (
+            <CheckIcon className="h-5 w-5" aria-hidden="true" />
+          ) : (
+            <DocumentDuplicateIcon className="h-5 w-5" aria-hidden="true" />
+          )}
         </button>
+        <div
+          className="absolute inset-x-0 bottom-0 h-[3px] bg-gray-200 dark:bg-gray-700"
+          aria-hidden="true"
+        >
+          {fraction > 0 && (
+            <div
+              key={token}
+              className={`h-full origin-left transition-transform duration-1000 ease-linear ${isExpiring(seconds) ? "bg-amber-800 dark:bg-amber-300" : "bg-blue-600 dark:bg-blue-400"}`}
+              style={{ transform: `scaleX(${fraction})` }}
+            />
+          )}
+        </div>
       </div>
       {unavailable ? (
         <p className="mt-3 flex items-start gap-1.5 text-sm font-medium text-amber-800 dark:text-amber-300">
