@@ -77,7 +77,7 @@ export function PlatformManager({
                 {t("common.edit")}
               </button>
               <button
-                className="btn-secondary text-red-700 dark:text-red-300"
+                className="btn-secondary text-danger-700 dark:text-danger-300"
                 onClick={() => onDelete(platform)}
                 aria-label={t("common.deleteNamed", { name: platform.name })}
               >

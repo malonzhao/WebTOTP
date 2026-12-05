@@ -12,6 +12,7 @@ import type { UserPlatformWithPlatform } from "../../types";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
 import { useOtpClock } from "../../stores/otp-clock.store";
 import { monotonicNow, wallNow } from "../../utils/clock";
+import { avatarColor, avatarInitial } from "../../utils/avatar";
 import { copyCode } from "../../utils/copy-code";
 import {
   codeView,
@@ -91,13 +92,21 @@ export const AccountCard = memo(function AccountCard({
   return (
     <article className="flex flex-col rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
       <div className="mb-4 flex flex-1 items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="break-words font-semibold">
-            {item.platform?.name || t("dashboard.unknownPlatform")}
-          </h3>
-          <p className="mt-1 break-all text-sm text-gray-600 dark:text-gray-300">
-            {item.accountName}
-          </p>
+        <div className="flex min-w-0 items-start gap-3">
+          <div
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg font-semibold ${avatarColor(item.platform?.name)}`}
+            aria-hidden="true"
+          >
+            {avatarInitial(item.platform?.name)}
+          </div>
+          <div className="min-w-0">
+            <h3 className="break-words font-semibold">
+              {item.platform?.name || t("dashboard.unknownPlatform")}
+            </h3>
+            <p className="mt-1 break-all text-sm text-gray-600 dark:text-gray-300">
+              {item.accountName}
+            </p>
+          </div>
         </div>
         <Menu as="div" className="relative shrink-0">
           <Menu.Button
@@ -113,7 +122,7 @@ export const AccountCard = memo(function AccountCard({
             <Menu.Item>
               {({ active }) => (
                 <button
-                  className={`menu-action text-red-700 dark:text-red-300 ${active ? "bg-red-50 dark:bg-red-950" : ""}`}
+                  className={`menu-action text-danger-700 dark:text-danger-300 ${active ? "bg-danger-50 dark:bg-danger-950" : ""}`}
                   onClick={() => onDelete(item, menuButtonRef.current)}
                 >
                   {t("dashboard.deleteBinding")}
@@ -134,7 +143,7 @@ export const AccountCard = memo(function AccountCard({
       >
         <p
           ref={tokenRef}
-          className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-blue-700 dark:text-blue-300"}`}
+          className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-primary-700 dark:text-primary-300"}`}
           role={visible ? "img" : undefined}
           aria-label={visible ? token : undefined}
         >
@@ -149,7 +158,7 @@ export const AccountCard = memo(function AccountCard({
         </p>
         <button
           type="button"
-          className="icon-button text-blue-700 dark:text-blue-300"
+          className="icon-button text-primary-700 dark:text-primary-300"
           disabled={!visible}
           onClick={() => void copy()}
           aria-label={t("dashboard.copyAccount", {
@@ -169,7 +178,7 @@ export const AccountCard = memo(function AccountCard({
           {fraction > 0 && (
             <div
               key={token}
-              className={`h-full origin-left transition-transform duration-1000 ease-linear ${isExpiring(seconds) ? "bg-amber-800 dark:bg-amber-300" : "bg-blue-600 dark:bg-blue-400"}`}
+              className={`h-full origin-left transition-transform duration-1000 ease-linear ${isExpiring(seconds) ? "bg-amber-800 dark:bg-amber-300" : "bg-primary-600 dark:bg-primary-400"}`}
               style={{ transform: `scaleX(${fraction})` }}
             />
           )}

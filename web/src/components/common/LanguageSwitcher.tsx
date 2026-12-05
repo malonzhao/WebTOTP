@@ -27,8 +27,8 @@ const languageOptions: LanguageOption[] = [
   },
 ];
 
-/** 语言下拉框的固定宽度类，避免切换语言时宽度变化。 */
-const languageSelectWidth = 'w-36';
+/** 语言下拉框在 sm 以下（仅图标）与 sm 及以上两个断点各自的固定宽度类，避免切换语言时宽度变化。 */
+const languageSelectWidth = 'w-11 sm:w-36';
 
 const LanguageSwitcher: React.FC = () => {
   const { i18n, t } = useTranslation();
@@ -46,21 +46,25 @@ const LanguageSwitcher: React.FC = () => {
         aria-label={t('language.switchLanguage')}
         value={currentLanguage}
         onChange={(e) => handleLanguageChange(e.target.value)}
-        className={`header-control appearance-none pl-9 pr-8 ${languageSelectWidth}`}
+        className={`header-control appearance-none pl-0 pr-0 text-transparent dark:text-transparent sm:pl-9 sm:pr-8 sm:text-gray-700 sm:dark:text-gray-100 ${languageSelectWidth}`}
       >
         {languageOptions.map((language) => (
-          <option key={language.code} value={language.code}>
+          <option
+            key={language.code}
+            value={language.code}
+            className="bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100"
+          >
             {language.nativeName}
           </option>
         ))}
       </select>
       <GlobeAltIcon
         aria-hidden="true"
-        className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-700 dark:text-gray-300"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 text-gray-700 sm:left-3 sm:translate-x-0 dark:text-gray-300"
       />
       <ChevronDownIcon
         aria-hidden="true"
-        className="pointer-events-none absolute right-2 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-700 dark:text-gray-300"
+        className="pointer-events-none absolute right-2 top-1/2 hidden sm:block h-5 w-5 -translate-y-1/2 text-gray-700 dark:text-gray-300"
       />
     </div>
   );
