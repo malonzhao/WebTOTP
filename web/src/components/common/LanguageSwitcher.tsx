@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { LANGUAGE_STORAGE_KEY } from '../../i18n/language';
 
 interface LanguageOption {
   code: string;
@@ -30,7 +31,7 @@ const LanguageSwitcher: React.FC = () => {
 
   const handleLanguageChange = (languageCode: string) => {
     void i18n.changeLanguage(languageCode);
-    localStorage.setItem('i18nextLng', languageCode);
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, languageCode);
   };
 
   const currentLanguage = i18n.language;

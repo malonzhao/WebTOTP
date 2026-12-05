@@ -627,3 +627,13 @@ test('a profile that fails to load in settings reports an error and loads after 
   assert.equal(store.getState().profileError, null);
   assert.equal(store.getState().profileLoading, false);
 });
+
+test('reopening the settings dialog clears a profile load error from the previous visit', async t => {
+  const env = environment(t, config => reject(config, 503));
+  signedIn(env);
+  const store = env.useAuthStore;
+  await store.getState().loadCurrentUser();
+  assert.equal(store.getState().profileError, 'Could not load your profile. Please try again.');
+  store.getState().resetSettingsDialog();
+  assert.equal(store.getState().profileError, null);
+});

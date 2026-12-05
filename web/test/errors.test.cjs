@@ -46,7 +46,7 @@ test('Errors are shown where they occur: a load-more error survives code refresh
   let codesFail = false;
   const service = {
     async findAll(page) {
-      if (page === 2 && pageTwoFails) throw httpError(503, env.i18n.t('errors.loadMoreFailed'));
+      if (page === 2 && pageTwoFails) throw httpError(503, 'Service unavailable');
       return { data: [{ id: `row-${page}` }], total: 2, hasMore: page === 1 };
     },
     async generateBatchOTP(ids) {

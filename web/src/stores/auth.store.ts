@@ -260,6 +260,7 @@ export const useAuthStore = create<AuthState>()(
       resetSettingsDialog: () => {
         settingsDialogVisit += 1;
         set({
+          profileError: null,
           updatePasswordError: null,
           currentPasswordError: null,
           updatePasswordSuccess: false,

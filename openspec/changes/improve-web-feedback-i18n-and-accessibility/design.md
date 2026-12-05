@@ -35,7 +35,7 @@ A new `describeApiError(operation, error)` returns an i18n key and parameters:
 - no response → `errors.networkError`;
 - 401 on login → the server's message, which is localized and now requested in the interface language;
 - 429 on login → `auth.tooManyAttempts` with the wait when `Retry-After` is valid, otherwise the server's localized message, as today;
-- other known `(operation, status)` pairs → a specific key, for example `('createPlatform', 409)` → `errors.platformExists`, `('deletePlatform', 409)` → `platforms.inUse`, and `('changePassword', 401)` → `errors.currentPasswordIncorrect`;
+- other known `(operation, status)` pairs → a specific key, for example `('createPlatform', 409)` → `errors.platformExists`, `('deletePlatform', 409)` → `platforms.inUse`, and `('changePassword', 401)` → the existing `auth.currentPasswordIncorrect`;
 - everything else → the operation's own failure key, reusing existing ones such as `errors.createPlatformFailed`, `errors.updatePasswordFailed`, and `auth.loginFailed`, with a new `errors.updateUsernameFailed` in place of the `'Username update failed'` literal. Operations form a closed TypeScript union, so each has a key.
 
 The mapper reads only the response status, the `Retry-After` header, and, for the two login cases, the server `message`; for every other case it ignores `message`, so a list is never shown. A 401 from refresh ends the session and is reported by decision 4, not by the mapper. Components call it instead of reading `message`. New keys are added in all three locales. The map lives next to the API services, so a new endpoint adds its cases in one place.
@@ -44,7 +44,7 @@ Alternative: localize all messages on the server. Rejected; the client knows the
 
 ### 2. One language source
 
-`i18n.on('languageChanged')` sets `document.documentElement.lang` and stores the language. The axios client reads `i18n.language` in its request interceptor and sets `Accept-Language`. Detection iterates `navigator.languages`, checking each tag: `zh-Hant*`, `zh-TW`, `zh-HK`, `zh-MO` → `zh-TW`; `zh*` → `zh-CN`; `en*` → `en`; the first match wins, defaulting to `en`. A saved choice still wins. Detection is a pure function of the saved choice and the language list, so the web tests call it directly; the `lang` test uses a minimal `document.documentElement` stub added to the harness.
+`i18n.on('languageChanged')` sets `document.documentElement.lang`; only an explicit choice in the language switcher is stored, so a detected language never becomes a saved choice. The axios client reads `i18n.language` in its request interceptor and sets `Accept-Language`. Detection iterates `navigator.languages`, checking each tag: `zh-Hant*`, `zh-TW`, `zh-HK`, `zh-MO` → `zh-TW`; `zh*` → `zh-CN`; `en*` → `en`; the first match wins, defaulting to `en`. A saved choice still wins. Detection is a pure function of the saved choice and the language list, so the web tests call it directly; the `lang` test uses a minimal `document.documentElement` stub added to the harness.
 
 ### 3. Locale hygiene enforced by a test
 

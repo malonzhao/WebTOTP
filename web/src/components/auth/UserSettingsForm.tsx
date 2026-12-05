@@ -78,7 +78,6 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     currentPassword: passwordErrors.currentPassword || currentPasswordError || undefined,
   }), [passwordErrors, currentPasswordError]);
 
-  /** 重试加载资料并保持键盘焦点在对话框内的处理函数。 */
   const retryProfile = async () => {
     if (profileLoading) return;
     await loadCurrentUser();

@@ -108,7 +108,7 @@ export default function Dashboard() {
   const deletePlatform = useCallback((platform: Platform) => {
     const active = document.activeElement;
     deleteFocus.current = {
-      trigger: active instanceof HTMLElement ? active : null,
+      trigger: active instanceof HTMLElement && active !== document.body ? active : null,
       fallback: () => managerTitleRef.current,
     };
     setDeleteTarget({ kind: "platform", platform });
