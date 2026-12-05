@@ -172,9 +172,12 @@ make dev
 
 `make deps` 通过 `npm --prefix web ci` 安装 Web 依赖，并下载 Go 模块。`make dev` 同时启动两个服务：Web 地址为 `http://localhost:5173`，API 地址为 `http://localhost:8080`。请打开 Web 地址，它会把 `/api` 请求转发给 API。首次启动会创建数据库和账号 `admin`。设置了 `.env` 中的 `ADMIN_PASSWORD` 时以它为密码；否则后端会在 `make dev` 的输出中记录一次生成的密码，详见上文 `ADMIN_PASSWORD`。
 
-后端从仓库根目录读取 `.env`，`make dev` 运行后端时的工作目录也是仓库根目录。因此相对路径的 `DATABASE_URL` 按仓库根目录解析，从旧目录结构的 `.env` 沿用过来的相对路径现在会指向另一个文件。Web 的可选配置放在 `web/.env`。
+后端从仓库根目录读取 `.env`，`make dev` 运行后端时的工作目录也是仓库根目录。因此相对路径的 `DATABASE_URL` 按仓库根目录解析，从旧目录结构的 `.env` 沿用过来的相对路径现在会指向另一个文件。Web 的可选配置放在 `web/.env`（见 `web/.env.example`），环境变量中设置的值优先于该文件：
 
-如果 8080 端口已被占用，在 `.env` 中设置 `PORT`，并用对应的目标地址启动，例如 `VITE_API_PROXY_TARGET=http://localhost:8081 make dev`。
+- `VITE_API_PROXY_TARGET`：开发服务器转发 `/api` 请求的 API 地址，默认为 `http://localhost:8080`。
+- `VITE_DEV_HOST`：开发服务器监听的网卡地址，默认为 `localhost`。设置 `VITE_DEV_HOST=0.0.0.0` 后，局域网中的其他设备可以通过本机 IP 地址打开 Web 地址，例如 `http://192.168.1.10:5173`。
+
+如果 8080 端口已被占用，在 `.env` 中设置 `PORT`，并让开发服务器指向对应的目标地址：在 `web/.env` 中设置 `VITE_API_PROXY_TARGET=http://localhost:8081`，或仅对单次运行使用 `VITE_API_PROXY_TARGET=http://localhost:8081 make dev`。
 
 `make build` 先构建 Web 应用，再生成 `bin/webtotp`，这是同时提供 API 和 Web 应用的单个可执行文件。
 

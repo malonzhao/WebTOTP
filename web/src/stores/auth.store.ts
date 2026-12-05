@@ -1,18 +1,55 @@
-import { AxiosHeaders } from 'axios';
+import { AxiosHeaders, type RawAxiosHeaders } from 'axios';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import i18n from '../i18n';
-import { authService, AuthService } from '../services/api/auth';
+import { authService, AuthService, type UpdatePasswordDto, type UpdateUsernameDto } from '../services/api/auth';
+import type { LoginDto } from '../services/api/dto/auth.dto';
 import { tokenSubject } from '../services/api/token-storage';
+import type { AuthTokens, User } from '../types';
+import { errorStatus, responseMessage } from '../utils/api-error';
 import { reportError } from '../utils/report-error';
 import { useUserPlatformsStore } from './user-platforms.store';
 
+/** 认证 store 的状态与操作。 */
+export interface AuthState {
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  error: string | null;
+  tokens: AuthTokens | null;
+  user: User | null;
+  unavailable: boolean;
+  updatePasswordLoading: boolean;
+  updatePasswordError: string | null;
+  currentPasswordError: string | null;
+  updatePasswordSuccess: boolean;
+  updateUsernameLoading: boolean;
+  updateUsernameError: string | null;
+  updateUsernameSuccess: boolean;
+  login: (credentials: LoginDto) => Promise<void>;
+  adoptTokens: (tokens: AuthTokens) => Promise<void>;
+  loadCurrentUser: () => Promise<void>;
+  logout: () => Promise<void>;
+  updatePassword: (updatePasswordDto: UpdatePasswordDto) => Promise<void>;
+  updateUsername: (updateUsernameDto: UpdateUsernameDto) => Promise<void>;
+  clearUpdatePasswordState: () => void;
+  clearUpdateUsernameState: () => void;
+  resetSettingsDialog: () => void;
+  handleTokenExpired: () => void;
+}
+
+/** 持久化到 localStorage 的认证状态子集。 */
+type PersistedAuthState = Pick<AuthState, 'tokens' | 'isAuthenticated'>;
+
+/** 请求错误中登录限流提示需要的响应部分。 */
+type ThrottledResponse = { status?: number; headers?: AxiosHeaders | RawAxiosHeaders };
+
 /** 把登录 429 响应的 Retry-After 转成本地化的等待提示，无有效整数秒时返回 null。 */
-const throttledLoginMessage = (error: any): string | null => {
-  if (error?.response?.status !== 429) {
+const throttledLoginMessage = (error: unknown): string | null => {
+  const response = (error as { response?: ThrottledResponse } | null)?.response;
+  if (response?.status !== 429) {
     return null;
   }
-  const retryAfter = String(AxiosHeaders.from(error.response.headers).get('Retry-After') ?? '').trim();
+  const retryAfter = String(AxiosHeaders.from(response.headers).get('Retry-After') ?? '').trim();
   const seconds = Number(retryAfter);
   if (!/^\d+$/.test(retryAfter) || !Number.isSafeInteger(seconds)) {
     return null;
@@ -23,9 +60,9 @@ const throttledLoginMessage = (error: any): string | null => {
   return i18n.t('auth.tooManyAttempts', { wait });
 };
 
-export const useAuthStore: any = create(
-  persist(
-    (set: any, get: any) => ({
+export const useAuthStore = create<AuthState>()(
+  persist<AuthState, [], [], PersistedAuthState>(
+    (set, get) => ({
       isAuthenticated: false,
       isLoading: false,
       error: null,
@@ -40,12 +77,12 @@ export const useAuthStore: any = create(
       updateUsernameError: null,
       updateUsernameSuccess: false,
 
-      login: async (credentials: any) => {
+      login: async (credentials) => {
         set({ isLoading: true, error: null });
         try {
           const tokens = await authService.login(credentials);
           AuthService.setTokens(tokens);
-          let user = null;
+          let user: User | null = null;
           try {
             user = await authService.getCurrentUser();
           } catch (error) {
@@ -62,17 +99,17 @@ export const useAuthStore: any = create(
             isAuthenticated: true,
             isLoading: false
           });
-        } catch (error: any) {
+        } catch (error) {
           reportError('Login failed', error);
           set({
-            error: throttledLoginMessage(error) ?? (error.response?.data?.message || 'Login failed'),
+            error: throttledLoginMessage(error) ?? responseMessage(error, 'Login failed'),
             isLoading: false
           });
           throw error;
         }
       },
 
-      adoptTokens: async (tokens: any) => {
+      adoptTokens: async (tokens) => {
         const previous = get().tokens?.accessToken;
         if (previous === tokens.accessToken) {
           return;
@@ -103,7 +140,7 @@ export const useAuthStore: any = create(
         try {
           const user = await authService.getCurrentUser();
           set({ user });
-        } catch (error: any) {
+        } catch (error) {
           reportError('Failed to load user data', error);
         }
       },
@@ -130,7 +167,7 @@ export const useAuthStore: any = create(
         }
       },
 
-      updatePassword: async (updatePasswordDto: any) => {
+      updatePassword: async (updatePasswordDto) => {
         if (get().updatePasswordLoading || get().updatePasswordSuccess) {
           return;
         }
@@ -150,21 +187,21 @@ export const useAuthStore: any = create(
             updatePasswordLoading: false,
             updatePasswordSuccess: visit === settingsDialogVisit,
           });
-        } catch (error: any) {
+        } catch (error) {
           set(visit !== settingsDialogVisit ? {
             updatePasswordLoading: false,
-          } : error?.response?.status === 401 ? {
+          } : errorStatus(error) === 401 ? {
             currentPasswordError: i18n.t('auth.currentPasswordIncorrect'),
             updatePasswordLoading: false,
           } : {
-            updatePasswordError: error.response?.data?.message || 'Password update failed',
+            updatePasswordError: responseMessage(error, 'Password update failed'),
             updatePasswordLoading: false,
           });
           throw error;
         }
       },
 
-      updateUsername: async (updateUsernameDto: any) => {
+      updateUsername: async (updateUsernameDto) => {
         if (get().updateUsernameLoading || get().updateUsernameSuccess) {
           return;
         }
@@ -189,10 +226,10 @@ export const useAuthStore: any = create(
               updateUsernameSuccess: visit === settingsDialogVisit,
             });
           }
-        } catch (error: any) {
+        } catch (error) {
           set({
             updateUsernameError: visit === settingsDialogVisit
-              ? error.response?.data?.message || 'Username update failed'
+              ? responseMessage(error, 'Username update failed')
               : null,
             updateUsernameLoading: false,
           });
@@ -234,7 +271,7 @@ export const useAuthStore: any = create(
     }),
     {
       name: 'auth-storage',
-      partialize: (state: any) => ({
+      partialize: (state) => ({
         tokens: state.tokens,
         isAuthenticated: state.isAuthenticated,
       }),

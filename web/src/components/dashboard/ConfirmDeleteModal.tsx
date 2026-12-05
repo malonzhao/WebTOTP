@@ -1,0 +1,107 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { Platform, UserPlatformWithPlatform } from "../../types";
+import { Modal } from "../common/Modal";
+import { useUserPlatformsStore } from "../../stores/user-platforms.store";
+import { isPlatformInUse, usePlatformsStore } from "../../stores/platforms.store";
+import { deleteErrorKey } from "../../utils/binding-form";
+
+/** 待确认删除的对象，可以是一个绑定或一个平台。 */
+export type DeleteTarget =
+  | { kind: "binding"; item: UserPlatformWithPlatform }
+  | { kind: "platform"; platform: Platform };
+
+/** 删除确认对话框的属性。 */
+interface ConfirmDeleteModalProps {
+  target: DeleteTarget | null;
+  onClose: () => void;
+  onDeleted: () => void;
+}
+
+/** 绑定与平台共用的删除确认对话框。 */
+export function ConfirmDeleteModal({
+  target,
+  onClose,
+  onDeleted,
+}: ConfirmDeleteModalProps) {
+  const { t } = useTranslation();
+  const deleteUserPlatform = useUserPlatformsStore(
+    (state) => state.deleteUserPlatform,
+  );
+  const clearOTPData = useUserPlatformsStore((state) => state.clearOTPData);
+  const loadUserPlatforms = useUserPlatformsStore(
+    (state) => state.loadUserPlatforms,
+  );
+  const deletePlatform = usePlatformsStore((state) => state.deletePlatform);
+  const [shownTarget, setShownTarget] = useState(target);
+  const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const binding = target?.kind === "binding";
+
+  if (target !== shownTarget) {
+    setShownTarget(target);
+    if (target) setFormError("");
+  }
+
+  const confirmDelete = async () => {
+    if (busy || !target) return;
+    setBusy(true);
+    setFormError("");
+    try {
+      if (target.kind === "binding") {
+        await deleteUserPlatform(target.item.id);
+        clearOTPData(target.item.id);
+        onClose();
+      } else {
+        await deletePlatform(target.platform.id);
+        onClose();
+        await loadUserPlatforms();
+      }
+      onDeleted();
+    } catch (error) {
+      setFormError(t(deleteErrorKey(target.kind, isPlatformInUse(error))));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={!!target}
+      title={t(binding ? "dashboard.deleteBinding" : "platforms.deletePlatform")}
+      onClose={onClose}
+      busy={busy}
+    >
+      <p className="mb-3 break-words font-medium">
+        {target?.kind === "binding"
+          ? `${target.item.platform?.name || ""} · ${target.item.accountName}`
+          : target?.platform.name}
+      </p>
+      <p className="text-sm text-gray-600 dark:text-gray-300">
+        {t(binding ? "dashboard.deleteWarning" : "platforms.deletePlatformConfirm")}
+      </p>
+      {formError && (
+        <p role="alert" className="error-message mt-3">
+          {formError}
+        </p>
+      )}
+      <div className="mt-6 flex justify-end gap-3">
+        <button
+          autoFocus
+          className="btn-secondary"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t("common.cancel")}
+        </button>
+        <button
+          className="btn-danger aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          aria-disabled={busy}
+          onClick={() => void confirmDelete()}
+        >
+          {t(busy ? "common.loading" : "common.delete")}
+        </button>
+      </div>
+    </Modal>
+  );
+}

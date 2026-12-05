@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth.store';
 import { FormErrors } from '../common/FormErrors';
 import { validateLogin } from '../../utils/validation';
-import { LoginDto } from '../../services/api/dto/auth.dto';
+import type { LoginDto } from '../../services/api/dto/auth.dto';
 
 export const LoginForm: React.FC = () => {
   const [formData, setFormData] = useState<LoginDto>({
@@ -18,7 +18,6 @@ export const LoginForm: React.FC = () => {
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
-    // Clear error when user starts typing
     if (errors[name as keyof LoginDto]) {
       setErrors(prev => ({ ...prev, [name]: undefined }));
     }
@@ -51,7 +50,7 @@ export const LoginForm: React.FC = () => {
         {t('auth.login')}
       </h3>
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
+      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4" noValidate>
         <FormErrors errors={errors} labels={{ username: t('auth.username'), password: t('auth.password') }} />
         <div>
           <label htmlFor="username" className="block text-sm font-medium text-gray-700 dark:text-gray-300">

@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { UserPlatformWithPlatform } from '../types';
-import { userPlatformsService, CreateUserPlatformDto, OTPResponse, BatchOTPResponse } from '../services/api/user-platforms';
+import { userPlatformsService, CreateUserPlatformDto, BatchOTPResponse } from '../services/api/user-platforms';
 import { apiErrorMessage } from '../utils/api-error';
 import { monotonicNow, wallNow } from '../utils/clock';
+import { otpRemainingMs, otpRemainingSeconds, type OTPEntry } from '../utils/otp-display';
 import i18n from '../i18n';
 
 /** 单次批量验证码请求最多包含的绑定数。 */
@@ -14,19 +15,7 @@ const FAILURE_BACKOFF_MS = 5000;
 /** 响应到达时验证码已过期的情况下，下一次自动请求前的等待时长（毫秒）。 */
 const EXPIRED_RESPONSE_BACKOFF_MS = 1000;
 
-/** 一个绑定已显示的验证码，localExpiresAt 与 wallExpiresAt 分别是单调时钟与墙钟上的过期时刻。 */
-export type OTPEntry = OTPResponse & { localExpiresAt: number; wallExpiresAt: number };
-
-/** 验证码在给定单调时钟与墙钟读数下的剩余毫秒数，取两个时钟中的较小值。 */
-export function otpRemainingMs(entry: OTPEntry | undefined, monotonic: number, wall: number): number {
-  if (!entry) return -Infinity;
-  return Math.min(entry.localExpiresAt - monotonic, entry.wallExpiresAt - wall);
-}
-
-/** 验证码在给定单调时钟与墙钟读数下剩余的整秒数，下限为 0。 */
-export function otpRemainingSeconds(entry: OTPEntry | undefined, monotonic: number, wall: number): number {
-  return Math.max(0, Math.ceil(otpRemainingMs(entry, monotonic, wall) / 1000));
-}
+export { otpRemainingMs, otpRemainingSeconds };
 
 /** refreshOTPs 的选项，force 为 true 时忽略失败后的退避。 */
 export interface RefreshOptions {

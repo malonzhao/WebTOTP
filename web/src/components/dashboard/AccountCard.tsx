@@ -1,0 +1,145 @@
+import { memo } from "react";
+import { Menu } from "@headlessui/react";
+import { useTranslation } from "react-i18next";
+import {
+  DocumentDuplicateIcon,
+  EllipsisHorizontalIcon,
+  ExclamationTriangleIcon,
+} from "@heroicons/react/24/outline";
+import type { UserPlatformWithPlatform } from "../../types";
+import { useUserPlatformsStore } from "../../stores/user-platforms.store";
+import { useOtpClock } from "../../stores/otp-clock.store";
+import { monotonicNow, wallNow } from "../../utils/clock";
+import { copyCode } from "../../utils/copy-code";
+import {
+  codeView,
+  countdownKey,
+  isExpiring,
+  otpRemainingSeconds,
+  splitCode,
+} from "../../utils/otp-display";
+
+/** 验证码卡片的属性。 */
+interface AccountCardProps {
+  item: UserPlatformWithPlatform;
+  announce: (message: string) => void;
+  onDelete: (item: UserPlatformWithPlatform) => void;
+}
+
+/** 单个绑定的验证码卡片，只订阅自己的验证码条目与倒计时时钟。 */
+export const AccountCard = memo(function AccountCard({
+  item,
+  announce,
+  onDelete,
+}: AccountCardProps) {
+  const { t, i18n } = useTranslation();
+  const entry = useUserPlatformsStore((state) => state.otpData.get(item.id));
+  const unavailable = useUserPlatformsStore((state) =>
+    state.undecryptable.has(item.id),
+  );
+  const refreshing = useUserPlatformsStore((state) =>
+    state.refreshingPlatforms.has(item.id),
+  );
+  const now = useOtpClock((state) => state.now);
+  const { seconds, token, visible } = codeView(
+    entry,
+    unavailable,
+    Math.max(now, monotonicNow()),
+    wallNow(),
+  );
+  const copy = async () => {
+    if (!otpRemainingSeconds(entry, Math.max(now, monotonicNow()), wallNow()))
+      return;
+    try {
+      await copyCode(entry?.token || "");
+      announce(t("dashboard.copiedAccount", { account: item.accountName }));
+    } catch {
+      announce(t("dashboard.copyFailed"));
+    }
+  };
+
+  return (
+    <article className="flex flex-col rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
+      <div className="mb-4 flex flex-1 items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="break-words font-semibold">
+            {item.platform?.name || t("dashboard.unknownPlatform")}
+          </h3>
+          <p className="mt-1 break-all text-sm text-gray-600 dark:text-gray-300">
+            {item.accountName}
+          </p>
+        </div>
+        <Menu as="div" className="relative shrink-0">
+          <Menu.Button
+            className="icon-button -mr-2 -mt-2"
+            aria-label={t("dashboard.accountActions", {
+              account: item.accountName,
+            })}
+          >
+            <EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />
+          </Menu.Button>
+          <Menu.Items className="absolute right-0 z-20 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-600 dark:bg-gray-800">
+            <Menu.Item>
+              {({ active }) => (
+                <button
+                  className={`menu-action text-red-700 dark:text-red-300 ${active ? "bg-red-50 dark:bg-red-950" : ""}`}
+                  onClick={() => onDelete(item)}
+                >
+                  {t("dashboard.deleteBinding")}
+                </button>
+              )}
+            </Menu.Item>
+            <p className="border-t border-gray-200 px-3 py-2 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-300">
+              {t("dashboard.boundAt")}:{" "}
+              {new Date(item.createdAt).toLocaleDateString(i18n.language)}
+            </p>
+          </Menu.Items>
+        </Menu>
+      </div>
+      <div className="flex items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 dark:bg-gray-900">
+        <p
+          className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-blue-700 dark:text-blue-300"}`}
+          role={visible ? "img" : undefined}
+          aria-label={visible ? token : undefined}
+        >
+          {visible && token ? (
+            <>
+              <span>{splitCode(token)[0]}</span>
+              <span className="ml-[0.35em]">{splitCode(token)[1]}</span>
+            </>
+          ) : (
+            "— — —"
+          )}
+        </p>
+        <button
+          type="button"
+          className="icon-button text-blue-700 dark:text-blue-300"
+          disabled={!visible}
+          onClick={() => void copy()}
+          aria-label={t("dashboard.copyAccount", {
+            account: item.accountName,
+          })}
+        >
+          <DocumentDuplicateIcon className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+      {unavailable ? (
+        <p className="mt-3 flex items-start gap-1.5 text-sm font-medium text-amber-800 dark:text-amber-300">
+          <ExclamationTriangleIcon
+            className="mt-0.5 h-4 w-4 shrink-0"
+            aria-hidden="true"
+          />
+          {t("dashboard.codeUndecryptable")}
+        </p>
+      ) : (
+        <p
+          className={`mt-3 text-sm tabular-nums ${isExpiring(seconds) ? "font-medium text-amber-800 dark:text-amber-300" : "text-gray-600 dark:text-gray-300"}`}
+        >
+          {seconds > 0
+            ? t(countdownKey(seconds, refreshing), { count: seconds })
+            : t(countdownKey(seconds, refreshing))}
+        </p>
+      )}
+    </article>
+  );
+});

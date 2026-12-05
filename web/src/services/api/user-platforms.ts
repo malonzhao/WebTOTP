@@ -44,10 +44,6 @@ export class UserPlatformsService {
   async generateBatchOTP(ids: string[]): Promise<BatchOTPResponse> {
     return apiClient.post('/user-platforms/otp/batch', { ids });
   }
-
-  async generateOTP(id: string): Promise<OTPResponse> {
-    return apiClient.post(`/user-platforms/${id}/otp`);
-  }
 }
 
 export const userPlatformsService = new UserPlatformsService();
