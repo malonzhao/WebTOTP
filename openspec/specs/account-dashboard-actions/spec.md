@@ -27,7 +27,7 @@ Activating the floating "Add account" button SHALL open the add-account dialog. 
 #### Scenario: Successful add keeps existing outcome
 - **GIVEN** the add-account dialog is open with a valid platform, account name, and secret
 - **WHEN** the user submits the form
-- **THEN** the dialog closes, the search query is cleared, the account list reloads, and the "Account added" notice is announced
+- **THEN** the dialog closes, the search query is cleared, the account list reloads, and the "Account added" notice is shown
 
 ### Requirement: Floating group is the only add-account entry point
 The dashboard SHALL NOT render an "Add account" button beside the page heading or inside the empty-account state. The empty-account state SHALL keep its title and hint text. The no-results state SHALL keep its "Clear search" button.
@@ -77,11 +77,11 @@ Activating "Refresh all codes" SHALL request code refresh, as one action, for ev
 - **THEN** no code is requested for that account until the account list reloads
 
 ### Requirement: Refresh button availability and busy state
-"Refresh all codes" SHALL be marked unavailable when no accounts are loaded. It SHALL show a busy indication while a refresh the user started is pending, and activation SHALL have no effect while it is unavailable or busy. In both states the button SHALL stay focusable and expose its unavailable state to assistive technology.
+"Refresh all codes" SHALL be shown as unavailable when no accounts are loaded. It SHALL show a busy indication while a refresh the user started is pending, and activation SHALL have no effect while it is unavailable or busy. In both states the button SHALL stay focusable.
 
 #### Scenario: No accounts loaded
 - **WHEN** no accounts are loaded, including while the first page is loading or after it failed to load
-- **THEN** "Refresh all codes" is announced as unavailable and activating it sends no request
+- **THEN** "Refresh all codes" is shown as unavailable and activating it sends no request
 
 #### Scenario: Busy while user-started refresh is pending
 - **GIVEN** the user activated "Refresh all codes" and the resulting request has not completed
@@ -97,7 +97,7 @@ Each account card SHALL keep its actions menu with "Delete binding" and the boun
 
 #### Scenario: Copy remains available on the card
 - **WHEN** the user activates a card's copy button while its code is valid
-- **THEN** the code is copied and the existing copied notice is announced
+- **THEN** the code is copied and the existing copied notice is shown
 
 ### Requirement: Automatic code refresh is independent of the floating group
 The dashboard SHALL keep refreshing expired codes automatically, including after the page becomes visible again, the browser comes back online, or the page is restored, without the user activating "Refresh all codes".
@@ -106,12 +106,12 @@ The dashboard SHALL keep refreshing expired codes automatically, including after
 - **WHEN** a displayed code reaches the end of its validity window while the page is visible
 - **THEN** a new code and countdown appear without any user action
 
-### Requirement: Accessible floating buttons
-Each floating button SHALL have an accessible name in the current interface language. The group SHALL have an accessible group label. Each button SHALL show a visible text tooltip with its name on pointer hover and on keyboard focus. The tooltip SHALL stay visible while the pointer is over it and SHALL be dismissible with Escape without moving focus. Both buttons SHALL be operable with Enter and Space.
+### Requirement: Floating button tooltips and keyboard
+Each floating button SHALL show a visible text tooltip with its name in the current interface language on pointer hover and on keyboard focus. The tooltip SHALL stay visible while the pointer is over it and SHALL be dismissible with Escape without moving focus. Both buttons SHALL be operable with Enter and Space.
 
-#### Scenario: Screen reader names follow the language
+#### Scenario: Tooltip follows the language
 - **WHEN** the interface language is switched between Simplified Chinese, Traditional Chinese, and English
-- **THEN** the group label and both button names are announced in the selected language
+- **THEN** both tooltips show their text in the selected language
 
 #### Scenario: Tooltip on keyboard focus
 - **WHEN** a keyboard user moves focus to a floating button
