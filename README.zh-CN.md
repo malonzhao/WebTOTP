@@ -204,14 +204,9 @@ go test -run '^$' -fuzz '^FuzzParseDotEnv$' -fuzztime 30s ./internal/config/
 
 ## 🤝 贡献
 
-更新本 README 时，请同步更新英文和简体中文两个版本。
+欢迎贡献！本地环境搭建、分支命名、检查项与 PR 流程请参阅 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)。
 
-欢迎贡献！请按以下步骤操作：
-1. Fork 本仓库
-2. 创建功能分支（`git checkout -b feat/amazing-feature`）
-3. 提交更改（`git commit -m 'feat: Add some AmazingFeature'`）
-4. 推送到分支（`git push origin feat/amazing-feature`）
-5. 发起 Pull Request
+更新本 README 时，请同步更新英文和简体中文两个版本。
 
 ## 📄 许可证
 

@@ -204,14 +204,9 @@ go test -run '^$' -fuzz '^FuzzParseDotEnv$' -fuzztime 30s ./internal/config/
 
 ## 🤝 Contributing
 
-When updating this README, update both the English and Simplified Chinese editions together.
+Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for the local setup, branch naming, checks, and pull request steps.
 
-Contributions are welcome! Please follow these steps:
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feat/amazing-feature`)
-3. Commit your changes (`git commit -m 'feat: Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feat/amazing-feature`)
-5. Open a Pull Request
+When updating this README, update both the English and Simplified Chinese editions together.
 
 ## 📄 License
 
