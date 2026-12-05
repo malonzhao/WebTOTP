@@ -31,6 +31,13 @@ These repository-wide rules apply to all agents and sessions working in this pro
 - If the PR head changes or intervening `main` changes can affect the result, revalidate the affected combination before merging. Prefer testing the prospective merge result in CI or an isolated checkout. After merging, verify the actual remote merge commit's applicable checks; hold dependent merges and publication if they fail.
 - An unresolved acceptance failure or known blocking regression prevents merging. An untested non-blocking scenario must be disclosed with the reason it is outside the required acceptance scope, rather than silently treated as validated.
 
+## Accessibility scope
+
+- The project does not support screen readers. Proposals, specs, implementation, and acceptance add no screen-reader-specific requirements, such as announcements, accessible-name wording, option language marking, or screen-reader checks.
+- Do not adopt screen-reader items from UI assessments, including `ui-ux-pro-max`.
+- Keep the existing ARIA attributes, `role` values, and `sr-only` text in the code; they also drive styles and browser automation. Do not remove them as part of this scope.
+- Keyboard operation, focus management, and contrast remain required, as does the keyboard validation for UI changes above.
+
 ## Temporary integration and regression recovery
 
 - When several requirements need joint validation, create a disposable branch named `test/integration-<purpose>` from the verified stable baseline and merge the selected requirement heads into it. Record those SHAs and test the combined behavior in an isolated environment.
