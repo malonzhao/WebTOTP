@@ -17,12 +17,12 @@
 ## 4. Dashboard structure
 
 - [x] 4.1 Extract `useOtpTicker`, including `refreshAll()` with its forced refresh and busy state, and the pure helpers, with `node --test` coverage for the helpers. Verify with `npm --prefix web test`.
-- [ ] 4.2 Extract `AccountCard`, `BindAccountModal`, `ConfirmDeleteModal`, `PlatformManager`, and `PlatformEditor` per design decision 5, with narrow selectors, keeping the floating action group's position and layering. Verify with React DevTools' highlight-updates option that only code cards re-render on a tick, that `Dashboard.tsx` is below 250 lines, and in the browser check of 5.2 that the group's keyboard order and layering are unchanged.
+- [x] 4.2 Extract `AccountCard`, `BindAccountModal`, `ConfirmDeleteModal`, `PlatformManager`, and `PlatformEditor` per design decision 5, with narrow selectors, keeping the floating action group's position and layering. Verify with React DevTools' highlight-updates option that only code cards re-render on a tick, that `Dashboard.tsx` is below 250 lines, and in the browser check of 5.2 that the group's keyboard order and layering are unchanged.
 
 ## 5. Integration checks
 
-- [ ] 5.1 Run `make lint`, `make test`, `make build`, and `openspec validate modernize-web-tooling-and-structure --strict` on the final local head. Verify that all pass and record the head SHA.
-- [ ] 5.2 Browser regression check against `bin/webtotp` in both themes and at 375 px and desktop widths, using the keyboard: sign-in, search, load more, add an account and refresh all codes from the floating group (including its tooltips, its keyboard position between the heading and the search field, and menus and dialogs layered above it), delete an account, inline and managed platform creation, rename and delete a platform, copy a code, change username and password, switch language, and sign out. Compare the computed styles of a secondary button (default, hover, and focus) and of the sign-in inputs with the base commit in both themes. Verify that each flow behaves and looks as on the base commit and record the observations.
+- [x] 5.1 Run `make lint`, `make test`, `make build`, and `openspec validate modernize-web-tooling-and-structure --strict` on the final local head. Verify that all pass and record the head SHA.
+- [x] 5.2 Browser regression check against `bin/webtotp` in both themes and at 375 px and desktop widths, using the keyboard: sign-in, search, load more, add an account and refresh all codes from the floating group (including its tooltips, its keyboard position between the heading and the search field, and menus and dialogs layered above it), delete an account, inline and managed platform creation, rename and delete a platform, copy a code, change username and password, switch language, and sign out. Compare the computed styles of a secondary button (default, hover, and focus) and of the sign-in inputs with the base commit in both themes. Verify that each flow behaves and looks as on the base commit and record the observations.
 
 ## Workflow follow-up
 
