@@ -1,0 +1,88 @@
+import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
+import type { Platform } from "../../types";
+import { Modal } from "../common/Modal";
+import { usePlatformsStore } from "../../stores/platforms.store";
+
+/** 平台管理对话框的属性。 */
+interface PlatformManagerProps {
+  open: boolean;
+  onClose: () => void;
+  onEdit: (platform?: Platform) => void;
+  onDelete: (platform: Platform) => void;
+}
+
+/** 平台管理对话框，列出平台并提供新建、改名与删除入口。 */
+export function PlatformManager({
+  open,
+  onClose,
+  onEdit,
+  onDelete,
+}: PlatformManagerProps) {
+  const { t } = useTranslation();
+  const { platforms, platformsLoading, platformLoadError, loadPlatforms } =
+    usePlatformsStore(
+      useShallow((state) => ({
+        platforms: state.platforms,
+        platformsLoading: state.isLoading,
+        platformLoadError: state.loadError,
+        loadPlatforms: state.loadPlatforms,
+      })),
+    );
+
+  return (
+    <Modal
+      open={open}
+      title={t("dashboard.platformManagement")}
+      onClose={onClose}
+    >
+      <button className="btn-primary mb-4" onClick={() => onEdit()}>
+        {t("platforms.addPlatform")}
+      </button>
+      {platformLoadError && (
+        <div role="alert" className="error-message">
+          {platformLoadError}
+          <button
+            type="button"
+            className="ml-2 min-h-11 underline"
+            onClick={() => void loadPlatforms()}
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      )}
+      {platformsLoading && <p role="status">{t("common.loading")}</p>}
+      <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+        {platforms.map((platform) => (
+          <li
+            key={platform.id}
+            className="flex flex-wrap items-center justify-between gap-2 py-3"
+          >
+            <span className="min-w-0 break-all font-medium">
+              {platform.name}
+            </span>
+            <div className="flex gap-2">
+              <button
+                className="btn-secondary"
+                onClick={() => onEdit(platform)}
+                aria-label={`${t("common.edit")} ${platform.name}`}
+              >
+                {t("common.edit")}
+              </button>
+              <button
+                className="icon-button text-red-700 dark:text-red-300"
+                onClick={() => onDelete(platform)}
+                aria-label={`${t("common.delete")} ${platform.name}`}
+              >
+                {t("common.delete")}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {!platforms.length && !platformsLoading && (
+        <p>{t("platforms.noPlatformData")}</p>
+      )}
+    </Modal>
+  );
+}

@@ -16,7 +16,7 @@
 
 ## 4. Dashboard structure
 
-- [ ] 4.1 Extract `useOtpTicker`, including `refreshAll()` with its forced refresh and busy state, and the pure helpers, with `node --test` coverage for the helpers. Verify with `npm --prefix web test`.
+- [x] 4.1 Extract `useOtpTicker`, including `refreshAll()` with its forced refresh and busy state, and the pure helpers, with `node --test` coverage for the helpers. Verify with `npm --prefix web test`.
 - [ ] 4.2 Extract `AccountCard`, `BindAccountModal`, `ConfirmDeleteModal`, `PlatformManager`, and `PlatformEditor` per design decision 5, with narrow selectors, keeping the floating action group's position and layering. Verify with React DevTools' highlight-updates option that only code cards re-render on a tick, that `Dashboard.tsx` is below 250 lines, and in the browser check of 5.2 that the group's keyboard order and layering are unchanged.
 
 ## 5. Integration checks

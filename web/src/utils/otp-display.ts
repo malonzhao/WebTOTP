@@ -1,0 +1,53 @@
+import type { OTPResponse } from '../services/api/user-platforms';
+
+/** 一个绑定已显示的验证码，localExpiresAt 与 wallExpiresAt 分别是单调时钟与墙钟上的过期时刻。 */
+export type OTPEntry = OTPResponse & { localExpiresAt: number; wallExpiresAt: number };
+
+/** 剩余秒数不超过该值时倒计时以即将过期样式显示。 */
+export const EXPIRING_SECONDS = 5;
+
+/** 验证码在给定单调时钟与墙钟读数下的剩余毫秒数，取两个时钟中的较小值。 */
+export function otpRemainingMs(entry: OTPEntry | undefined, monotonic: number, wall: number): number {
+  if (!entry) return -Infinity;
+  return Math.min(entry.localExpiresAt - monotonic, entry.wallExpiresAt - wall);
+}
+
+/** 验证码在给定单调时钟与墙钟读数下剩余的整秒数，下限为 0。 */
+export function otpRemainingSeconds(entry: OTPEntry | undefined, monotonic: number, wall: number): number {
+  return Math.max(0, Math.ceil(otpRemainingMs(entry, monotonic, wall) / 1000));
+}
+
+/** 卡片上验证码的显示状态，visible 为 true 时才展示并允许复制 token。 */
+export interface CodeView {
+  seconds: number;
+  token: string | undefined;
+  visible: boolean;
+}
+
+/** 根据验证码条目、不可解密标记与时钟读数计算卡片的显示状态。 */
+export function codeView(
+  entry: OTPEntry | undefined,
+  unavailable: boolean,
+  monotonic: number,
+  wall: number,
+): CodeView {
+  const seconds = unavailable ? 0 : otpRemainingSeconds(entry, monotonic, wall);
+  const token = unavailable ? undefined : entry?.token;
+  return { seconds, token, visible: !!(seconds && token) };
+}
+
+/** 把验证码拆成前三位与其余部分，用于分组显示。 */
+export function splitCode(token: string): [string, string] {
+  return [token.slice(0, 3), token.slice(3)];
+}
+
+/** 剩余秒数是否处于即将过期区间。 */
+export function isExpiring(seconds: number): boolean {
+  return seconds > 0 && seconds <= EXPIRING_SECONDS;
+}
+
+/** 倒计时文案对应的 i18n 键，过期后按是否正在刷新区分更新中与等待重试。 */
+export function countdownKey(seconds: number, refreshing: boolean): string {
+  if (seconds > 0) return isExpiring(seconds) ? 'dashboard.expiring' : 'dashboard.remaining';
+  return refreshing ? 'dashboard.updating' : 'dashboard.waitingRetry';
+}
