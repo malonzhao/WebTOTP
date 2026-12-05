@@ -32,6 +32,7 @@
   .icon-button { @apply inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-gray-700; }
   .menu-action { @apply flex min-h-11 w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm; }
   .btn-primary, .btn-danger { @apply min-h-11 rounded-lg disabled:cursor-not-allowed disabled:opacity-50; }
+  .header-control { @apply inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-gray-500 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-gray-400 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700 dark:focus-visible:ring-blue-400; }
   .btn-secondary { @apply min-h-11 rounded-lg border border-gray-300 bg-white px-4 py-2 font-medium text-gray-700 transition-colors duration-200 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-secondary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700; }
 }
 
@@ -41,6 +42,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
   outline-offset: 3px;
 }
 .dark button:focus-visible, .dark a:focus-visible, .dark [tabindex]:focus-visible { outline-color: #93c5fd; }
+.header-control:focus-visible, .dark .header-control:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

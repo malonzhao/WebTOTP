@@ -133,5 +133,11 @@
   },
   "language": {
     "switchLanguage": "Switch Language"
+  },
+  "theme": {
+    "label": "Theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
   }
 }

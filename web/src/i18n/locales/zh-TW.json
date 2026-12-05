@@ -132,5 +132,11 @@
   },
   "language": {
     "switchLanguage": "切換語言"
+  },
+  "theme": {
+    "label": "主題",
+    "system": "跟隨系統",
+    "light": "淺色",
+    "dark": "深色"
   }
 }
