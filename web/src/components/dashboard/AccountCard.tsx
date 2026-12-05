@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { Menu } from "@headlessui/react";
 import { useTranslation } from "react-i18next";
 import {
@@ -23,7 +23,7 @@ import {
 interface AccountCardProps {
   item: UserPlatformWithPlatform;
   announce: (message: string) => void;
-  onDelete: (item: UserPlatformWithPlatform) => void;
+  onDelete: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
 }
 
 /** 单个绑定的验证码卡片，只订阅自己的验证码条目与倒计时时钟。 */
@@ -41,6 +41,7 @@ export const AccountCard = memo(function AccountCard({
     state.refreshingPlatforms.has(item.id),
   );
   const now = useOtpClock((state) => state.now);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const { seconds, token, visible } = codeView(
     entry,
     unavailable,
@@ -71,6 +72,7 @@ export const AccountCard = memo(function AccountCard({
         </div>
         <Menu as="div" className="relative shrink-0">
           <Menu.Button
+            ref={menuButtonRef}
             className="icon-button -mr-2 -mt-2"
             aria-label={t("dashboard.accountActions", {
               account: item.accountName,
@@ -83,15 +85,16 @@ export const AccountCard = memo(function AccountCard({
               {({ active }) => (
                 <button
                   className={`menu-action text-red-700 dark:text-red-300 ${active ? "bg-red-50 dark:bg-red-950" : ""}`}
-                  onClick={() => onDelete(item)}
+                  onClick={() => onDelete(item, menuButtonRef.current)}
                 >
                   {t("dashboard.deleteBinding")}
                 </button>
               )}
             </Menu.Item>
             <p className="border-t border-gray-200 px-3 py-2 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-300">
-              {t("dashboard.boundAt")}:{" "}
-              {new Date(item.createdAt).toLocaleDateString(i18n.language)}
+              {t("dashboard.boundAt", {
+                date: new Date(item.createdAt).toLocaleDateString(i18n.language),
+              })}
             </p>
           </Menu.Items>
         </Menu>

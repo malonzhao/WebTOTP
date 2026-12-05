@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore, initializeAuthState } from './stores/auth.store';
-import { applyThemeClass } from './stores/theme.store';
+import { startThemeSync } from './theme';
 import Dashboard from './pages/Dashboard';
 import { LoginForm } from './components/auth/LoginForm';
 import LanguageSwitcher from './components/common/LanguageSwitcher';
@@ -17,7 +17,7 @@ function App() {
   const showUnavailable = !authInitializing && unavailable;
 
   useEffect(() => {
-    applyThemeClass();
+    const stopThemeSync = startThemeSync();
     initializeAuthState()
       .catch(e => {
         reportError('Failed to initialize authentication state', e);
@@ -25,6 +25,7 @@ function App() {
       .finally(() => {
         setAuthInitializing(false);
       });
+    return stopThemeSync;
   }, []);
 
   useEffect(() => {

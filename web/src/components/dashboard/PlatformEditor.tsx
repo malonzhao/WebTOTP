@@ -6,8 +6,7 @@ import { Modal } from "../common/Modal";
 import { FormErrors } from "../common/FormErrors";
 import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
-import { apiErrorMessage } from "../../utils/api-error";
-import { platformSaveErrorKey } from "../../utils/binding-form";
+import { describeApiError } from "../../services/api/errors";
 
 /** 正在编辑的平台，id 为空表示新建。 */
 export type PlatformDraft = { id?: Platform["id"]; name: string };
@@ -17,10 +16,16 @@ interface PlatformEditorProps {
   target: PlatformDraft | null;
   onClose: () => void;
   onSaved: () => void;
+  fallbackFocus?: () => HTMLElement | null;
 }
 
 /** 新建或重命名平台的对话框。 */
-export function PlatformEditor({ target, onClose, onSaved }: PlatformEditorProps) {
+export function PlatformEditor({
+  target,
+  onClose,
+  onSaved,
+  fallbackFocus,
+}: PlatformEditorProps) {
   const { t } = useTranslation();
   const createPlatform = usePlatformsStore((state) => state.createPlatform);
   const updatePlatform = usePlatformsStore((state) => state.updatePlatform);
@@ -58,9 +63,11 @@ export function PlatformEditor({ target, onClose, onSaved }: PlatformEditorProps
       void loadUserPlatforms();
       onSaved();
     } catch (error) {
-      setFormError(
-        apiErrorMessage(error, t(platformSaveErrorKey(!!target.id))),
+      const { key, params } = describeApiError(
+        target.id ? "updatePlatform" : "createPlatform",
+        error,
       );
+      setFormError(t(key, params));
     } finally {
       setBusy(false);
     }
@@ -72,6 +79,7 @@ export function PlatformEditor({ target, onClose, onSaved }: PlatformEditorProps
       title={t(target?.id ? "platforms.editPlatform" : "platforms.addPlatform")}
       onClose={onClose}
       busy={busy}
+      fallbackFocus={fallbackFocus}
     >
       <form onSubmit={(event) => void savePlatform(event)} className="space-y-4" noValidate>
         <FormErrors

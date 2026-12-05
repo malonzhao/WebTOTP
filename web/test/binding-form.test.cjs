@@ -46,12 +46,3 @@ test('a complete binding passes validation', t => {
   const errors = validateBinding({ platformId: 'p1', accountName: 'me@example.com', secret: 'jbsw y3dp-ehpk 3pxp' });
   assert.deepEqual({ ...errors }, {});
 });
-
-test('delete and save failures select the matching message', t => {
-  const { deleteErrorKey, platformSaveErrorKey } = load(t);
-  assert.equal(deleteErrorKey('binding', true), 'errors.deleteUserPlatformFailed');
-  assert.equal(deleteErrorKey('platform', true), 'platforms.inUse');
-  assert.equal(deleteErrorKey('platform', false), 'errors.deletePlatformFailed');
-  assert.equal(platformSaveErrorKey(true), 'errors.updatePlatformFailed');
-  assert.equal(platformSaveErrorKey(false), 'errors.createPlatformFailed');
-});

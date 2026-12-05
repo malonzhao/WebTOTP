@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuthStore } from "../../stores/auth.store";
 import LanguageSwitcher from "../common/LanguageSwitcher";
@@ -10,12 +11,14 @@ import { Modal } from "../common/Modal";
 interface DashboardHeaderProps {
   announce: (message: string) => void;
   onShowPlatformsManagement: () => void;
+  settingsButtonRef: RefObject<HTMLButtonElement | null>;
 }
 
 /** 仪表盘页头，包含应用名、语言切换、设置菜单及其打开的用户设置对话框。 */
 export function DashboardHeader({
   announce,
   onShowPlatformsManagement,
+  settingsButtonRef,
 }: DashboardHeaderProps) {
   const { t } = useTranslation();
   const resetSettingsDialog = useAuthStore(
@@ -40,6 +43,7 @@ export function DashboardHeader({
                 setSettingsOpen(true);
               }}
               onShowPlatformsManagement={onShowPlatformsManagement}
+              buttonRef={settingsButtonRef}
             />
           </div>
         </div>
@@ -48,6 +52,7 @@ export function DashboardHeader({
         open={settingsOpen}
         title={t("auth.userSettings")}
         onClose={() => setSettingsOpen(false)}
+        returnFocus={() => settingsButtonRef.current}
       >
         <UserSettingsForm onSuccess={settingsSuccess} />
       </Modal>

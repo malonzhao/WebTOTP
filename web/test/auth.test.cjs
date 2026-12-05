@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
-const { setup, settle, response, reject, signedIn } = require('./auth-harness.cjs');
+const { setup, createStorageArea, settle, response, reject, signedIn } = require('./auth-harness.cjs');
 
 function environment(t, adapter) {
   const env = setup(adapter);
@@ -158,7 +158,7 @@ test('a wrong current password is reported to the settings dialog and keeps the 
   signedIn(env);
   await assert.rejects(() => env.useAuthStore.getState().updatePassword({ currentPassword: 'wrong', newPassword: 'Newpass1!', confirmPassword: 'Newpass1!' }));
   const state = env.useAuthStore.getState();
-  assert.equal(state.currentPasswordError, 'Current password is incorrect');
+  assert.equal(state.currentPasswordError, 'Current password is incorrect.');
   assert.equal(state.updatePasswordError, null);
   assert.equal(state.isAuthenticated, true);
   assert.equal(env.storage.getItem('accessToken'), 'new-access');
@@ -270,7 +270,7 @@ test('a failed login logs only the method, path, and status', async t => {
   await assert.rejects(() => env.useAuthStore.getState().login({ username: 'admin', password: 'hunter2-secret' }));
   assert.equal(entries.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(entries[0])),
-    ['Login failed', { name: 'AxiosError', method: 'POST', path: '/auth/login', status: 401 }]);
+    ['Login request failed', { name: 'AxiosError', method: 'POST', path: '/auth/login', status: 401 }]);
   const logged = JSON.stringify(entries);
   for (const secret of ['hunter2-secret', 'stale-access-token', 'Bearer', 'Invalid credentials']) {
     assert.equal(logged.includes(secret), false, secret);
@@ -466,4 +466,174 @@ test('a request sent before the settings dialog was reopened shows no result in 
   assert.equal(state.updatePasswordLoading, false);
   assert.equal(state.tokens.refreshToken, 'new-refresh');
   assert.equal(env.storage.getItem('refreshToken'), 'new-refresh');
+});
+
+test('Ending a session is visible: a refresh rejected with 401 records the expired reason in the store and in storage', async t => {
+  const env = environment(t, async config => reject(config));
+  signedIn(env);
+  await assert.rejects(() => env.api.get('/user-platforms'));
+  assert.equal(env.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(env.useAuthStore.getState().endReason, 'expired');
+  assert.equal(env.storage.getItem('authEndReason'), 'expired');
+});
+
+test('a missing refresh token records the expired reason', async t => {
+  const env = environment(t, async config => reject(config));
+  signedIn(env);
+  env.storage.removeItem('refreshToken');
+  await assert.rejects(() => env.api.get('/user-platforms'), /No refresh token available/);
+  assert.equal(env.useAuthStore.getState().endReason, 'expired');
+  assert.equal(env.storage.getItem('authEndReason'), 'expired');
+});
+
+test('Ending a session is visible: signing out while the server is slow shows the login page at once and sends the stored refresh token', async t => {
+  const logouts = [];
+  let finish;
+  const env = environment(t, config => new Promise((resolve, fail) => {
+    logouts.push({ url: config.url, timeout: config.timeout, body: JSON.parse(config.data) });
+    finish = outcome => (outcome === 'fail' ? fail(new axios.AxiosError('timeout of 5000ms exceeded', 'ECONNABORTED', config, {})) : resolve(response(config, null)));
+  }));
+  signedIn(env);
+  const result = env.useAuthStore.getState().logout();
+  const state = env.useAuthStore.getState();
+  assert.equal(state.isAuthenticated, false);
+  assert.equal(state.tokens, null);
+  assert.equal(state.endReason, 'signedOut');
+  assert.equal(env.storage.getItem('accessToken'), null);
+  assert.equal(env.storage.getItem('refreshToken'), null);
+  assert.equal(env.storage.getItem('authEndReason'), 'signedOut');
+  assert.equal(JSON.parse(env.storage.getItem('auth-storage')).state.isAuthenticated, false);
+  await result;
+  await settle();
+  assert.deepEqual(logouts, [{ url: '/auth/logout', timeout: 5000, body: { refreshToken: 'old-refresh' } }]);
+  finish('fail');
+  await settle();
+  assert.equal(env.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(env.useAuthStore.getState().endReason, 'signedOut');
+  assert.equal(env.storage.getItem('accessToken'), null);
+  assert.equal(env.storage.getItem('refreshToken'), null);
+});
+
+test('a background logout rejected with 401 keeps the signed-out reason and sends no refresh', async t => {
+  const urls = [];
+  const env = environment(t, async config => { urls.push(config.url); return reject(config); });
+  signedIn(env);
+  await env.useAuthStore.getState().logout();
+  await settle();
+  assert.deepEqual(urls, ['/auth/logout']);
+  assert.equal(env.useAuthStore.getState().endReason, 'signedOut');
+  assert.equal(env.storage.getItem('authEndReason'), 'signedOut');
+  assert.equal(env.storage.getItem('accessToken'), null);
+  assert.equal(env.storage.getItem('refreshToken'), null);
+});
+
+test('a session restored after an earlier sign-out records expired when its refresh is rejected', async t => {
+  const env = environment(t, async config => reject(config));
+  env.storage.setItem('authEndReason', 'signedOut');
+  signedIn(env);
+  await assert.rejects(() => env.api.get('/user-platforms'));
+  assert.equal(env.useAuthStore.getState().endReason, 'expired');
+  assert.equal(env.storage.getItem('authEndReason'), 'expired');
+});
+
+test('restoring a stored session at startup clears a leftover end reason', async t => {
+  const env = environment(t, async config => response(config, { id: '1', username: 'admin' }));
+  env.storage.setItem('authEndReason', 'signedOut');
+  signedIn(env);
+  await env.initializeAuthState();
+  assert.equal(env.useAuthStore.getState().isAuthenticated, true);
+  assert.equal(env.useAuthStore.getState().endReason, null);
+  assert.equal(env.storage.getItem('authEndReason'), null);
+});
+
+test('a profile response from before a sign-out does not overwrite the next user or their pending load', async t => {
+  const pending = [];
+  let failProfile = false;
+  const env = environment(t, config => {
+    if (config.url === '/auth/login') return Promise.resolve(response(config, { accessToken: 'user2-access', refreshToken: 'user2-refresh' }));
+    if (config.url === '/auth/logout') return Promise.resolve(response(config, null));
+    if (failProfile) return Promise.resolve().then(() => reject(config, 503));
+    return new Promise(resolve => pending.push(user => resolve(response(config, user))));
+  });
+  signedIn(env);
+  const store = env.useAuthStore;
+  const stale = store.getState().loadCurrentUser();
+  while (pending.length < 1) await new Promise(resolve => setImmediate(resolve));
+  await store.getState().logout();
+  failProfile = true;
+  await store.getState().login({ username: 'user2', password: 'secret' });
+  failProfile = false;
+  assert.equal(store.getState().user, null);
+  const current = store.getState().loadCurrentUser();
+  while (pending.length < 2) await new Promise(resolve => setImmediate(resolve));
+  pending[0]({ id: '1', username: 'user1' });
+  await stale;
+  assert.equal(store.getState().user, null);
+  assert.equal(store.getState().profileLoading, true);
+  pending[1]({ id: '2', username: 'user2' });
+  await current;
+  assert.equal(store.getState().user.username, 'user2');
+  assert.equal(store.getState().profileLoading, false);
+  assert.equal(store.getState().profileError, null);
+});
+
+test('a successful login clears the recorded session end reason', async t => {
+  const env = environment(t, async config => {
+    if (config.url === '/auth/login') return response(config, { accessToken: 'access', refreshToken: 'refresh' });
+    return response(config, { id: '1', username: 'admin' });
+  });
+  env.storage.setItem('authEndReason', 'expired');
+  env.useAuthStore.setState({ endReason: 'expired' });
+  await env.useAuthStore.getState().login({ username: 'admin', password: 'secret' });
+  assert.equal(env.useAuthStore.getState().endReason, null);
+  assert.equal(env.storage.getItem('authEndReason'), null);
+});
+
+test('a reloaded page keeps the recorded end reason and a first visit has none', async t => {
+  const area = createStorageArea();
+  area.values.set('authEndReason', 'expired');
+  const reloaded = setup(async () => { throw new Error('Unexpected request'); }, {}, {}, { area });
+  t.after(() => reloaded.cleanup());
+  await reloaded.initializeAuthState();
+  assert.equal(reloaded.useAuthStore.getState().endReason, 'expired');
+  const fresh = environment(t, async () => { throw new Error('Unexpected request'); });
+  await fresh.initializeAuthState();
+  assert.equal(fresh.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(fresh.useAuthStore.getState().endReason, null);
+  assert.equal(fresh.storage.getItem('authEndReason'), null);
+});
+
+test('a profile that fails to load in settings reports an error and loads after a retry', async t => {
+  let down = true;
+  let release;
+  const env = environment(t, config => {
+    if (down) return reject(config, 503);
+    return new Promise(resolve => { release = () => resolve(response(config, { id: '1', username: 'admin' })); });
+  });
+  signedIn(env);
+  const store = env.useAuthStore;
+  await store.getState().loadCurrentUser();
+  assert.equal(store.getState().user, null);
+  assert.equal(store.getState().profileError, 'Could not load your profile. Please try again.');
+  assert.equal(store.getState().profileLoading, false);
+  down = false;
+  const retry = store.getState().loadCurrentUser();
+  assert.equal(store.getState().profileLoading, true);
+  assert.equal(store.getState().profileError, 'Could not load your profile. Please try again.');
+  while (!release) await new Promise(resolve => setImmediate(resolve));
+  release();
+  await retry;
+  assert.equal(store.getState().user.username, 'admin');
+  assert.equal(store.getState().profileError, null);
+  assert.equal(store.getState().profileLoading, false);
+});
+
+test('reopening the settings dialog clears a profile load error from the previous visit', async t => {
+  const env = environment(t, config => reject(config, 503));
+  signedIn(env);
+  const store = env.useAuthStore;
+  await store.getState().loadCurrentUser();
+  assert.equal(store.getState().profileError, 'Could not load your profile. Please try again.');
+  store.getState().resetSettingsDialog();
+  assert.equal(store.getState().profileError, null);
 });

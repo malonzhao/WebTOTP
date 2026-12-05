@@ -1,5 +1,5 @@
 import type { AuthTokens } from '../types';
-import { AUTH_GENERATION_KEY, readStoredTokens } from '../services/api/token-storage';
+import { AUTH_GENERATION_KEY, END_REASON_KEY, readEndReason, readStoredTokens } from '../services/api/token-storage';
 import { useAuthStore } from './auth.store';
 
 /** 订阅本标签页的令牌事件与其他标签页的令牌变化，把它们同步到认证 store，返回取消订阅函数。 */
@@ -15,17 +15,21 @@ export function registerAuthEvents(): () => void {
   };
   const synchronize = (event: Event) => {
     const { key } = event as StorageEvent;
-    if (key !== AUTH_GENERATION_KEY && key !== null) {
+    if (key !== AUTH_GENERATION_KEY && key !== END_REASON_KEY && key !== null) {
       return;
     }
     if (!useAuthStore.getState().isAuthenticated) {
+      useAuthStore.setState({ endReason: readEndReason() });
+      return;
+    }
+    if (key === END_REASON_KEY) {
       return;
     }
     const tokens = readStoredTokens();
     if (tokens) {
       void useAuthStore.getState().adoptTokens(tokens);
     } else {
-      useAuthStore.setState({ isAuthenticated: false, unavailable: false, tokens: null, user: null });
+      useAuthStore.getState().handleSessionEnded();
     }
   };
 

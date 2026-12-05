@@ -25,8 +25,8 @@ export class AuthService {
     return apiClient.post<AuthTokens>('/auth/login', loginDto);
   }
 
-  async logout(refreshToken: string): Promise<void> {
-    return apiClient.post<void>('/auth/logout', { refreshToken });
+  async logout(refreshToken: string, timeout?: number): Promise<void> {
+    return apiClient.post<void>('/auth/logout', { refreshToken }, { timeout });
   }
 
   async getCurrentUser(): Promise<User> {

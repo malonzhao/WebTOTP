@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { LANGUAGE_STORAGE_KEY } from '../../i18n/language';
 
 interface LanguageOption {
   code: string;
@@ -30,7 +31,7 @@ const LanguageSwitcher: React.FC = () => {
 
   const handleLanguageChange = (languageCode: string) => {
     void i18n.changeLanguage(languageCode);
-    localStorage.setItem('i18nextLng', languageCode);
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, languageCode);
   };
 
   const currentLanguage = i18n.language;
@@ -41,7 +42,7 @@ const LanguageSwitcher: React.FC = () => {
         aria-label={t('language.switchLanguage')}
         value={currentLanguage}
         onChange={(e) => handleLanguageChange(e.target.value)}
-        className="appearance-none bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md min-h-11 px-2 py-2 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:text-white"
+        className="appearance-none bg-white dark:bg-gray-800 border border-gray-500 dark:border-gray-400 rounded-md min-h-11 px-2 py-2 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:text-white"
       >
         {languageOptions.map((language) => (
           <option key={language.code} value={language.code}>

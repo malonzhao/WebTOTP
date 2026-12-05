@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { UserPlatformWithPlatform } from '../types';
 import { userPlatformsService, CreateUserPlatformDto, BatchOTPResponse } from '../services/api/user-platforms';
-import { apiErrorMessage } from '../utils/api-error';
+import { describeApiError, type ApiOperation } from '../services/api/errors';
 import { monotonicNow, wallNow } from '../utils/clock';
 import { otpRemainingMs, otpRemainingSeconds, type OTPEntry } from '../utils/otp-display';
 import i18n from '../i18n';
@@ -16,6 +16,12 @@ const FAILURE_BACKOFF_MS = 5000;
 const EXPIRED_RESPONSE_BACKOFF_MS = 1000;
 
 export { otpRemainingMs, otpRemainingSeconds };
+
+/** 按操作把 API 错误翻译为当前界面语言的提示。 */
+const apiErrorText = (operation: ApiOperation, error: unknown): string => {
+  const { key, params } = describeApiError(operation, error);
+  return i18n.t(key, params);
+};
 
 /** refreshOTPs 的选项，force 为 true 时忽略失败后的退避。 */
 export interface RefreshOptions {
@@ -128,7 +134,7 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       } catch (error) {
         if (request !== listRequest || session !== generation) return;
         set({
-          listError: apiErrorMessage(error, i18n.t('errors.loadUserPlatformsFailed')),
+          listError: apiErrorText('loadBindings', error),
           isLoading: false,
           hasMore: false,
           nextPage: null,
@@ -162,7 +168,7 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       } catch (error) {
         if (request !== listRequest || session !== generation) return;
         set({
-          loadMoreError: apiErrorMessage(error, i18n.t('errors.loadMoreFailed')),
+          loadMoreError: apiErrorText('loadMoreBindings', error),
           isLoadingMore: false,
         });
       }
@@ -220,7 +226,7 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
         } catch (error) {
           if (generation !== currentGeneration) return;
           retryAt = monotonicNow() + FAILURE_BACKOFF_MS;
-          set({ codesError: apiErrorMessage(error, i18n.t('errors.generateOTPFailed')) });
+          set({ codesError: apiErrorText('generateCodes', error) });
         } finally {
           if (generation === currentGeneration) set({ refreshingPlatforms: new Set() });
         }

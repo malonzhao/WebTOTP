@@ -6,7 +6,7 @@ import { Modal } from "../common/Modal";
 import { FormErrors } from "../common/FormErrors";
 import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
-import { apiErrorMessage } from "../../utils/api-error";
+import { describeApiError } from "../../services/api/errors";
 import { checkSecret } from "../../utils/secret";
 import {
   emptyBinding,
@@ -100,7 +100,8 @@ export function BindAccountModal({
       closeBinding();
       onAdded();
     } catch (error) {
-      setFormError(apiErrorMessage(error, t("errors.createUserPlatformFailed")));
+      const { key, params } = describeApiError("createBinding", error);
+      setFormError(t(key, params));
     } finally {
       setBusy(false);
     }
@@ -122,7 +123,8 @@ export function BindAccountModal({
       setShowInlinePlatform(false);
       setInlinePlatformName("");
     } catch (error) {
-      setInlineError(apiErrorMessage(error, t("errors.createPlatformFailed")));
+      const { key, params } = describeApiError("createPlatform", error);
+      setInlineError(t(key, params));
     } finally {
       setBusy(false);
     }
@@ -289,11 +291,13 @@ export function BindAccountModal({
             <button
               type="button"
               className="absolute inset-y-0 right-0 min-w-16 px-3 text-sm text-blue-700 dark:text-blue-300"
+              aria-label={t("auth.showField", { field: t("dashboard.otpSecret") })}
               aria-pressed={showSecret}
+              aria-controls="secret"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setShowSecret(!showSecret)}
             >
-              {t(showSecret ? "auth.hide" : "auth.show")}
+              {t("auth.show")}
             </button>
           </div>
           <p
