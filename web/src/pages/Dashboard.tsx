@@ -10,6 +10,7 @@ import type { Platform, UserPlatformWithPlatform } from "../types";
 import { useUserPlatformsStore } from "../stores/user-platforms.store";
 import { usePlatformsStore } from "../stores/platforms.store";
 import { FloatingActionButton } from "../components/common/FloatingActionButton";
+import { Toast } from "../components/common/Toast";
 import { DashboardHeader } from "../components/dashboard/DashboardHeader";
 import { ListAlerts } from "../components/dashboard/ListAlerts";
 import { LoadMoreSection } from "../components/dashboard/LoadMoreSection";
@@ -183,7 +184,7 @@ export default function Dashboard() {
           className="mb-1 text-sm text-gray-600 dark:text-gray-300"
           role="status"
         >
-          {isLoading
+          {!initialized
             ? t("common.loading")
             : t("dashboard.accountCount", { count: total })}
         </p>
@@ -191,16 +192,11 @@ export default function Dashboard() {
           refreshAll={refreshAll}
           manualRefreshPending={manualRefreshPending}
         />
+        <Toast message={notice} />
         <div
-          role="status"
-          aria-live="polite"
-          className="mb-4 h-6 truncate text-sm font-medium text-blue-800 dark:text-blue-200"
-          title={notice || undefined}
-        >
-          {notice}
-        </div>
-        <div
-          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          className={`mt-4 grid grid-cols-1 gap-4 transition-opacity sm:grid-cols-2 lg:grid-cols-3${
+            initialized && isLoading ? " opacity-60" : ""
+          }`}
           aria-busy={isLoading}
         >
           {!initialized &&

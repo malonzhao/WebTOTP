@@ -33,14 +33,17 @@ export function PlatformEditor({
     (state) => state.loadUserPlatforms,
   );
   const [shownTarget, setShownTarget] = useState(target);
+  const [lastTarget, setLastTarget] = useState(target);
   const [name, setName] = useState(target?.name ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const displayTarget = target ?? lastTarget;
 
   if (target !== shownTarget) {
     setShownTarget(target);
     if (target) {
+      setLastTarget(target);
       setName(target.name);
       setErrors({});
       setFormError("");
@@ -76,7 +79,7 @@ export function PlatformEditor({
   return (
     <Modal
       open={!!target}
-      title={t(target?.id ? "platforms.editPlatform" : "platforms.addPlatform")}
+      title={t(displayTarget?.id ? "platforms.editPlatform" : "platforms.addPlatform")}
       onClose={onClose}
       busy={busy}
       fallbackFocus={fallbackFocus}
@@ -97,7 +100,7 @@ export function PlatformEditor({
         <input
           id="platformName"
           className="field"
-          value={target ? name : ""}
+          value={name}
           onChange={(e) => setName(e.target.value)}
           aria-invalid={!!errors.platformName}
           aria-describedby={

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { Modal } from "../common/Modal";
 import { FormErrors } from "../common/FormErrors";
+import { VisibilityToggle } from "../common/VisibilityToggle";
 import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
 import { describeApiError } from "../../services/api/errors";
@@ -270,7 +271,7 @@ export function BindAccountModal({
             <input
               id="secret"
               name="totp-secret"
-              className={`field pr-20 ${showSecret ? "font-mono" : "[-webkit-text-security:disc]"}`}
+              className={`field pr-12 ${showSecret ? "font-mono" : "[-webkit-text-security:disc]"}`}
               type="text"
               autoComplete="off"
               spellCheck={false}
@@ -288,17 +289,13 @@ export function BindAccountModal({
               aria-invalid={!!secretError}
               aria-describedby={`secret-hint${secretError ? " secret-error" : ""}`}
             />
-            <button
-              type="button"
-              className="absolute inset-y-0 right-0 min-w-16 px-3 text-sm text-blue-700 dark:text-blue-300"
-              aria-label={t("auth.showField", { field: t("dashboard.otpSecret") })}
-              aria-pressed={showSecret}
-              aria-controls="secret"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setShowSecret(!showSecret)}
-            >
-              {t("auth.show")}
-            </button>
+            <VisibilityToggle
+              shown={showSecret}
+              onToggle={() => setShowSecret(!showSecret)}
+              field={t("dashboard.otpSecret")}
+              controls="secret"
+              keepFieldFocus
+            />
           </div>
           <p
             id="secret-hint"

@@ -29,14 +29,36 @@ test('a missing entry has no remaining time', t => {
 
 test('a valid code is visible with its token and remaining seconds', t => {
   const { codeView } = load(t);
-  assert.deepEqual({ ...codeView(entry(30000, 30000), false, 1000, 1000) }, { seconds: 29, token: '123456', visible: true });
+  assert.deepEqual({ ...codeView(entry(30000, 30000), false, 1000, 1000) }, { seconds: 29, fraction: 29 / 30, token: '123456', visible: true });
 });
 
 test('an expired, missing, or undecryptable code is hidden', t => {
   const { codeView } = load(t);
-  assert.deepEqual({ ...codeView(entry(1000, 1000), false, 2000, 2000) }, { seconds: 0, token: '123456', visible: false });
-  assert.deepEqual({ ...codeView(undefined, false, 0, 0) }, { seconds: 0, token: undefined, visible: false });
-  assert.deepEqual({ ...codeView(entry(30000, 30000), true, 0, 0) }, { seconds: 0, token: undefined, visible: false });
+  assert.deepEqual({ ...codeView(entry(1000, 1000), false, 2000, 2000) }, { seconds: 0, fraction: 0, token: '123456', visible: false });
+  assert.deepEqual({ ...codeView(undefined, false, 0, 0) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
+  assert.deepEqual({ ...codeView(entry(30000, 30000), true, 0, 0) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
+});
+
+test('the remaining fraction is the share of the period left, clamped to 0..1', t => {
+  const { otpRemainingFraction } = load(t);
+  assert.equal(otpRemainingFraction(entry(30000, 30000), 15000, 15000), 0.5);
+  assert.equal(otpRemainingFraction(entry(30000, 30000), 0, 0), 1);
+  assert.equal(otpRemainingFraction(entry(31000, 31000), 0, 0), 1);
+  assert.equal(otpRemainingFraction(entry(1000, 1000), 2000, 2000), 0);
+  assert.equal(otpRemainingFraction(entry(50000, 10000), 0, 7000), 0.1);
+  assert.equal(otpRemainingFraction(entry(60000, 60000), 0, 0, 60000), 1);
+  assert.equal(otpRemainingFraction(entry(30000, 30000), 15000, 15000, 60000), 0.25);
+});
+
+test('a missing entry has no remaining fraction', t => {
+  const { otpRemainingFraction } = load(t);
+  assert.equal(otpRemainingFraction(undefined, 0, 0), 0);
+});
+
+test('an undecryptable code has no fraction even while its entry is unexpired', t => {
+  const { codeView } = load(t);
+  assert.equal(codeView(entry(30000, 30000), true, 0, 0).fraction, 0);
+  assert.equal(codeView(entry(30000, 30000), false, 0, 0).fraction, 1);
 });
 
 test('codes are split after the third digit', t => {
