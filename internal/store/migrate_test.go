@@ -44,7 +44,7 @@ func schemaEntries(t *testing.T, db *DB) map[string]sql.NullString {
 
 func TestPrepareEmptyDatabaseMatchesLegacySchemaAndSeeds(t *testing.T) {
 	clock := &fakeClock{now: time.UnixMilli(1763629534111)}
-	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), clock)
+	db := openTest(t, filepath.Join(t.TempDir(), "data.db"), clock)
 	ctx := context.Background()
 	if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash, AdminPassword: testAdminPassword}); err != nil {
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func TestPrepareIsIdempotent(t *testing.T) {
 }
 
 func TestPrepareRequiresHashForSeeding(t *testing.T) {
-	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 	if err := db.Prepare(context.Background(), PrepareOptions{}); err == nil {
 		t.Fatal("expected an error without HashPassword")
 	}
@@ -325,7 +325,7 @@ func TestPrepareRequiresHashForSeeding(t *testing.T) {
 }
 
 func TestPrepareRollsBackOnHashFailure(t *testing.T) {
-	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 	boom := errors.New("boom")
 	err := db.Prepare(context.Background(), PrepareOptions{HashPassword: func(string) (string, error) { return "", boom }})
 	if !errors.Is(err, boom) {
@@ -355,7 +355,7 @@ func adminPasswordHash(t *testing.T, db *DB) string {
 func TestPrepareSeedsAdminFromAdminPassword(t *testing.T) {
 	for _, password := range []string{testAdminPassword, "十二个字符的管理员密码测试"} {
 		t.Run(password, func(t *testing.T) {
-			db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+			db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 			generated := 0
 			err := db.Prepare(context.Background(), PrepareOptions{
 				HashPassword:             fakeHash,
@@ -380,7 +380,7 @@ func TestPrepareSeedsAdminFromAdminPassword(t *testing.T) {
 
 // TestPrepareGeneratesAdminPasswordOnce 对应首次初始化场景 “Empty data volume without an administrator password”：生成的密码只报告一次且不是 admin123。
 func TestPrepareGeneratesAdminPasswordOnce(t *testing.T) {
-	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 	var reported []string
 	opts := PrepareOptions{
 		HashPassword:             fakeHash,
@@ -411,7 +411,7 @@ func TestPrepareGeneratesAdminPasswordOnce(t *testing.T) {
 func TestPrepareRejectsShortAdminPassword(t *testing.T) {
 	for i, password := range []string{"admin123", "elevenchars", "密码密码密码密码密码密"} {
 		t.Run(fmt.Sprintf("case %d", i), func(t *testing.T) {
-			db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+			db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 			hashed := false
 			err := db.Prepare(context.Background(), PrepareOptions{
 				HashPassword:  func(p string) (string, error) { hashed = true; return fakeHash(p) },
@@ -464,7 +464,7 @@ func TestPrepareIgnoresAdminPasswordOnInitializedDatabase(t *testing.T) {
 }
 
 func TestPrepareDoesNotReportPasswordWhenRolledBack(t *testing.T) {
-	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 	boom := errors.New("boom")
 	reported := 0
 	err := db.Prepare(context.Background(), PrepareOptions{
@@ -481,7 +481,7 @@ func TestPrepareDoesNotReportPasswordWhenRolledBack(t *testing.T) {
 
 func TestInitialized(t *testing.T) {
 	ctx := context.Background()
-	db := openTest(t, filepath.Join(t.TempDir(), "otp.db"), nil)
+	db := openTest(t, filepath.Join(t.TempDir(), "data.db"), nil)
 	if ok, err := db.Initialized(ctx); err != nil || ok {
 		t.Fatalf("empty database Initialized = %v, %v; want false", ok, err)
 	}

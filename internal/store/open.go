@@ -35,7 +35,7 @@ type Options struct {
 	Logger *slog.Logger
 }
 
-// ResolveDatabasePath 把 DATABASE_URL 解析成绝对文件路径，空串时使用 homeDir 返回目录下的 .otp/otp.db。
+// ResolveDatabasePath 把 DATABASE_URL 解析成绝对文件路径，空串时使用 homeDir 返回目录下的 .WebTOTP/data.db。
 func ResolveDatabasePath(databaseURL string, homeDir func() (string, error)) (string, error) {
 	raw := strings.TrimPrefix(databaseURL, "file:")
 	if i := strings.IndexByte(raw, '?'); i >= 0 {
@@ -52,7 +52,7 @@ func ResolveDatabasePath(databaseURL string, homeDir func() (string, error)) (st
 		if home == "" {
 			return "", errors.New("resolve default database path: home directory is empty")
 		}
-		raw = filepath.Join(home, ".otp", "otp.db")
+		raw = filepath.Join(home, ".WebTOTP", "data.db")
 	}
 	abs, err := filepath.Abs(raw)
 	if err != nil {

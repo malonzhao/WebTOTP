@@ -300,14 +300,14 @@ func TestParseOptionalVariables(t *testing.T) {
 		t.Fatalf("DefaultFrontendURL = %q", DefaultFrontendURL)
 	}
 	cfg, err = Parse(mapLookup(baseEnv(map[string]*string{
-		"DATABASE_URL": ptr("file:/root/.otp/otp.db"),
+		"DATABASE_URL": ptr("file:/root/.WebTOTP/data.db"),
 		"WEB_DIR":      ptr("/srv/web"),
 		"FRONTEND_URL": ptr("https://totp.example.com"),
 	})))
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-	if cfg.DatabaseURL != "file:/root/.otp/otp.db" || cfg.WebDir != "/srv/web" || cfg.FrontendURL != "https://totp.example.com" {
+	if cfg.DatabaseURL != "file:/root/.WebTOTP/data.db" || cfg.WebDir != "/srv/web" || cfg.FrontendURL != "https://totp.example.com" {
 		t.Fatalf("configured values = %+v", cfg)
 	}
 }
@@ -377,13 +377,13 @@ func TestLoadDotEnvScenarios(t *testing.T) {
 			"ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz123456",
 			"JWT_SECRET=webtotp_secret_key",
 			"JWT_EXPIRES_IN=1800s",
-			"DATABASE_URL=file:${HOME}/.otp/otp.db",
+			"DATABASE_URL=file:${HOME}/.WebTOTP/data.db",
 		}, "\n"))
 		cfg, err := Load(dir, mapLookup(map[string]string{"HOME": "/home/tester"}))
 		if err != nil {
 			t.Fatalf("Load error: %v", err)
 		}
-		if cfg.DatabaseURL != "file:/home/tester/.otp/otp.db" {
+		if cfg.DatabaseURL != "file:/home/tester/.WebTOTP/data.db" {
 			t.Fatalf("DatabaseURL = %q", cfg.DatabaseURL)
 		}
 		if string(cfg.EncryptionKey) != "abcdefghijklmnopqrstuvwxyz123456" || cfg.AccessTokenTTL != 1800*time.Second {

@@ -120,7 +120,7 @@ func TestRewriteBindingSecretsUninitialized(t *testing.T) {
 // TestOpenExistingMissingFile 验证文件不存在时返回 ErrDatabaseNotFound 且不创建文件或目录。
 func TestOpenExistingMissingFile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "absent")
-	path := filepath.Join(dir, "otp.db")
+	path := filepath.Join(dir, "data.db")
 	_, err := OpenExisting(context.Background(), path, Options{})
 	if !errors.Is(err, ErrDatabaseNotFound) {
 		t.Fatalf("OpenExisting error = %v, want ErrDatabaseNotFound", err)

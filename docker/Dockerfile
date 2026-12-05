@@ -11,10 +11,10 @@ RUN npm run build
 FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG GOPROXY=https://proxy.golang.org,direct
 WORKDIR /src
-RUN mkdir -p /rootfs/root/.otp \
+RUN mkdir -p /rootfs/root/.WebTOTP \
     && chmod 0711 /rootfs/root \
-    && chmod 0700 /rootfs/root/.otp \
-    && chown 65532:65532 /rootfs/root/.otp
+    && chmod 0700 /rootfs/root/.WebTOTP \
+    && chown 65532:65532 /rootfs/root/.WebTOTP
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd cmd
@@ -28,7 +28,7 @@ FROM gcr.io/distroless/static-debian12:latest@sha256:d75cdd72874d4790092fcb1b058
 COPY --from=build /out/webtotp /usr/local/bin/webtotp
 COPY --from=build /rootfs/ /
 ENV HOME=/root
-ENV DATABASE_URL=file:/root/.otp/otp.db
+ENV DATABASE_URL=file:/root/.WebTOTP/data.db
 ENV JWT_EXPIRES_IN=1800s
 ENV WEBTOTP_RUN_AS=65532:65532
 EXPOSE 8080

@@ -123,7 +123,7 @@ func startInProcess(t *testing.T, listener net.Listener, timeout time.Duration) 
 	}
 	workDir := emptyWorkDir(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &inProcessServer{dbPath: filepath.Join(root, "data", "otp.db"), log: &syncBuffer{}, cancel: cancel, exited: make(chan struct{})}
+	s := &inProcessServer{dbPath: filepath.Join(root, "data", "data.db"), log: &syncBuffer{}, cancel: cancel, exited: make(chan struct{})}
 	hooks := serverHooks{listener: listener, shutdownTimeout: timeout}
 	go func() {
 		s.code = runWithHooks(ctx, nil, lookup, workDir, s.log, s.log, hooks)

@@ -43,12 +43,12 @@ func TestResolveDatabasePath(t *testing.T) {
 		url  string
 		want string
 	}{
-		{"file:/root/.otp/otp.db", "/root/.otp/otp.db"},
-		{"", "/root/.otp/otp.db"},
-		{"file:", "/root/.otp/otp.db"},
-		{"file:/data/otp.db?connection_limit=1&socket_timeout=10", "/data/otp.db"},
-		{"/data/otp.db", "/data/otp.db"},
-		{"/data/otp.db?mode=rwc", "/data/otp.db"},
+		{"file:/root/.WebTOTP/data.db", "/root/.WebTOTP/data.db"},
+		{"", "/root/.WebTOTP/data.db"},
+		{"file:", "/root/.WebTOTP/data.db"},
+		{"file:/data/data.db?connection_limit=1&socket_timeout=10", "/data/data.db"},
+		{"/data/data.db", "/data/data.db"},
+		{"/data/data.db?mode=rwc", "/data/data.db"},
 		{"file:./dev.db", filepath.Join(cwd, "dev.db")},
 		{"dev.db", filepath.Join(cwd, "dev.db")},
 		{"file:/data/../data/a b#c.db", "/data/a b#c.db"},
@@ -81,13 +81,13 @@ func TestResolveDatabasePathDefaultsToHOME(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "/root/.otp/otp.db" {
+	if got != "/root/.WebTOTP/data.db" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestOpenCreatesParentDirectoriesAndEnablesForeignKeys(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "nested", "deeper", "otp.db")
+	path := filepath.Join(t.TempDir(), "nested", "deeper", "data.db")
 	db := openTest(t, path, nil)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("database file not created: %v", err)
@@ -145,8 +145,8 @@ func TestOpenUnwritableLocationNamesPath(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(readonly, 0o755) })
 
 	for _, path := range []string{
-		filepath.Join(readonly, "sub", "otp.db"),
-		filepath.Join(readonly, "otp.db"),
+		filepath.Join(readonly, "sub", "data.db"),
+		filepath.Join(readonly, "data.db"),
 	} {
 		db, err := Open(context.Background(), path, Options{})
 		if err == nil {

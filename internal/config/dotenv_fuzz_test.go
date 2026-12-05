@@ -25,7 +25,7 @@ type dotEnvFuzzSeed struct {
 // dotEnvFuzzSeeds 是 FuzzParseDotEnv 的种子语料，输入与期望取自 dotenv_test.go 的示例测试。
 var dotEnvFuzzSeeds = []dotEnvFuzzSeed{
 	{content: `A=pa\$word` + "\n" + `B=pa\\$word` + "\n" + `C=\${HOME}/x` + "\n" + `D=\${unclosed` + "\n" + `E=\$` + "\n", want: map[string]string{"A": `pa\$word`, "B": `pa\\$word`, "C": "${HOME}/x", "D": `\${unclosed`, "E": `\$`}},
-	{content: "A=`file:/data/otp.db`\nB=`it's \"quoted\" # kept` # comment\nC=`${HOME}/x`\n", want: map[string]string{"A": "file:/data/otp.db", "B": `it's "quoted" # kept`, "C": "/home/tester/x"}},
+	{content: "A=`file:/data/data.db`\nB=`it's \"quoted\" # kept` # comment\nC=`${HOME}/x`\n", want: map[string]string{"A": "file:/data/data.db", "B": `it's "quoted" # kept`, "C": "/home/tester/x"}},
 	{content: "A=1\nB=two words\n", want: map[string]string{"A": "1", "B": "two words"}},
 	{content: "# comment\n\n   \n  # indented comment\nA=1\n\t\nB=2", want: map[string]string{"A": "1", "B": "2"}},
 	{content: "A=value # trailing comment\nB=x#y\n", want: map[string]string{"A": "value", "B": "x"}},
@@ -40,7 +40,7 @@ var dotEnvFuzzSeeds = []dotEnvFuzzSeed{
 	{content: "A=${HOME}/data\nB=${SHELL}${HOME}\n", want: map[string]string{"A": "/home/tester/data", "B": "/bin/sh/home/tester"}},
 	{content: "BASE=/srv\nDIR=${BASE}/otp\nNESTED=\"${DIR}/db\"\n", want: map[string]string{"BASE": "/srv", "DIR": "/srv/otp", "NESTED": "/srv/otp/db"}},
 	{content: "HOME=/ignored\nA=${HOME}\n", want: map[string]string{"HOME": "/ignored", "A": "/home/tester"}},
-	{content: "A=${LATER}x\nLATER=1\nDATABASE_URL=file:${DATA_DIR}/otp.db\nDATA_DIR=/data\n", want: map[string]string{"A": "1x", "LATER": "1", "DATABASE_URL": "file:/data/otp.db", "DATA_DIR": "/data"}},
+	{content: "A=${LATER}x\nLATER=1\nDATABASE_URL=file:${DATA_DIR}/data.db\nDATA_DIR=/data\n", want: map[string]string{"A": "1x", "LATER": "1", "DATABASE_URL": "file:/data/data.db", "DATA_DIR": "/data"}},
 	{content: "URL=\"${DIR}/db\"\nDIR=${ROOT}/otp\nROOT=${HOME}/srv\n", want: map[string]string{"URL": "/home/tester/srv/otp/db", "DIR": "/home/tester/srv/otp", "ROOT": "/home/tester/srv"}},
 	{content: "A=a${B}\nB=b${A}\nSELF=[${SELF}]\nC=${A}\n", want: map[string]string{"A": "ab", "B": "b", "SELF": "[]", "C": "ab"}},
 	{content: "A=${SHELL}\nSHELL=/bin/zsh\nB=${SHELL}\n", want: map[string]string{"A": "/bin/sh", "SHELL": "/bin/zsh", "B": "/bin/sh"}},
@@ -48,7 +48,7 @@ var dotEnvFuzzSeeds = []dotEnvFuzzSeed{
 	{content: "A=${LIT}\nLIT='${HOME}'\n", want: map[string]string{"A": "${HOME}", "LIT": "${HOME}"}},
 	{content: "A=[${UNDEFINED}]\nB=[${EMPTY}]\n", want: map[string]string{"A": "[]", "B": "[]"}},
 	{content: "A=\\${HOME}\nB=$HOME\nC=cost$\n", want: map[string]string{"A": "${HOME}", "B": "$HOME", "C": "cost$"}},
-	{content: "DATABASE_URL=file:${HOME}/.otp/otp.db\n", want: map[string]string{"DATABASE_URL": "file:/home/tester/.otp/otp.db"}},
+	{content: "DATABASE_URL=file:${HOME}/.WebTOTP/data.db\n", want: map[string]string{"DATABASE_URL": "file:/home/tester/.WebTOTP/data.db"}},
 	{content: "\ufeffA=1\r\nB=\"2\"\r\n", want: map[string]string{"A": "1", "B": "2"}},
 	{content: "A=1\nA=2\n", want: map[string]string{"A": "2"}},
 	{content: "A=密钥\n", want: map[string]string{"A": "密钥"}},

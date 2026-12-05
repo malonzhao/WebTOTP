@@ -17,12 +17,12 @@ func TestParseKeyRotationAccepts(t *testing.T) {
 	cfg, err := ParseKeyRotation(mapLookup(map[string]string{
 		"ENCRYPTION_KEY":     PublishedSecrets[0],
 		"NEW_ENCRYPTION_KEY": rotationNewKey,
-		"DATABASE_URL":       "file:/data/otp.db",
+		"DATABASE_URL":       "file:/data/data.db",
 	}))
 	if err != nil {
 		t.Fatalf("ParseKeyRotation: %v", err)
 	}
-	if string(cfg.CurrentKey) != PublishedSecrets[0] || string(cfg.NewKey) != rotationNewKey || cfg.DatabaseURL != "file:/data/otp.db" {
+	if string(cfg.CurrentKey) != PublishedSecrets[0] || string(cfg.NewKey) != rotationNewKey || cfg.DatabaseURL != "file:/data/data.db" {
 		t.Fatalf("unexpected configuration: %+v", cfg)
 	}
 }
