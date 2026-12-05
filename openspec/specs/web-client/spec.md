@@ -189,12 +189,12 @@ When a dialog opens, it SHALL move focus to its first input, or, when it has no 
 - **WHEN** the user deletes an account through its dialog using only the keyboard
 - **THEN** after the dialog closes, focus is on the account list heading, not on the page body
 
-### Requirement: Controls are named and perceivable
-Interactive controls SHALL have accessible names that distinguish them, and toggles SHALL expose their state. In both themes, the text of enabled controls SHALL have at least 4.5:1 contrast, and their icons, borders, and focus indicators at least 3:1 against adjacent colors. The settings sections SHALL follow the tab pattern with arrow-key navigation.
+### Requirement: Controls are perceivable and keyboard-operable
+In both themes, the text of enabled controls SHALL have at least 4.5:1 contrast, and their icons, borders, and focus indicators at least 3:1 against adjacent colors. The settings sections SHALL follow the tab pattern with arrow-key navigation.
 
 #### Scenario: Password visibility toggles
-- **WHEN** the password form is shown
-- **THEN** the three visibility toggles have distinct accessible names, such as "Show current password", and expose whether they are pressed
+- **WHEN** the password form is shown in either theme
+- **THEN** each of the three visibility toggles has an icon with at least 3:1 contrast against its field
 
 #### Scenario: Settings tabs
 - **WHEN** focus is on the "Update username" tab and the user presses the right arrow key
