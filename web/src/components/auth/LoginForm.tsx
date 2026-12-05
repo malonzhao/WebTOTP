@@ -1,12 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth.store';
 import { FormErrors } from '../common/FormErrors';
 import { validateLogin } from '../../utils/validation';
 import type { LoginDto } from '../../services/api/dto/auth.dto';
-
-/** 过期提示在空状态容器渲染后延迟插入的毫秒数。 */
-const EXPIRED_NOTICE_DELAY_MS = 250;
 
 export const LoginForm: React.FC = () => {
   const [formData, setFormData] = useState<LoginDto>({
@@ -17,12 +14,6 @@ export const LoginForm: React.FC = () => {
   const { t } = useTranslation();
   
   const { login, isLoading, error, endReason } = useAuthStore();
-  const [showExpired, setShowExpired] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setShowExpired(endReason === 'expired'), EXPIRED_NOTICE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [endReason]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -59,9 +50,9 @@ export const LoginForm: React.FC = () => {
         {t('auth.login')}
       </h2>
 
-      <div role="status">
-        {showExpired && <p className="info-message mt-4">{t('auth.sessionExpired')}</p>}
-      </div>
+      {endReason === 'expired' && (
+        <p className="info-message mt-4">{t('auth.sessionExpired')}</p>
+      )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4" noValidate>
         <FormErrors errors={errors} labels={{ username: t('auth.username'), password: t('auth.password') }} />
