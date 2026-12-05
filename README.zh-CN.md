@@ -7,7 +7,7 @@
 - **账号管理**：按认证平台组织和管理账号。
 - **用户认证**：支持基于 JWT 的登录认证。
 - **语言切换**：支持英语、简体中文和繁体中文。
-- **响应式界面**：适配不同屏幕尺寸，支持主题切换。
+- **响应式界面**：适配不同屏幕尺寸，主题跟随系统的浅色或深色设置。
 
 <p align="center">
   <a href="https://github.com/malonzhao/WebTOTP/stargazers"><img src="https://img.shields.io/github/stars/malonzhao/WebTOTP" alt="GitHub Star 数"></a>

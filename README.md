@@ -7,7 +7,7 @@ A web application for managing TOTP (Time-based One-time Password).
 - **Account management**: Organize accounts by authentication platform.
 - **User authentication**: Sign in with JWT-based authentication.
 - **Language switching**: English, Simplified Chinese, and Traditional Chinese.
-- **Responsive interface**: Manage accounts across screen sizes with theme support.
+- **Responsive interface**: Manage accounts across screen sizes with a theme that follows the system's light or dark setting.
 
 <p align="center">
   <a href="https://github.com/malonzhao/WebTOTP/stargazers"><img src="https://img.shields.io/github/stars/malonzhao/WebTOTP" alt="GitHub stars"></a>
