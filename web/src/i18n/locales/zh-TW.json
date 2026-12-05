@@ -13,7 +13,8 @@
     "success": "成功",
     "settings": "設定",
     "retry": "重試",
-    "dismiss": "關閉"
+    "dismiss": "關閉",
+    "undo": "復原"
   },
   "auth": {
     "login": "登入",
@@ -73,6 +74,7 @@
     "copyFailed": "複製失敗，請選取驗證碼後手動複製。",
     "accountAdded": "帳戶已新增。",
     "deleted": "刪除成功。",
+    "deletedUndoable": "已刪除 {{account}}",
     "accountActions": "{{account}} 的更多操作",
     "copyAccount": "複製 {{account}} 的驗證碼",
     "expiring": "{{count}} 秒後過期 · 即將更新",

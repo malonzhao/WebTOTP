@@ -42,6 +42,9 @@ export function EditBindingModal({
   const updateUserPlatform = useUserPlatformsStore(
     (state) => state.updateUserPlatform,
   );
+  const settleDeletion = useUserPlatformsStore(
+    (state) => state.settleDeletion,
+  );
   const [shownItem, setShownItem] = useState(item);
   const [draft, setDraft] = useState<BindingEditDraft>({
     platformId: item?.platformId ?? "",
@@ -90,6 +93,7 @@ export function EditBindingModal({
     setBusy(true);
     setFormError("");
     try {
+      await settleDeletion();
       await updateUserPlatform(item.id, patch);
       onClose();
       onSaved();

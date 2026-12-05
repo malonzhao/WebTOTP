@@ -12,6 +12,7 @@ import { Modal } from "../common/Modal";
 interface DashboardHeaderProps {
   announce: (message: string) => void;
   onShowPlatformsManagement: () => void;
+  onDialogOpen: () => void;
   settingsButtonRef: RefObject<HTMLButtonElement | null>;
 }
 
@@ -19,6 +20,7 @@ interface DashboardHeaderProps {
 export function DashboardHeader({
   announce,
   onShowPlatformsManagement,
+  onDialogOpen,
   settingsButtonRef,
 }: DashboardHeaderProps) {
   const { t } = useTranslation();
@@ -41,6 +43,7 @@ export function DashboardHeader({
             <ThemeSwitcher />
             <UserSettingsDropdown
               onShowUserSettings={() => {
+                onDialogOpen();
                 resetSettingsDialog();
                 setSettingsOpen(true);
               }}

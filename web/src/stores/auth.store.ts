@@ -7,6 +7,7 @@ import { describeApiError, type ApiOperation } from '../services/api/errors';
 import { clearEndReason, endStoredSession, readEndReason, tokenSubject, type SessionEndReason } from '../services/api/token-storage';
 import type { AuthTokens, User } from '../types';
 import { reportError } from '../utils/report-error';
+import { runBeforeLogout } from './logout-hook';
 import { useUserPlatformsStore } from './user-platforms.store';
 
 /** 认证 store 的状态与操作。 */
@@ -163,6 +164,11 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
+        try {
+          runBeforeLogout();
+        } catch (error) {
+          reportError('Before-logout hook failed', error);
+        }
         const refreshToken = AuthService.getTokens()?.refreshToken ?? get().tokens?.refreshToken;
         endStoredSession('signedOut');
         sessionEpoch += 1;

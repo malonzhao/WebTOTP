@@ -4,6 +4,9 @@ import type { AuthTokens } from '../../types';
 import { reportError } from '../../utils/report-error';
 import { AUTH_GENERATION_KEY, endStoredSession, readStoredTokens, writeStoredTokens } from './token-storage';
 
+/** API 请求的基础地址，未配置时为同源的 /api。 */
+export const apiBaseURL: string = import.meta.env.VITE_API_BASE_URL || '/api';
+
 /** 刷新被 401 拒绝后等待其他标签页写入新令牌的时长与轮询间隔。 */
 export const refreshRaceTiming = { waitMs: 2000, pollMs: 100 };
 
@@ -47,7 +50,7 @@ class ApiClient {
   private refreshRequest: Promise<AuthTokens> | null = null;
 
   constructor() {
-    this.baseURL = import.meta.env.VITE_API_BASE_URL || '/api';
+    this.baseURL = apiBaseURL;
     this.client = axios.create({
       baseURL: this.baseURL,
       timeout: 10000,

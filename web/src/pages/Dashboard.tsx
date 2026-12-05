@@ -11,6 +11,7 @@ import { useUserPlatformsStore } from "../stores/user-platforms.store";
 import { usePlatformsStore } from "../stores/platforms.store";
 import { FloatingActionButton } from "../components/common/FloatingActionButton";
 import { Toast } from "../components/common/Toast";
+import type { ToastAction } from "../components/common/Toast";
 import { DashboardHeader } from "../components/dashboard/DashboardHeader";
 import { ListAlerts } from "../components/dashboard/ListAlerts";
 import { LoadMoreSection } from "../components/dashboard/LoadMoreSection";
@@ -23,6 +24,14 @@ import { PlatformManager } from "../components/dashboard/PlatformManager";
 import { PlatformEditor } from "../components/dashboard/PlatformEditor";
 import type { PlatformDraft } from "../components/dashboard/PlatformEditor";
 import { useOtpTicker } from "../hooks/useOtpTicker";
+import { createHoldTimer } from "../utils/hold-timer";
+import type { HoldTimer } from "../utils/hold-timer";
+
+/** 普通提示的显示时长（毫秒）。 */
+const NOTICE_MS = 5000;
+
+/** 删除后可撤销窗口的时长（毫秒）。 */
+const UNDO_WINDOW_MS = 8000;
 
 /** 已登录用户的账号仪表盘页面。 */
 export default function Dashboard() {
@@ -32,14 +41,22 @@ export default function Dashboard() {
     total,
     isLoading,
     listError,
+    pendingDeletion,
     loadUserPlatforms,
+    commitDeletion,
+    undoDeletion,
+    sendPendingDeletionKeepalive,
   } = useUserPlatformsStore(
     useShallow((state) => ({
       userPlatforms: state.userPlatforms,
       total: state.total,
       isLoading: state.isLoading,
       listError: state.listError,
+      pendingDeletion: state.pendingDeletion,
       loadUserPlatforms: state.loadUserPlatforms,
+      commitDeletion: state.commitDeletion,
+      undoDeletion: state.undoDeletion,
+      sendPendingDeletionKeepalive: state.sendPendingDeletionKeepalive,
     })),
   );
   const loadPlatforms = usePlatformsStore((state) => state.loadPlatforms);
@@ -47,9 +64,12 @@ export default function Dashboard() {
   const [search, setSearch] = useState("");
   const [initialized, setInitialized] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  const undoTimer = useRef<HoldTimer | null>(null);
+  const focusAfterUndo = useRef<string | null>(null);
   const [bindOpen, setBindOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
@@ -84,21 +104,112 @@ export default function Dashboard() {
     );
     return () => clearTimeout(timer);
   }, [search, loadUserPlatforms]);
-  useEffect(() => () => clearTimeout(noticeTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(noticeTimer.current);
+      undoTimer.current?.cancel();
+    },
+    [],
+  );
 
-  const announce = useCallback((message: string) => {
-    clearTimeout(noticeTimer.current);
-    setNotice(message);
-    noticeTimer.current = setTimeout(() => setNotice(""), 5000);
+  const dismissUndoable = useCallback(() => {
+    if (!undoTimer.current) return;
+    undoTimer.current.cancel();
+    undoTimer.current = null;
+    setNotice("");
+    setNoticeAction(null);
+  }, []);
+  const commitUndoable = useCallback(() => {
+    dismissUndoable();
+    void commitDeletion();
+  }, [dismissUndoable, commitDeletion]);
+  const announce = useCallback(
+    (message: string) => {
+      clearTimeout(noticeTimer.current);
+      if (undoTimer.current) {
+        undoTimer.current.cancel();
+        undoTimer.current = null;
+        void commitDeletion();
+      }
+      setNotice(message);
+      setNoticeAction(null);
+      noticeTimer.current = setTimeout(() => setNotice(""), NOTICE_MS);
+    },
+    [commitDeletion],
+  );
+  const announceUndoable = useCallback(
+    (message: string, onUndo: (focusWithin: boolean) => void) => {
+      clearTimeout(noticeTimer.current);
+      undoTimer.current?.cancel();
+      const timer = createHoldTimer(UNDO_WINDOW_MS, () => {
+        if (undoTimer.current !== timer) return;
+        dismissUndoable();
+        void commitDeletion();
+      });
+      undoTimer.current = timer;
+      setNotice(message);
+      setNoticeAction({
+        label: t("common.undo"),
+        onActivate: (focusWithin) => {
+          if (undoTimer.current !== timer) return;
+          dismissUndoable();
+          onUndo(focusWithin);
+        },
+      });
+    },
+    [commitDeletion, dismissUndoable, t],
+  );
+  const holdToast = useCallback((held: boolean) => {
+    if (held) undoTimer.current?.hold();
+    else undoTimer.current?.release();
   }, []);
   const announceSuccess = useCallback(
     () => announce(t("common.success")),
     [announce, t],
   );
-  const announceDeleted = useCallback(
-    () => announce(t("dashboard.deleted")),
-    [announce, t],
+  const onDeleted = useCallback(
+    (target: DeleteTarget) => {
+      if (target.kind !== "binding") {
+        announce(t("dashboard.deleted"));
+        return;
+      }
+      const { item } = target;
+      announceUndoable(
+        t("dashboard.deletedUndoable", { account: item.accountName }),
+        (focusWithin) => {
+          if (focusWithin) focusAfterUndo.current = item.id;
+          undoDeletion();
+        },
+      );
+    },
+    [announce, announceUndoable, undoDeletion, t],
   );
+  const dialogOpen =
+    bindOpen ||
+    manageOpen ||
+    deleteTarget !== null ||
+    editTarget !== null ||
+    platformEditor !== null;
+  useEffect(() => {
+    if (dialogOpen) commitUndoable();
+  }, [dialogOpen, commitUndoable]);
+  useEffect(() => {
+    if (!pendingDeletion) dismissUndoable();
+  }, [pendingDeletion, dismissUndoable]);
+  useEffect(() => {
+    const id = focusAfterUndo.current;
+    if (id === null) return;
+    focusAfterUndo.current = null;
+    const button = document.querySelector<HTMLElement>(
+      `[data-binding-actions="${CSS.escape(id)}"]`,
+    );
+    (button ?? listHeadingRef.current)?.focus();
+  }, [userPlatforms]);
+  useEffect(() => {
+    window.addEventListener("pagehide", sendPendingDeletionKeepalive);
+    return () =>
+      window.removeEventListener("pagehide", sendPendingDeletionKeepalive);
+  }, [sendPendingDeletionKeepalive]);
   const accountAdded = useCallback(() => {
     setSearch("");
     announce(t("dashboard.accountAdded"));
@@ -144,6 +255,7 @@ export default function Dashboard() {
       <DashboardHeader
         announce={announce}
         onShowPlatformsManagement={() => setManageOpen(true)}
+        onDialogOpen={commitUndoable}
         settingsButtonRef={settingsButtonRef}
       />
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
@@ -209,7 +321,11 @@ export default function Dashboard() {
           refreshAll={refreshAll}
           manualRefreshPending={manualRefreshPending}
         />
-        <Toast message={notice} />
+        <Toast
+          message={notice}
+          action={noticeAction}
+          onHoldChange={holdToast}
+        />
         <div
           className={`mt-4 grid grid-cols-1 gap-4 transition-opacity sm:grid-cols-2 lg:grid-cols-3${
             initialized && isLoading ? " opacity-60" : ""
@@ -271,7 +387,7 @@ export default function Dashboard() {
       <ConfirmDeleteModal
         target={deleteTarget}
         onClose={() => setDeleteTarget(null)}
-        onDeleted={announceDeleted}
+        onDeleted={onDeleted}
         returnFocus={() => deleteFocus.current.trigger}
         fallbackFocus={() => deleteFocus.current.fallback()}
       />

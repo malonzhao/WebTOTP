@@ -8,21 +8,50 @@ interface ListAlertsProps {
   manualRefreshPending: boolean;
 }
 
-/** 账号列表加载失败与验证码获取失败的提示及其重试按钮。 */
+/** 账号列表加载失败、验证码获取失败与延迟删除失败的提示及其操作按钮。 */
 export function ListAlerts({ refreshAll, manualRefreshPending }: ListAlertsProps) {
   const { t } = useTranslation();
-  const { isLoading, listError, codesError, loadUserPlatforms } =
-    useUserPlatformsStore(
-      useShallow((state) => ({
-        isLoading: state.isLoading,
-        listError: state.listError,
-        codesError: state.codesError,
-        loadUserPlatforms: state.loadUserPlatforms,
-      })),
-    );
+  const {
+    isLoading,
+    listError,
+    codesError,
+    deleteError,
+    loadUserPlatforms,
+    retryDeletion,
+    dismissDeleteError,
+  } = useUserPlatformsStore(
+    useShallow((state) => ({
+      isLoading: state.isLoading,
+      listError: state.listError,
+      codesError: state.codesError,
+      deleteError: state.deleteError,
+      loadUserPlatforms: state.loadUserPlatforms,
+      retryDeletion: state.retryDeletion,
+      dismissDeleteError: state.dismissDeleteError,
+    })),
+  );
 
   return (
     <>
+      {deleteError && (
+        <div className="error-message mb-4" role="alert">
+          {deleteError.message}
+          <button
+            type="button"
+            className="ml-3 min-h-11 underline"
+            onClick={() => void retryDeletion()}
+          >
+            {t("common.retry")}
+          </button>
+          <button
+            type="button"
+            className="ml-3 min-h-11 underline"
+            onClick={dismissDeleteError}
+          >
+            {t("common.dismiss")}
+          </button>
+        </div>
+      )}
       {listError && (
         <div className="error-message mb-4" role="alert">
           {listError}

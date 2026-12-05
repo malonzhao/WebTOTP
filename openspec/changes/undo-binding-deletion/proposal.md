@@ -10,11 +10,11 @@ Deleting a binding destroys the only stored copy of a TOTP secret. If the user c
 - The deletion notice in the dashboard toast names the account and offers an "Undo" button. Undo restores the card at its position with its live code, and nothing is sent to the server.
 - The window pauses while the pointer is over the toast or keyboard focus is inside it, and resumes when they leave.
 - When the window ends, the deletion is sent. If it fails, the card comes back and an error with a retry appears above the list. A response saying the binding no longer exists counts as success.
-- Only one deletion waits at a time. Confirming another deletion sends the pending one immediately.
+- Only one deletion waits at a time. Opening any dialog on the dashboard (including another delete confirmation) or showing another notice sends the pending deletion immediately and withdraws "Undo". Adding or editing a binding waits until that deletion has finished, so re-adding the same account does not fail as a duplicate.
 - When the page is being closed, reloaded, or navigated away, a pending deletion is sent immediately with a request that outlives the page. Logging out sends it before the session ends. If such a request cannot complete, the binding remains, which is the safe outcome.
 - The delete-confirmation dialog stays unchanged. The server API is unchanged.
 
-**Dependency:** this change extends the dashboard toast introduced by `polish-dashboard-interactions`, whose toast is non-interactive and disappears after 5 seconds. Implementation starts after that change is merged into `main`, on this branch rebased onto it. This change is archived after it.
+**Dependency:** this change extends the dashboard toast introduced by `polish-dashboard-interactions`. That change merged in PR #48 and is archived, and this branch is based on `main` after it, so the dependency is satisfied.
 
 ## Capabilities
 
@@ -28,5 +28,5 @@ None.
 
 ## Impact
 
-- Frontend only: `web/src/stores/user-platforms.store.ts` (pending deletion state, filtering, commit and undo), `web/src/services/api/user-platforms.ts` (a keepalive delete), `web/src/components/dashboard/ConfirmDeleteModal.tsx`, `web/src/components/common/Toast.tsx`, `web/src/pages/Dashboard.tsx`, `web/src/components/dashboard/ListAlerts.tsx`, `web/src/stores/auth.store.ts` (send before logout), and the three locale files. Store tests are under `web/test/`.
+- Frontend only: `web/src/stores/user-platforms.store.ts` (pending deletion state, filtering, commit, settle, and undo), `web/src/services/api/user-platforms.ts` (a keepalive delete), `web/src/components/dashboard/ConfirmDeleteModal.tsx`, `BindAccountModal.tsx` and `EditBindingModal.tsx` (wait for the deletion before sending), `DashboardHeader.tsx` (report the settings dialog opening), `web/src/components/common/Toast.tsx`, `web/src/pages/Dashboard.tsx`, `web/src/components/dashboard/ListAlerts.tsx`, `web/src/stores/auth.store.ts` (send before logout), and the three locale files. Store tests are under `web/test/`, including an update to `pagination.test.cjs`.
 - No API, data, or dependency changes. No version bump.

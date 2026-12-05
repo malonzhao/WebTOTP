@@ -13,7 +13,8 @@
     "success": "成功",
     "settings": "设置",
     "retry": "重试",
-    "dismiss": "关闭"
+    "dismiss": "关闭",
+    "undo": "撤销"
   },
   "auth": {
     "login": "登录",
@@ -73,6 +74,7 @@
     "copyFailed": "复制失败，请选择验证码后手动复制。",
     "accountAdded": "账户已添加。",
     "deleted": "删除成功。",
+    "deletedUndoable": "已删除 {{account}}",
     "accountActions": "{{account}} 的更多操作",
     "copyAccount": "复制 {{account}} 的验证码",
     "expiring": "{{count}} 秒后过期 · 即将更新",

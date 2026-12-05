@@ -113,6 +113,7 @@ export const AccountCard = memo(function AccountCard({
         <Menu as="div" className="relative shrink-0">
           <Menu.Button
             ref={menuButtonRef}
+            data-binding-actions={item.id}
             className="icon-button -mr-2 -mt-2"
             aria-label={t("dashboard.accountActions", {
               account: item.accountName,

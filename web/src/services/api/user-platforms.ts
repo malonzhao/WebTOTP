@@ -1,4 +1,5 @@
-import { apiClient } from './client';
+import { apiBaseURL, apiClient } from './client';
+import { reportError } from '../../utils/report-error';
 import { UserPlatformWithPlatform } from '../../types';
 
 export interface CreateUserPlatformDto {
@@ -49,6 +50,26 @@ export class UserPlatformsService {
 
   async delete(id: string): Promise<void> {
     return apiClient.delete(`/user-platforms/${id}`);
+  }
+
+  /** 用页面卸载后仍可完成的 keepalive 请求删除绑定，不做 401 刷新，网络错误与 404 以外的失败状态只记录不抛出。 */
+  deleteKeepalive(id: string): Promise<void> {
+    const accessToken = localStorage.getItem('accessToken');
+    if (!accessToken) return Promise.resolve();
+    return fetch(`${apiBaseURL}/user-platforms/${id}`, {
+      method: 'DELETE',
+      keepalive: true,
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).then(
+      response => {
+        if (response.ok || response.status === 404) return;
+        reportError(
+          `Failed to send a deferred binding deletion for ${id}: HTTP ${response.status}`,
+          new Error(`Deferred binding deletion returned HTTP ${response.status}`),
+        );
+      },
+      error => reportError(`Failed to send a deferred binding deletion for ${id}`, error),
+    );
   }
 
   async generateBatchOTP(ids: string[]): Promise<BatchOTPResponse> {
