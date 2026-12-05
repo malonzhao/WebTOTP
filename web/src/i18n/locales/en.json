@@ -13,7 +13,8 @@
     "success": "Success",
     "settings": "Settings",
     "retry": "Retry",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "undo": "Undo"
   },
   "auth": {
     "login": "Login",
@@ -74,6 +75,7 @@
     "copyFailed": "Copy failed. Select the code and copy it manually.",
     "accountAdded": "Account added.",
     "deleted": "Deleted successfully.",
+    "deletedUndoable": "Deleted {{account}}",
     "accountActions": "Actions for {{account}}",
     "copyAccount": "Copy code for {{account}}",
     "expiring": "Expires in {{count}}s · updating soon",

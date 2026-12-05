@@ -85,7 +85,7 @@ test('Errors are shown where they occur: a load-more error survives code refresh
   assert.deepEqual(Array.from(store.getState().userPlatforms, item => item.id), ['row-1', 'row-2']);
 });
 
-test('creating or deleting a binding returns its error to the dialog without setting a page-level error', async t => {
+test('creating a binding returns its error to the dialog and deleting an already deleted binding counts as success', async t => {
   const service = {
     async findAll() { return { data: [{ id: 'a' }], total: 1, hasMore: false }; },
     async create() { throw httpError(400, 'Invalid secret'); },
@@ -100,9 +100,11 @@ test('creating or deleting a binding returns its error to the dialog without set
   await assert.rejects(() => store.getState().createUserPlatform({ platformId: 'p', accountName: 'x', secret: 'y' }),
     error => { failure = error; return true; });
   assert.deepEqual({ ...describeApiError('createBinding', failure) }, { key: 'errors.secretRejected' });
-  await assert.rejects(() => store.getState().deleteUserPlatform('a'), error => error.response.status === 404);
+  store.getState().scheduleDeletion(store.getState().userPlatforms[0]);
+  await store.getState().commitDeletion();
   const state = store.getState();
-  assert.deepEqual([state.listError, state.loadMoreError, state.codesError], [null, null, null]);
+  assert.deepEqual([state.listError, state.loadMoreError, state.codesError, state.deleteError], [null, null, null, null]);
   assert.equal(state.isLoading, false);
-  assert.deepEqual(Array.from(state.userPlatforms, item => item.id), ['a']);
+  assert.deepEqual(Array.from(state.userPlatforms, item => item.id), []);
+  assert.equal(state.total, 0);
 });

@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { setup } = require('./auth-harness.cjs');
 
-test('pagination appends all rows, stops at the end and resets after mutations', async t => {
+test('pagination appends all rows, stops at the end, resets after creation and deletes without reloading', async t => {
   const calls = [];
   let rows = Array.from({ length: 45 }, (_, i) => ({ id: String(i) }));
   const service = {
@@ -31,10 +31,18 @@ test('pagination appends all rows, stops at the end and resets after mutations',
   assert.equal(calls.at(-1), 1);
   assert.equal(store.getState().userPlatforms[0].id, 'new');
   await store.getState().loadMoreUserPlatforms();
-  await store.getState().deleteUserPlatform('new');
-  assert.equal(calls.at(-1), 1);
+  const callsBeforeDelete = calls.length;
+  store.getState().scheduleDeletion(store.getState().userPlatforms[0]);
+  await store.getState().commitDeletion();
+  assert.equal(calls.length, callsBeforeDelete);
+  assert.equal(rows.some(row => row.id === 'new'), false);
   assert.equal(store.getState().userPlatforms[0].id, '0');
-  assert.equal(store.getState().nextPage, 2);
+  assert.equal(store.getState().userPlatforms.length, 39);
+  assert.equal(store.getState().total, 45);
+  await store.getState().loadMoreUserPlatforms();
+  assert.equal(calls.at(-1), 2);
+  assert.equal(store.getState().userPlatforms.length, 40);
+  assert.equal(store.getState().userPlatforms.at(-1).id, '39');
 });
 
 test('search ignores late results and keeps its query when loading more', async t => {
@@ -129,6 +137,73 @@ test('Each binding appears once: a binding added elsewhere before loading more i
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(ids, Array.from({ length: 25 }, (_, i) => String(i)));
   assert.equal(store.getState().total, 26);
+});
+
+/** 创建一个可手动结束的 promise。 */
+function deferred() {
+  let resolve;
+  const promise = new Promise(res => { resolve = res; });
+  return { promise, resolve };
+}
+
+/** 加载模拟绑定接口与删除接口的 store，返回服务端数据、请求页记录与 store。 */
+function deletableStore(t, count) {
+  const calls = [];
+  const state = { rows: Array.from({ length: count }, (_, i) => ({ id: String(i) })), hold: null };
+  const service = {
+    findAll(page, limit) {
+      calls.push(page);
+      const result = { data: state.rows.slice((page - 1) * limit, page * limit), total: state.rows.length, hasMore: page * limit < state.rows.length };
+      if (!state.hold) return Promise.resolve(result);
+      const gate = state.hold;
+      state.hold = null;
+      return gate.promise.then(() => result);
+    },
+    async delete(id) { state.rows = state.rows.filter(row => row.id !== id); },
+  };
+  const env = setup(undefined, {
+    '../services/api/user-platforms': { userPlatformsService: service },
+    '../i18n': { __esModule: true, default: { t: key => key } },
+  });
+  t.after(() => env.cleanup());
+  return { state, calls, store: env.loadStore() };
+}
+
+/** 安排并立即提交一条绑定的删除。 */
+async function deleteBinding(store, id) {
+  store.getState().scheduleDeletion(store.getState().userPlatforms.find(item => item.id === id));
+  await store.getState().commitDeletion();
+}
+
+test('Each binding appears once: loading more after a deletion returns every remaining row exactly once', async t => {
+  const { calls, store } = deletableStore(t, 45);
+  await store.getState().loadUserPlatforms();
+  await store.getState().loadMoreUserPlatforms();
+  await deleteBinding(store, '0');
+  await deleteBinding(store, '25');
+  while (store.getState().hasMore) await store.getState().loadMoreUserPlatforms();
+  const ids = Array.from(store.getState().userPlatforms, item => item.id);
+  const expected = Array.from({ length: 45 }, (_, i) => String(i)).filter(id => id !== '0' && id !== '25');
+  assert.deepEqual(ids, expected);
+  assert.equal(store.getState().total, 43);
+  assert.deepEqual(calls, [1, 2, 2, 3]);
+});
+
+test('Each binding appears once: a deletion that finishes while more rows load still shifts the next page', async t => {
+  const { state, calls, store } = deletableStore(t, 65);
+  await store.getState().loadUserPlatforms();
+  await store.getState().loadMoreUserPlatforms();
+  const gate = deferred();
+  state.hold = gate;
+  const loading = store.getState().loadMoreUserPlatforms();
+  await deleteBinding(store, '1');
+  gate.resolve();
+  await loading;
+  while (store.getState().hasMore) await store.getState().loadMoreUserPlatforms();
+  const ids = Array.from(store.getState().userPlatforms, item => item.id);
+  assert.deepEqual(ids, Array.from({ length: 65 }, (_, i) => String(i)).filter(id => id !== '1'));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(calls, [1, 2, 3, 3, 4]);
 });
 
 test('Each binding appears once: a failed first page offers no Load more and its retry reloads the first page', async t => {

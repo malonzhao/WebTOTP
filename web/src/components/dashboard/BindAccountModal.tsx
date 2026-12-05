@@ -47,6 +47,9 @@ export function BindAccountModal({
   const createUserPlatform = useUserPlatformsStore(
     (state) => state.createUserPlatform,
   );
+  const settleDeletion = useUserPlatformsStore(
+    (state) => state.settleDeletion,
+  );
   const [wasOpen, setWasOpen] = useState(open);
   const [binding, setBinding] = useState(emptyBinding);
   const platformSelectRef = useRef<HTMLSelectElement>(null);
@@ -145,6 +148,7 @@ export function BindAccountModal({
     setBusy(true);
     setFormError("");
     try {
+      await settleDeletion();
       await createUserPlatform({
         ...binding,
         accountName: binding.accountName.trim(),

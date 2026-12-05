@@ -5,6 +5,7 @@ import { describeApiError, type ApiOperation } from '../services/api/errors';
 import { monotonicNow, wallNow } from '../utils/clock';
 import { otpRemainingMs, otpRemainingSeconds, type OTPEntry } from '../utils/otp-display';
 import i18n from '../i18n';
+import { setBeforeLogout } from './logout-hook';
 
 /** 单次批量验证码请求最多包含的绑定数。 */
 const BATCH_SIZE = 200;
@@ -28,6 +29,55 @@ export interface RefreshOptions {
   force?: boolean;
 }
 
+/** 已从列表隐藏、等待撤销窗口结束后才发送删除的绑定及其原位置，index 为 -1 表示安排时它不在列表中。 */
+export interface PendingDeletion {
+  item: UserPlatformWithPlatform;
+  index: number;
+}
+
+/** 一次删除恢复时所需的上下文：原位置、移除时的搜索词，以及它是否曾被列表响应滤掉。 */
+interface RemovalTarget {
+  item: UserPlatformWithPlatform;
+  index: number;
+  search: string;
+  filtered: boolean;
+}
+
+/** 延迟删除失败后的提示文案与被放回列表的绑定。 */
+export interface DeleteError {
+  message: string;
+  item: UserPlatformWithPlatform;
+}
+
+/** 判断删除错误是否表示绑定已不存在。 */
+const isAlreadyDeleted = (error: unknown): boolean =>
+  describeApiError('deleteBinding', error).key === 'errors.bindingNotFound';
+
+/** 把绑定放回列表的指定位置并恢复总数，已在列表中时不变。 */
+function restoreItem(
+  state: UserPlatformsState,
+  item: UserPlatformWithPlatform,
+  index: number,
+): Partial<UserPlatformsState> {
+  if (state.userPlatforms.some(current => current.id === item.id)) return {};
+  const userPlatforms = [...state.userPlatforms];
+  userPlatforms.splice(Math.min(index, userPlatforms.length), 0, item);
+  return { userPlatforms, total: state.total + 1 };
+}
+
+/** 从列表响应中去掉待删除与本会话已删除的绑定，并按实际去掉的数量扣减总数。 */
+function withoutPending(
+  state: UserPlatformsState,
+  data: UserPlatformWithPlatform[],
+  total: number,
+  deletedIds: ReadonlySet<string>,
+): { data: UserPlatformWithPlatform[]; total: number } {
+  const pendingId = state.pendingDeletion?.item.id;
+  if (pendingId === undefined && !deletedIds.size) return { data, total };
+  const visible = data.filter(item => item.id !== pendingId && !deletedIds.has(item.id));
+  return { data: visible, total: Math.max(0, total - (data.length - visible.length)) };
+}
+
 interface UserPlatformsState {
   userPlatforms: UserPlatformWithPlatform[];
   total: number;
@@ -43,11 +93,19 @@ interface UserPlatformsState {
   refreshingPlatforms: Set<string>;
   hasMore: boolean;
   nextPage: number | null;
+  pendingDeletion: PendingDeletion | null;
+  deleteError: DeleteError | null;
   loadUserPlatforms: (page?: number, limit?: number, search?: string) => Promise<void>;
   loadMoreUserPlatforms: (limit?: number) => Promise<void>;
   createUserPlatform: (data: CreateUserPlatformDto) => Promise<UserPlatformWithPlatform>;
   updateUserPlatform: (id: string, patch: UpdateUserPlatformDto) => Promise<UserPlatformWithPlatform>;
-  deleteUserPlatform: (id: string) => Promise<void>;
+  scheduleDeletion: (item: UserPlatformWithPlatform) => void;
+  undoDeletion: () => void;
+  commitDeletion: () => Promise<void>;
+  settleDeletion: () => Promise<void>;
+  retryDeletion: () => Promise<void>;
+  dismissDeleteError: () => void;
+  sendPendingDeletionKeepalive: () => void;
   refreshOTPs: (ids: string[], options?: RefreshOptions) => Promise<void>;
   dismissLoadMoreError: () => void;
   clearOTPData: (id: string) => void;
@@ -97,6 +155,69 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
   let generation = 0;
   let retryAt = -Infinity;
   let listRequest = 0;
+  const inflightDeletions = new Set<Promise<void>>();
+  /** 本会话中服务端已删除（含 404）的绑定 id。 */
+  const deletedIds = new Set<string>();
+  /** 自上次整表加载以来列表响应返回过的绑定 id，即已加载的服务端范围。 */
+  let loadedIds = new Set<string>();
+  /** 已加载范围内自上次整表加载或加载更多以来被服务端删除、尚未计入分页偏移的行数。 */
+  let removedSinceLoad = 0;
+  /** 待删除绑定安排时的搜索词。 */
+  let pendingSearch = '';
+  /** 待删除绑定是否曾被列表响应滤掉。 */
+  let pendingFiltered = false;
+
+  /** 记录列表响应中出现的待删除绑定，供撤销时判断是否需要重新加载。 */
+  const notePendingIn = (data: UserPlatformWithPlatform[]) => {
+    const pendingId = get().pendingDeletion?.item.id;
+    if (pendingId !== undefined && data.some(item => item.id === pendingId)) pendingFiltered = true;
+  };
+
+  /** 撤销或删除失败时恢复绑定：同一搜索且曾移除时放回原位，搜索已变或曾被列表响应滤掉时重新加载当前搜索。 */
+  const restore = (target: RemovalTarget, extra: Partial<UserPlatformsState>) => {
+    const sameSearch = get().search === target.search;
+    if (target.index !== -1 && sameSearch) {
+      set(state => ({ ...restoreItem(state, target.item, target.index), ...extra }));
+      return;
+    }
+    set(extra);
+    if (!sameSearch || target.filtered) void get().loadUserPlatforms();
+  };
+
+  /** 发送删除请求：成功或 404 时记为已删除、清掉其验证码并从列表移除，其他失败时恢复并记录错误，会话已重置则忽略结果。 */
+  const sendDeletion = async (target: RemovalTarget): Promise<void> => {
+    const { item } = target;
+    const session = generation;
+    try {
+      await userPlatformsService.delete(item.id);
+    } catch (error) {
+      if (session !== generation) return;
+      if (!isAlreadyDeleted(error)) {
+        restore(target, { deleteError: { message: apiErrorText('deleteBinding', error), item } });
+        return;
+      }
+    }
+    if (session !== generation) return;
+    if (!deletedIds.has(item.id)) {
+      deletedIds.add(item.id);
+      if (loadedIds.has(item.id)) removedSinceLoad += 1;
+    }
+    get().clearOTPData(item.id);
+    set(state => {
+      if (!state.userPlatforms.some(current => current.id === item.id)) return {};
+      return {
+        userPlatforms: state.userPlatforms.filter(current => current.id !== item.id),
+        total: Math.max(0, state.total - 1),
+      };
+    });
+  };
+
+  /** 记录一次进行中的删除，结束后移除记录。 */
+  const trackDeletion = (request: Promise<void>): Promise<void> => {
+    inflightDeletions.add(request);
+    void request.finally(() => inflightDeletions.delete(request));
+    return request;
+  };
 
   return {
     userPlatforms: [],
@@ -113,24 +234,32 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
     refreshingPlatforms: new Set(),
     hasMore: false,
     nextPage: null,
+    pendingDeletion: null,
+    deleteError: null,
 
     loadUserPlatforms: async (page = 1, limit = 20, search = get().search) => {
       const request = ++listRequest;
       const session = generation;
       set({ isLoading: true, isLoadingMore: false, search });
       try {
-        const { data, total, hasMore } = await userPlatformsService.findAll(page, limit, search);
+        const response = await userPlatformsService.findAll(page, limit, search);
         if (request !== listRequest || session !== generation) return;
-        set({
-          userPlatforms: data,
-          total,
-          currentPage: page,
-          isLoading: false,
-          hasMore,
-          nextPage: hasMore ? page + 1 : null,
-          listError: null,
-          loadMoreError: null,
-          undecryptable: new Set(),
+        notePendingIn(response.data);
+        loadedIds = new Set(response.data.map(item => item.id));
+        removedSinceLoad = response.data.filter(item => deletedIds.has(item.id)).length;
+        set(currentState => {
+          const { data, total } = withoutPending(currentState, response.data, response.total, deletedIds);
+          return {
+            userPlatforms: data,
+            total,
+            currentPage: page,
+            isLoading: false,
+            hasMore: response.hasMore,
+            nextPage: response.hasMore ? page + 1 : null,
+            listError: null,
+            loadMoreError: null,
+            undecryptable: new Set(),
+          };
         });
       } catch (error) {
         if (request !== listRequest || session !== generation) return;
@@ -147,14 +276,20 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       const state = get();
       if (state.isLoading || state.isLoadingMore || !state.hasMore || state.nextPage === null) return;
 
-      const page = state.nextPage;
+      const removed = removedSinceLoad;
+      const page = Math.floor(Math.max(0, (state.nextPage - 1) * limit - removed) / limit) + 1;
       const request = listRequest;
       const session = generation;
       set({ isLoadingMore: true });
       try {
-        const { data, total, hasMore } = await userPlatformsService.findAll(page, limit, state.search);
+        const { hasMore, ...response } = await userPlatformsService.findAll(page, limit, state.search);
         if (request !== listRequest || session !== generation) return;
+        notePendingIn(response.data);
+        const fresh = response.data.filter(item => !loadedIds.has(item.id));
+        removedSinceLoad += fresh.filter(item => deletedIds.has(item.id)).length - removed;
+        for (const item of fresh) loadedIds.add(item.id);
         set(currentState => {
+          const { data, total } = withoutPending(currentState, response.data, response.total, deletedIds);
           const seen = new Set(currentState.userPlatforms.map(item => item.id));
           return {
             userPlatforms: [...currentState.userPlatforms, ...data.filter(item => !seen.has(item.id))],
@@ -205,9 +340,64 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       }
     },
 
-    deleteUserPlatform: async (id) => {
-      await userPlatformsService.delete(id);
-      await get().loadUserPlatforms();
+    scheduleDeletion: (item) => {
+      if (get().pendingDeletion) void get().commitDeletion();
+      pendingSearch = get().search;
+      pendingFiltered = false;
+      set(state => {
+        const found = state.userPlatforms.findIndex(current => current.id === item.id);
+        return {
+          pendingDeletion: { item, index: found },
+          userPlatforms: found === -1 ? state.userPlatforms : state.userPlatforms.filter(current => current.id !== item.id),
+          total: found === -1 ? state.total : Math.max(0, state.total - 1),
+          deleteError: state.deleteError?.item.id === item.id ? null : state.deleteError,
+        };
+      });
+    },
+
+    undoDeletion: () => {
+      const pending = get().pendingDeletion;
+      if (!pending) return;
+      restore({ ...pending, search: pendingSearch, filtered: pendingFiltered }, { pendingDeletion: null });
+    },
+
+    commitDeletion: () => {
+      const pending = get().pendingDeletion;
+      if (!pending) return Promise.resolve();
+      set({ pendingDeletion: null });
+      return trackDeletion(sendDeletion({ ...pending, search: pendingSearch, filtered: pendingFiltered }));
+    },
+
+    settleDeletion: async () => {
+      while (inflightDeletions.size) {
+        await Promise.allSettled([...inflightDeletions]);
+      }
+    },
+
+    retryDeletion: () => {
+      const failed = get().deleteError;
+      if (!failed) return Promise.resolve();
+      const { item } = failed;
+      let index = -1;
+      set(state => {
+        const found = state.userPlatforms.findIndex(current => current.id === item.id);
+        index = found;
+        return {
+          deleteError: null,
+          userPlatforms: found === -1 ? state.userPlatforms : state.userPlatforms.filter(current => current.id !== item.id),
+          total: found === -1 ? state.total : Math.max(0, state.total - 1),
+        };
+      });
+      return trackDeletion(sendDeletion({ item, index, search: get().search, filtered: false }));
+    },
+
+    dismissDeleteError: () => set({ deleteError: null }),
+
+    sendPendingDeletionKeepalive: () => {
+      const pending = get().pendingDeletion;
+      if (!pending) return;
+      set({ pendingDeletion: null });
+      void userPlatformsService.deleteKeepalive(pending.item.id);
     },
 
     refreshOTPs: async (ids, options = {}) => {
@@ -272,6 +462,10 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       listRequest += 1;
       activeRefresh = null;
       retryAt = -Infinity;
+      deletedIds.clear();
+      loadedIds = new Set();
+      removedSinceLoad = 0;
+      pendingFiltered = false;
       set({
         otpData: new Map(),
         undecryptable: new Set(),
@@ -287,6 +481,8 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
         listError: null,
         loadMoreError: null,
         codesError: null,
+        pendingDeletion: null,
+        deleteError: null,
       });
     },
     reloadUserPlatforms: async () => {
@@ -296,3 +492,5 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
     },
   };
 });
+
+setBeforeLogout(() => useUserPlatformsStore.getState().sendPendingDeletionKeepalive());

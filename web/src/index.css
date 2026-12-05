@@ -34,6 +34,8 @@ button:focus-visible, a:focus-visible, select:not(.field):focus-visible, [tabind
   outline-offset: 3px;
 }
 .dark button:focus-visible, .dark a:focus-visible, .dark select:not(.field):focus-visible, .dark [tabindex]:focus-visible { outline-color: theme('colors.primary.300'); }
+.toast-card button:focus-visible { outline-color: theme('colors.primary.300'); }
+.dark .toast-card button:focus-visible { outline-color: theme('colors.primary.600'); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

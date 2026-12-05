@@ -15,7 +15,7 @@ export type DeleteTarget =
 interface ConfirmDeleteModalProps {
   target: DeleteTarget | null;
   onClose: () => void;
-  onDeleted: () => void;
+  onDeleted: (target: DeleteTarget) => void;
   returnFocus?: () => HTMLElement | null;
   fallbackFocus?: () => HTMLElement | null;
 }
@@ -29,10 +29,12 @@ export function ConfirmDeleteModal({
   fallbackFocus,
 }: ConfirmDeleteModalProps) {
   const { t } = useTranslation();
-  const deleteUserPlatform = useUserPlatformsStore(
-    (state) => state.deleteUserPlatform,
+  const scheduleDeletion = useUserPlatformsStore(
+    (state) => state.scheduleDeletion,
   );
-  const clearOTPData = useUserPlatformsStore((state) => state.clearOTPData);
+  const settleDeletion = useUserPlatformsStore(
+    (state) => state.settleDeletion,
+  );
   const loadUserPlatforms = useUserPlatformsStore(
     (state) => state.loadUserPlatforms,
   );
@@ -55,24 +57,22 @@ export function ConfirmDeleteModal({
 
   const confirmDelete = async () => {
     if (busy || !target) return;
+    if (target.kind === "binding") {
+      scheduleDeletion(target.item);
+      onClose();
+      onDeleted(target);
+      return;
+    }
     setBusy(true);
     setFormError("");
     try {
-      if (target.kind === "binding") {
-        await deleteUserPlatform(target.item.id);
-        clearOTPData(target.item.id);
-        onClose();
-      } else {
-        await deletePlatform(target.platform.id);
-        onClose();
-        await loadUserPlatforms();
-      }
-      onDeleted();
+      await settleDeletion();
+      await deletePlatform(target.platform.id);
+      onClose();
+      await loadUserPlatforms();
+      onDeleted(target);
     } catch (error) {
-      const { key, params } = describeApiError(
-        target.kind === "binding" ? "deleteBinding" : "deletePlatform",
-        error,
-      );
+      const { key, params } = describeApiError("deletePlatform", error);
       setFormError(t(key, params));
     } finally {
       setBusy(false);
