@@ -90,8 +90,9 @@ export const AccountCard = memo(function AccountCard({
               )}
             </Menu.Item>
             <p className="border-t border-gray-200 px-3 py-2 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-300">
-              {t("dashboard.boundAt")}:{" "}
-              {new Date(item.createdAt).toLocaleDateString(i18n.language)}
+              {t("dashboard.boundAt", {
+                date: new Date(item.createdAt).toLocaleDateString(i18n.language),
+              })}
             </p>
           </Menu.Items>
         </Menu>

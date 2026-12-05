@@ -65,14 +65,14 @@ export function PlatformManager({
               <button
                 className="btn-secondary"
                 onClick={() => onEdit(platform)}
-                aria-label={`${t("common.edit")} ${platform.name}`}
+                aria-label={t("common.editNamed", { name: platform.name })}
               >
                 {t("common.edit")}
               </button>
               <button
                 className="icon-button text-red-700 dark:text-red-300"
                 onClick={() => onDelete(platform)}
-                aria-label={`${t("common.delete")} ${platform.name}`}
+                aria-label={t("common.deleteNamed", { name: platform.name })}
               >
                 {t("common.delete")}
               </button>

@@ -158,7 +158,7 @@ test('a wrong current password is reported to the settings dialog and keeps the 
   signedIn(env);
   await assert.rejects(() => env.useAuthStore.getState().updatePassword({ currentPassword: 'wrong', newPassword: 'Newpass1!', confirmPassword: 'Newpass1!' }));
   const state = env.useAuthStore.getState();
-  assert.equal(state.currentPasswordError, 'Current password is incorrect');
+  assert.equal(state.currentPasswordError, 'Current password is incorrect.');
   assert.equal(state.updatePasswordError, null);
   assert.equal(state.isAuthenticated, true);
   assert.equal(env.storage.getItem('accessToken'), 'new-access');

@@ -220,7 +220,7 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
           {user ? (
             <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-700 rounded-md">
               <p className="text-sm text-gray-600 dark:text-gray-300">
-                {t('auth.currentUsername')}: <span className="font-medium">{user.username}</span>
+                {t('auth.currentUsernameLabel')}<span className="ms-1 font-medium">{user.username}</span>
               </p>
             </div>
           ) : profileError && (
