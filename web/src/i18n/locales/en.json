@@ -26,7 +26,7 @@
     "newUsername": "New Username",
     "confirmPassword": "Confirm Password",
     "show": "Show",
-    "hide": "Hide",
+    "showField": "Show {{field}}",
     "loginFailed": "Login failed.",
     "tooManyAttempts": "Too many login attempts. Please try again in {{wait, number}}.",
     "serverUnavailable": "The server cannot be reached. You are still signed in; retry when the server is available.",

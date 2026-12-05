@@ -26,7 +26,7 @@
     "newUsername": "新用户名",
     "confirmPassword": "确认密码",
     "show": "显示",
-    "hide": "隐藏",
+    "showField": "显示{{field}}",
     "loginFailed": "登录失败。",
     "tooManyAttempts": "登录尝试次数过多，请在{{wait, number}}后重试。",
     "serverUnavailable": "无法连接服务器。登录状态已保留，请在服务器恢复后重试。",

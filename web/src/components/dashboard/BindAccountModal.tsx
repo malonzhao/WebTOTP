@@ -291,11 +291,13 @@ export function BindAccountModal({
             <button
               type="button"
               className="absolute inset-y-0 right-0 min-w-16 px-3 text-sm text-blue-700 dark:text-blue-300"
+              aria-label={t("auth.showField", { field: t("dashboard.otpSecret") })}
               aria-pressed={showSecret}
+              aria-controls="secret"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setShowSecret(!showSecret)}
             >
-              {t(showSecret ? "auth.hide" : "auth.show")}
+              {t("auth.show")}
             </button>
           </div>
           <p

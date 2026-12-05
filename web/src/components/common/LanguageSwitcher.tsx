@@ -41,7 +41,7 @@ const LanguageSwitcher: React.FC = () => {
         aria-label={t('language.switchLanguage')}
         value={currentLanguage}
         onChange={(e) => handleLanguageChange(e.target.value)}
-        className="appearance-none bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md min-h-11 px-2 py-2 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:text-white"
+        className="appearance-none bg-white dark:bg-gray-800 border border-gray-500 dark:border-gray-400 rounded-md min-h-11 px-2 py-2 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:text-white"
       >
         {languageOptions.map((language) => (
           <option key={language.code} value={language.code}>

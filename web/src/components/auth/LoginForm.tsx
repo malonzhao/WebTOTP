@@ -62,7 +62,7 @@ export const LoginForm: React.FC = () => {
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4" noValidate>
         <FormErrors errors={errors} labels={{ username: t('auth.username'), password: t('auth.password') }} />
         <div>
-          <label htmlFor="username" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          <label htmlFor="username" className="field-label">
             {t('auth.username')}
           </label>
           <input
@@ -74,16 +74,16 @@ export const LoginForm: React.FC = () => {
             aria-describedby={errors.username ? 'username-error' : undefined}
             value={formData.username}
             onChange={handleInputChange}
-            className={`mt-1 block w-full px-3 py-2 border rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white dark:border-gray-600 dark:placeholder-gray-400 ${errors.username ? 'border-red-500 dark:border-red-400 input-error' : 'border-gray-300 dark:border-gray-600'}`}
+            className="field"
             placeholder={t('auth.username')}
           />
           {errors.username && (
-            <p id="username-error" className="mt-1 text-sm text-danger-600 dark:text-danger-400">{errors.username}</p>
+            <p id="username-error" className="field-error">{errors.username}</p>
           )}
         </div>
 
         <div>
-          <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          <label htmlFor="password" className="field-label">
             {t('auth.password')}
           </label>
           <input
@@ -95,29 +95,21 @@ export const LoginForm: React.FC = () => {
             aria-describedby={errors.password ? 'password-error' : undefined}
             value={formData.password}
             onChange={handleInputChange}
-            className={`mt-1 block w-full px-3 py-2 border rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white dark:border-gray-600 dark:placeholder-gray-400 ${errors.password ? 'border-red-500 dark:border-red-400 input-error' : 'border-gray-300 dark:border-gray-600'}`}
+            className="field"
             placeholder={t('auth.password')}
           />
           {errors.password && (
-            <p id="password-error" className="mt-1 text-sm text-danger-600 dark:text-danger-400">{errors.password}</p>
+            <p id="password-error" className="field-error">{errors.password}</p>
           )}
         </div>
 
         {error && (
-          <div role="alert" className="rounded-md bg-danger-50 dark:bg-danger-900/20 p-4">
-            <p className="text-sm text-danger-800 dark:text-danger-200">{error}</p>
-          </div>
+          <p role="alert" className="error-message">{error}</p>
         )}
 
-        <div className="flex space-x-4">
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full bg-blue-600 hover:bg-blue-700 dark:bg-blue-700 dark:hover:bg-blue-800 text-white font-medium py-2 px-4 rounded-md transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
-          >
-            {isLoading ? t('common.loading') : t('auth.login')}
-          </button>
-        </div>
+        <button type="submit" disabled={isLoading} className="btn-primary w-full">
+          {isLoading ? t('common.loading') : t('auth.login')}
+        </button>
       </form>
     </div>
   );

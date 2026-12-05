@@ -16,8 +16,8 @@ const variantClasses = {
   primary: {
     size: "h-14 w-14",
     icon: "h-6 w-6",
-    base: "bg-primary-600 text-white dark:bg-primary-700",
-    hover: "hover:bg-primary-700 dark:hover:bg-primary-800",
+    base: "bg-primary-600 text-white dark:bg-primary-600",
+    hover: "hover:bg-primary-700 dark:hover:bg-primary-700",
   },
   secondary: {
     size: "h-12 w-12",

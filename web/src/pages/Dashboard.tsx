@@ -145,7 +145,7 @@ export default function Dashboard() {
         </label>
         <div className="relative mb-3 max-w-xl">
           <MagnifyingGlassIcon
-            className="pointer-events-none absolute left-3 top-3 h-5 w-5 text-gray-500"
+            className="pointer-events-none absolute left-3 top-3 h-5 w-5 text-gray-500 dark:text-gray-300"
             aria-hidden="true"
           />
           <input
