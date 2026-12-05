@@ -50,7 +50,7 @@ function App() {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="text-center" role="status">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
           <p className="mt-2 text-gray-600 dark:text-gray-400">{t('common.loading')}</p>
         </div>
       </div>
@@ -61,9 +61,12 @@ function App() {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
         <div className="max-w-md w-full space-y-8 p-8">
-          <h1 className="text-3xl font-bold text-center text-gray-900 dark:text-gray-100">
-            {t('common.appName')}
-          </h1>
+          <div>
+            <img src="/favicon.svg" alt="" className="mx-auto h-12 w-12" />
+            <h1 className="mt-3 text-3xl font-bold text-center text-gray-900 dark:text-gray-100">
+              {t('common.appName')}
+            </h1>
+          </div>
           <div className="error-message" role="alert">
             {t('auth.serverUnavailable')}
           </div>
@@ -90,9 +93,12 @@ function App() {
         </div>
         <div className="flex flex-1 items-center justify-center">
           <div className="max-w-md w-full space-y-8 p-8">
-            <h1 className="text-3xl font-bold text-center text-gray-900 dark:text-gray-100">
-              {t('common.appName')}
-            </h1>
+            <div>
+              <img src="/favicon.svg" alt="" className="mx-auto h-12 w-12" />
+              <h1 className="mt-3 text-3xl font-bold text-center text-gray-900 dark:text-gray-100">
+                {t('common.appName')}
+              </h1>
+            </div>
             <LoginForm />
           </div>
         </div>

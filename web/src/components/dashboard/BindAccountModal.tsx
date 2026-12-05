@@ -192,7 +192,7 @@ export function BindAccountModal({
           )}
           <button
             type="button"
-            className="mt-2 min-h-11 text-sm font-medium text-blue-700 underline dark:text-blue-300"
+            className="mt-2 min-h-11 text-sm font-medium text-primary-700 underline dark:text-primary-300"
             onClick={() => {
               setShowInlinePlatform(!showInlinePlatform);
               setInlineError("");

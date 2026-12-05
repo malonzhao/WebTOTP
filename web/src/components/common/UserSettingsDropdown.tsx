@@ -1,7 +1,7 @@
-import React, { Fragment } from 'react';
+import React from 'react';
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Menu, Transition } from '@headlessui/react';
+import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
 import { ChevronDownIcon, ArrowRightOnRectangleIcon, KeyIcon, Cog6ToothIcon } from '@heroicons/react/24/outline';
 import { useAuthStore } from '../../stores/auth.store';
 
@@ -11,6 +11,10 @@ interface UserSettingsDropdownProps {
   buttonRef?: Ref<HTMLButtonElement>;
 }
 
+const menuActionClass =
+  'menu-action text-gray-700 data-[focus]:bg-gray-100 data-[focus]:text-gray-900 dark:text-gray-300 dark:data-[focus]:bg-gray-700 dark:data-[focus]:text-gray-100';
+
+/** 页头的用户设置下拉菜单，提供平台管理、用户设置与退出登录入口。 */
 const UserSettingsDropdown: React.FC<UserSettingsDropdownProps> = ({ onShowUserSettings, onShowPlatformsManagement, buttonRef }) => {
   const { t } = useTranslation();
   const { logout } = useAuthStore();
@@ -20,67 +24,36 @@ const UserSettingsDropdown: React.FC<UserSettingsDropdownProps> = ({ onShowUserS
   };
 
   return (
-    <Menu as="div" className="relative inline-block text-left">
-      <div>
-        <Menu.Button ref={buttonRef} className="header-control w-28 justify-center">
-          {t('common.settings')}
-          <ChevronDownIcon className="-mr-1 h-5 w-5" aria-hidden="true" />
-        </Menu.Button>
-      </div>
-
-      <Transition
-        as={Fragment}
-        enter="transition ease-out duration-100"
-        enterFrom="transform opacity-0 scale-95"
-        enterTo="transform opacity-100 scale-100"
-        leave="transition ease-in duration-75"
-        leaveFrom="transform opacity-100 scale-100"
-        leaveTo="transform opacity-0 scale-95"
+    <Menu>
+      <MenuButton ref={buttonRef} className="header-control w-28 justify-center">
+        {t('common.settings')}
+        <ChevronDownIcon className="-mr-1 h-5 w-5" aria-hidden="true" />
+      </MenuButton>
+      <MenuItems
+        anchor="bottom end"
+        transition
+        className="z-20 w-56 origin-top-right rounded-md bg-white p-1 shadow-lg ring-1 ring-black/5 transition duration-100 ease-out [--anchor-gap:0.5rem] focus:outline-none data-[closed]:scale-95 data-[closed]:opacity-0 dark:bg-gray-800 dark:ring-gray-700"
       >
-        <Menu.Items className="absolute right-0 z-20 mt-2 w-56 origin-top-right rounded-md bg-white dark:bg-gray-800 shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none">
-          <div className="py-1">
-            <Menu.Item>
-              {({ active }) => (
-                <button
-                  onClick={onShowPlatformsManagement}
-                  className={`${
-                    active ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100' : 'text-gray-700 dark:text-gray-300'
-                  } flex w-full items-center px-4 py-2 text-sm`}
-                >
-                  <Cog6ToothIcon className="mr-3 h-5 w-5 text-gray-500 dark:text-gray-300" aria-hidden="true" />
-                  {t('dashboard.platformManagement')}
-                </button>
-              )}
-            </Menu.Item>
-            <Menu.Item>
-              {({ active }) => (
-                <button
-                  onClick={onShowUserSettings}
-                  className={`${
-                    active ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100' : 'text-gray-700 dark:text-gray-300'
-                  } flex w-full items-center px-4 py-2 text-sm`}
-                >
-                  <KeyIcon className="mr-3 h-5 w-5 text-gray-500 dark:text-gray-300" aria-hidden="true" />
-                  {t('auth.userSettings')}
-                </button>
-              )}
-            </Menu.Item>
-            <Menu.Item>
-              {({ active }) => (
-                <button
-                  onClick={() => void handleLogout()}
-                  className={`${
-                    active ? 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100' : 'text-gray-700 dark:text-gray-300'
-                  } flex w-full items-center px-4 py-2 text-sm`}
-                >
-                  <ArrowRightOnRectangleIcon className="mr-3 h-5 w-5 text-gray-500 dark:text-gray-300" aria-hidden="true" />
-                  {t('auth.logout')}
-                </button>
-              )}
-            </Menu.Item>
-          </div>
-        </Menu.Items>
-      </Transition>
+        <MenuItem>
+          <button type="button" onClick={onShowPlatformsManagement} className={menuActionClass}>
+            <Cog6ToothIcon className="h-5 w-5 text-gray-500 dark:text-gray-300" aria-hidden="true" />
+            {t('dashboard.platformManagement')}
+          </button>
+        </MenuItem>
+        <MenuItem>
+          <button type="button" onClick={onShowUserSettings} className={menuActionClass}>
+            <KeyIcon className="h-5 w-5 text-gray-500 dark:text-gray-300" aria-hidden="true" />
+            {t('auth.userSettings')}
+          </button>
+        </MenuItem>
+        <div role="separator" className="my-1 border-t border-gray-200 dark:border-gray-600" />
+        <MenuItem>
+          <button type="button" onClick={() => void handleLogout()} className={menuActionClass}>
+            <ArrowRightOnRectangleIcon className="h-5 w-5 text-gray-500 dark:text-gray-300" aria-hidden="true" />
+            {t('auth.logout')}
+          </button>
+        </MenuItem>
+      </MenuItems>
     </Menu>
   );
 };

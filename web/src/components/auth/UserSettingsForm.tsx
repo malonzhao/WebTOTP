@@ -16,7 +16,7 @@ interface UserSettingsFormProps {
 const tabClassName = ({ selected }: { selected: boolean }) =>
   `-mb-px min-h-11 whitespace-nowrap border-b-2 px-1 text-sm font-medium ${
     selected
-      ? 'border-blue-700 text-blue-700 dark:border-blue-300 dark:text-blue-300'
+      ? 'border-primary-700 text-primary-700 dark:border-primary-300 dark:text-primary-300'
       : 'border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:text-gray-100'
   }`;
 
@@ -244,7 +244,6 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                 value={usernameFormData.username}
                 onChange={handleUsernameInputChange}
                 className="field"
-                placeholder={t('auth.newUsername')}
               />
               {usernameErrors.username && (
                 <p id="username-error" className="field-error">{usernameErrors.username}</p>
@@ -294,7 +293,6 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                   value={passwordFormData.currentPassword}
                   onChange={handlePasswordInputChange}
                   className="field pr-12"
-                  placeholder={t('auth.currentPassword')}
                 />
                 <VisibilityToggle
                   shown={showPassword.current}
@@ -323,7 +321,6 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                   value={passwordFormData.newPassword}
                   onChange={handlePasswordInputChange}
                   className="field pr-12"
-                  placeholder={t('auth.newPassword')}
                 />
                 <VisibilityToggle
                   shown={showPassword.new}
@@ -355,7 +352,6 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
                   value={passwordFormData.confirmPassword}
                   onChange={handlePasswordInputChange}
                   className="field pr-12"
-                  placeholder={t('auth.confirmPassword')}
                 />
                 <VisibilityToggle
                   shown={showPassword.confirm}

@@ -48,15 +48,11 @@ export const LoginForm: React.FC = () => {
 
   return (
     <div className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 p-6 text-left align-middle shadow-xl">
-      <h2 className="text-lg font-medium leading-6 text-gray-900 dark:text-gray-100 text-center">
-        {t('auth.login')}
-      </h2>
-
       {endReason === 'expired' && (
-        <p className="info-message mt-4">{t('auth.sessionExpired')}</p>
+        <p className="info-message">{t('auth.sessionExpired')}</p>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4" noValidate>
+      <form onSubmit={(e) => void handleSubmit(e)} className={endReason === 'expired' ? 'mt-4 space-y-4' : 'space-y-4'} noValidate>
         <FormErrors errors={errors} labels={{ username: t('auth.username'), password: t('auth.password') }} />
         <div>
           <label htmlFor="username" className="field-label">
@@ -72,7 +68,6 @@ export const LoginForm: React.FC = () => {
             value={formData.username}
             onChange={handleInputChange}
             className="field"
-            placeholder={t('auth.username')}
           />
           {errors.username && (
             <p id="username-error" className="field-error">{errors.username}</p>
@@ -94,7 +89,6 @@ export const LoginForm: React.FC = () => {
               value={formData.password}
               onChange={handleInputChange}
               className="field pr-12"
-              placeholder={t('auth.password')}
             />
             <VisibilityToggle
               shown={showPassword}
