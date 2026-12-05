@@ -88,7 +88,13 @@
     "loadMore": "Load more accounts",
     "secretHint": "Paste the Base32 setup key from the platform’s two-factor authentication settings (for example, JBSWY3DPEHPK3PXP). It uses the letters A–Z and the digits 2–7; spaces and hyphens are removed automatically.",
     "deleteWarning": "This removes the account and its saved key from WebTOTP. Codes will no longer be available here. Make sure you have another authenticator or recovery method before deleting.",
-    "codeUndecryptable": "Code unavailable · the stored secret cannot be decrypted"
+    "codeUndecryptable": "Code unavailable · the stored secret cannot be decrypted",
+    "importedFromLink": "Filled from the link: {{fields, list}}.",
+    "importedFields": {
+      "secret": "secret",
+      "accountName": "account name",
+      "platform": "platform"
+    }
   },
   "platforms": {
     "addPlatform": "Add Platform",
@@ -103,7 +109,8 @@
     "required": "This field is required.",
     "checkFields": "Check the following fields",
     "secret": {
-      "uri": "This is a setup link, not the key. Enter the setup key itself, usually shown as text next to the QR code.",
+      "uri": "Couldn't read this setup link. Check that it was copied completely, or enter the setup key itself.",
+      "uriUnsupported": "This setup link uses settings WebTOTP doesn't support. Only TOTP links with SHA1, 6 digits, and a 30-second period can be used.",
       "alphabet": "The key can contain only the letters A–Z and the digits 2–7. Check for 0, 1, 8, 9, or other characters.",
       "tooShort": "The key is too short. It needs at least 16 letters and digits.",
       "tooLong": "The key is too long. It can have at most 256 letters and digits."

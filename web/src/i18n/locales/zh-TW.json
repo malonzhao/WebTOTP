@@ -87,7 +87,13 @@
     "loadMore": "載入更多帳戶",
     "secretHint": "貼上平台兩步驟驗證設定提供的 Base32 金鑰，例如 JBSWY3DPEHPK3PXP。金鑰由字母 A–Z 與數字 2–7 組成，空格與連字號會自動移除。",
     "deleteWarning": "此操作將從 WebTOTP 移除該帳戶及儲存的金鑰，此處將無法再提供驗證碼。刪除前請確認有其他驗證器或復原方式。",
-    "codeUndecryptable": "驗證碼無法使用 · 無法解密已儲存的金鑰"
+    "codeUndecryptable": "驗證碼無法使用 · 無法解密已儲存的金鑰",
+    "importedFromLink": "已從連結填入：{{fields, list}}。",
+    "importedFields": {
+      "secret": "金鑰",
+      "accountName": "帳戶名稱",
+      "platform": "平台"
+    }
   },
   "platforms": {
     "addPlatform": "新增平台",
@@ -102,7 +108,8 @@
     "required": "此欄位不能為空。",
     "checkFields": "請檢查以下欄位",
     "secret": {
-      "uri": "這是設定連結，不是金鑰。請輸入金鑰本身，通常以文字形式顯示在 QR 碼旁邊。",
+      "uri": "無法讀取這個設定連結。請檢查是否完整複製，或直接輸入金鑰本身。",
+      "uriUnsupported": "此設定連結使用了 WebTOTP 不支援的設定。僅支援 SHA1、6 位數、30 秒週期的 TOTP 連結。",
       "alphabet": "金鑰只能包含字母 A–Z 與數字 2–7，請檢查是否含有 0、1、8、9 或其他字元。",
       "tooShort": "金鑰太短，至少需要 16 個字母或數字。",
       "tooLong": "金鑰太長，最多只能有 256 個字母或數字。"

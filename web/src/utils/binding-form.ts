@@ -1,3 +1,4 @@
+import { parseOtpauth } from './otpauth';
 import { checkSecret, SECRET_MAX_LENGTH } from './secret';
 import type { FieldErrors } from './validation';
 
@@ -14,7 +15,9 @@ export const emptyBinding: BindingDraft = { platformId: '', accountName: '', sec
 /** 密钥输入当前应显示的错误 i18n 键，长度不足只在提交或离开输入框后提示，无错误时为空串。 */
 export function secretErrorKey(value: string, submitting: boolean, blurred: boolean): string {
   const { secret, error } = checkSecret(value);
-  if (error === 'uri') return 'validation.secret.uri';
+  if (error === 'uri') {
+    return parseOtpauth(value).kind === 'unsupported' ? 'validation.secret.uriUnsupported' : 'validation.secret.uri';
+  }
   if (error === 'alphabet') return 'validation.secret.alphabet';
   if (error !== 'length') return '';
   if (secret.length > SECRET_MAX_LENGTH) return 'validation.secret.tooLong';

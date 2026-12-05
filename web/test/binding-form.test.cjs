@@ -18,6 +18,18 @@ test('format errors in the secret are reported while typing', t => {
   assert.equal(secretErrorKey(validSecret, false, false), '');
 });
 
+test('setup links are reported as unsupported or unreadable', t => {
+  const { secretErrorKey } = load(t);
+  const base = 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP';
+  assert.equal(secretErrorKey('otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1', false, false), 'validation.secret.uriUnsupported');
+  assert.equal(secretErrorKey(base + '&digits=8', false, false), 'validation.secret.uriUnsupported');
+  assert.equal(secretErrorKey(base + '&algorithm=SHA256', false, false), 'validation.secret.uriUnsupported');
+  assert.equal(secretErrorKey('otpauth://totp/x?issuer=a', false, false), 'validation.secret.uri');
+  assert.equal(secretErrorKey('otpauth://totp', false, false), 'validation.secret.uri');
+  assert.equal(secretErrorKey('otpauth://totp/%zz?secret=JBSWY3DPEHPK3PXP', false, false), 'validation.secret.uri');
+  assert.equal(secretErrorKey(base, false, false), 'validation.secret.uri');
+});
+
 test('a short secret is reported only after leaving the field or submitting', t => {
   const { secretErrorKey } = load(t);
   assert.equal(secretErrorKey('JBSW', false, false), '');

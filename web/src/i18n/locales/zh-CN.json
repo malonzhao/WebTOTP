@@ -87,7 +87,13 @@
     "loadMore": "加载更多账户",
     "secretHint": "粘贴平台两步验证设置提供的 Base32 密钥，例如 JBSWY3DPEHPK3PXP。密钥由字母 A–Z 和数字 2–7 组成，空格和连字符会自动移除。",
     "deleteWarning": "此操作将从 WebTOTP 移除该账户及保存的密钥，此处将无法再提供验证码。删除前请确保有其他验证器或恢复方式。",
-    "codeUndecryptable": "验证码不可用 · 无法解密已保存的密钥"
+    "codeUndecryptable": "验证码不可用 · 无法解密已保存的密钥",
+    "importedFromLink": "已从链接填入：{{fields, list}}。",
+    "importedFields": {
+      "secret": "密钥",
+      "accountName": "账户名称",
+      "platform": "平台"
+    }
   },
   "platforms": {
     "addPlatform": "添加平台",
@@ -102,7 +108,8 @@
     "required": "此字段不能为空。",
     "checkFields": "请检查以下字段",
     "secret": {
-      "uri": "这是设置链接，不是密钥。请输入密钥本身，通常以文字形式显示在二维码旁边。",
+      "uri": "无法读取这个设置链接。请检查是否完整复制，或直接输入密钥本身。",
+      "uriUnsupported": "此设置链接使用了 WebTOTP 不支持的设置。仅支持 SHA1、6 位、30 秒周期的 TOTP 链接。",
       "alphabet": "密钥只能包含字母 A–Z 和数字 2–7，请检查是否含有 0、1、8、9 或其他字符。",
       "tooShort": "密钥太短，至少需要 16 个字母或数字。",
       "tooLong": "密钥太长，最多只能有 256 个字母或数字。"
