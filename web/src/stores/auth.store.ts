@@ -4,7 +4,7 @@ import i18n from '../i18n';
 import { authService, AuthService, type UpdatePasswordDto, type UpdateUsernameDto } from '../services/api/auth';
 import type { LoginDto } from '../services/api/dto/auth.dto';
 import { describeApiError, type ApiOperation } from '../services/api/errors';
-import { tokenSubject } from '../services/api/token-storage';
+import { clearEndReason, endStoredSession, readEndReason, tokenSubject, type SessionEndReason } from '../services/api/token-storage';
 import type { AuthTokens, User } from '../types';
 import { reportError } from '../utils/report-error';
 import { useUserPlatformsStore } from './user-platforms.store';
@@ -17,6 +17,9 @@ export interface AuthState {
   tokens: AuthTokens | null;
   user: User | null;
   unavailable: boolean;
+  endReason: SessionEndReason | null;
+  profileLoading: boolean;
+  profileError: string | null;
   updatePasswordLoading: boolean;
   updatePasswordError: string | null;
   currentPasswordError: string | null;
@@ -34,6 +37,7 @@ export interface AuthState {
   clearUpdateUsernameState: () => void;
   resetSettingsDialog: () => void;
   handleTokenExpired: () => void;
+  handleSessionEnded: () => void;
 }
 
 /** 持久化到 localStorage 的认证状态子集。 */
@@ -45,6 +49,19 @@ const apiErrorText = (operation: ApiOperation, error: unknown): string => {
   return i18n.t(key, params);
 };
 
+/** 后台登出请求的超时毫秒数。 */
+const LOGOUT_TIMEOUT_MS = 5000;
+
+/** 会话结束时清空的认证状态。 */
+const signedOutState = {
+  isAuthenticated: false,
+  unavailable: false,
+  tokens: null,
+  user: null,
+  profileLoading: false,
+  profileError: null,
+} satisfies Partial<AuthState>;
+
 export const useAuthStore = create<AuthState>()(
   persist<AuthState, [], [], PersistedAuthState>(
     (set, get) => ({
@@ -54,6 +71,9 @@ export const useAuthStore = create<AuthState>()(
       tokens: null,
       user: null,
       unavailable: false,
+      endReason: readEndReason(),
+      profileLoading: false,
+      profileError: null,
       updatePasswordLoading: false,
       updatePasswordError: null,
       currentPasswordError: null,
@@ -77,9 +97,13 @@ export const useAuthStore = create<AuthState>()(
           if (!current) {
             throw new Error('Session ended while signing in');
           }
+          clearEndReason();
+          sessionEpoch += 1;
           set({
             tokens: current,
             user,
+            endReason: null,
+            profileError: null,
             unavailable: false,
             isAuthenticated: true,
             isLoading: false
@@ -105,7 +129,8 @@ export const useAuthStore = create<AuthState>()(
         if (before !== null && before === after) {
           return;
         }
-        set({ user: null });
+        sessionEpoch += 1;
+        set({ user: null, profileLoading: false, profileError: null });
         void useUserPlatformsStore.getState().reloadUserPlatforms();
         try {
           const profile = await authService.getCurrentUser();
@@ -119,37 +144,35 @@ export const useAuthStore = create<AuthState>()(
 
       loadCurrentUser: async () => {
         const currentState = get();
-        if (currentState.user) {
+        if (currentState.user || currentState.profileLoading) {
           return;
         }
+        const epoch = sessionEpoch;
+        set({ profileLoading: true });
         try {
           const user = await authService.getCurrentUser();
-          set({ user });
+          if (epoch === sessionEpoch) {
+            set({ user, profileLoading: false, profileError: null });
+          }
         } catch (error) {
           reportError('Failed to load user data', error);
+          if (epoch === sessionEpoch) {
+            set({ profileLoading: false, profileError: apiErrorText('loadProfile', error) });
+          }
         }
       },
 
-      logout: async () => {
-        try {
-          const tokens = get().tokens;
-          if (tokens?.refreshToken) {
-            await authService.logout(tokens.refreshToken);
-          }
-          AuthService.clearTokens();
-          set({
-            tokens: null,
-            isAuthenticated: false,
-            user: null
-          });
-        } catch {
-          AuthService.clearTokens();
-          set({
-            tokens: null,
-            isAuthenticated: false,
-            user: null
+      logout: () => {
+        const refreshToken = AuthService.getTokens()?.refreshToken ?? get().tokens?.refreshToken;
+        endStoredSession('signedOut');
+        sessionEpoch += 1;
+        set({ ...signedOutState, endReason: 'signedOut' });
+        if (refreshToken) {
+          void authService.logout(refreshToken, LOGOUT_TIMEOUT_MS).catch((error: unknown) => {
+            reportError('Background logout request failed', error);
           });
         }
+        return Promise.resolve();
       },
 
       updatePassword: async (updatePasswordDto) => {
@@ -246,13 +269,13 @@ export const useAuthStore = create<AuthState>()(
       },
 
       handleTokenExpired: () => {
-        AuthService.clearTokens();
-        set({
-          isAuthenticated: false,
-          unavailable: false,
-          tokens: null,
-          user: null,
-        });
+        sessionEpoch += 1;
+        set({ ...signedOutState, endReason: endStoredSession('expired') });
+      },
+
+      handleSessionEnded: () => {
+        sessionEpoch += 1;
+        set({ ...signedOutState, endReason: readEndReason() ?? 'expired' });
       },
     }),
     {
@@ -266,6 +289,8 @@ export const useAuthStore = create<AuthState>()(
 );
 /** 设置对话框已打开的次数。 */
 let settingsDialogVisit = 0;
+/** 本标签页会话或其用户每次变化时递增的序号。 */
+let sessionEpoch = 0;
 /** 进行中或已完成的启动会话校验。 */
 let authInitialization: Promise<void> | null = null;
 
@@ -282,7 +307,13 @@ export const initializeAuthState = (): Promise<void> => {
   authInitialization = Promise.resolve().then(async () => {
     try {
       if (!AuthService.getTokens()) {
-        useAuthStore.getState().handleTokenExpired();
+        if (useAuthStore.getState().isAuthenticated) {
+          useAuthStore.getState().handleTokenExpired();
+        } else {
+          AuthService.clearTokens();
+          sessionEpoch += 1;
+          useAuthStore.setState({ ...signedOutState, endReason: readEndReason() });
+        }
         return;
       }
       const user = await authService.getCurrentUser();
@@ -291,9 +322,11 @@ export const initializeAuthState = (): Promise<void> => {
         useAuthStore.getState().handleTokenExpired();
         return;
       }
+      clearEndReason();
       useAuthStore.setState({
         tokens,
         user,
+        endReason: null,
         unavailable: false,
         isAuthenticated: true
       });

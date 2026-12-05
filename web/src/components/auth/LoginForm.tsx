@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../stores/auth.store';
 import { FormErrors } from '../common/FormErrors';
@@ -13,7 +13,12 @@ export const LoginForm: React.FC = () => {
   const [errors, setErrors] = useState<Partial<LoginDto>>({});
   const { t } = useTranslation();
   
-  const { login, isLoading, error } = useAuthStore();
+  const { login, isLoading, error, endReason } = useAuthStore();
+  const [showExpired, setShowExpired] = useState(false);
+
+  useEffect(() => {
+    setShowExpired(endReason === 'expired');
+  }, [endReason]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -46,9 +51,13 @@ export const LoginForm: React.FC = () => {
 
   return (
     <div className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-gray-800 p-6 text-left align-middle shadow-xl">
-      <h3 className="text-lg font-medium leading-6 text-gray-900 dark:text-gray-100 text-center">
+      <h2 className="text-lg font-medium leading-6 text-gray-900 dark:text-gray-100 text-center">
         {t('auth.login')}
-      </h3>
+      </h2>
+
+      <div role="status">
+        {showExpired && <p className="info-message mt-4">{t('auth.sessionExpired')}</p>}
+      </div>
 
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-4" noValidate>
         <FormErrors errors={errors} labels={{ username: t('auth.username'), password: t('auth.password') }} />

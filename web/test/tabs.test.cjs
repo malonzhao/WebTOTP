@@ -72,6 +72,46 @@ test('signing out in one tab signs out the other and clears its codes', async t 
   assert.equal(bindings.getState().otpData.size, 0);
 });
 
+test('Ending a session is visible: signing out in one tab shows the other tab the login page without the expired notice', async t => {
+  const server = createServer();
+  const [first, second] = await tabs(t, server);
+  await first.useAuthStore.getState().logout();
+  await settle();
+  for (const tab of [first, second]) {
+    const state = tab.useAuthStore.getState();
+    assert.equal(state.isAuthenticated, false);
+    assert.equal(state.endReason, 'signedOut');
+  }
+  assert.deepEqual(server.logouts, ['old-refresh']);
+});
+
+test('a session that expires in one tab shows the expired notice in the other tab', async t => {
+  const server = createServer();
+  const [first, second] = await tabs(t, server);
+  server.access.clear();
+  server.refresh = 'revoked';
+  await assert.rejects(() => first.api.get('/user-platforms'));
+  await settle();
+  for (const tab of [first, second]) {
+    const state = tab.useAuthStore.getState();
+    assert.equal(state.isAuthenticated, false);
+    assert.equal(state.endReason, 'expired');
+  }
+});
+
+test('a tab that learns of the token removal before the end reason still shows the reason', async t => {
+  const [first, second] = await tabs(t, createServer());
+  first.storage.removeItem('accessToken');
+  first.storage.removeItem('refreshToken');
+  first.storage.setItem('authGeneration', 'ended');
+  await settle();
+  assert.equal(second.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(second.useAuthStore.getState().endReason, 'expired');
+  first.storage.setItem('authEndReason', 'signedOut');
+  await settle();
+  assert.equal(second.useAuthStore.getState().endReason, 'signedOut');
+});
+
 test('concurrent refreshes in two tabs leave both signed in with the winning tokens', async t => {
   const server = createServer();
   const waiting = [];
@@ -169,7 +209,9 @@ test('a refresh that completes after another tab signed out does not restore the
   for (const tab of [first, second]) {
     assert.equal(tab.useAuthStore.getState().isAuthenticated, false);
     assert.equal(tab.useAuthStore.getState().tokens, null);
+    assert.equal(tab.useAuthStore.getState().endReason, 'signedOut');
   }
+  assert.equal(first.storage.getItem('authEndReason'), 'signedOut');
 });
 
 test('a tab that receives tokens of a different user reloads the profile and resets its bindings', async t => {

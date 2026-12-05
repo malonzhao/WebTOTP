@@ -50,7 +50,7 @@
     "registerFailed": "Registration failed",
     "passwordUpdatedSuccessfully": "Password updated successfully",
     "usernameUpdatedSuccessfully": "Username updated successfully",
-    "sessionExpired": "Session expired, please login again",
+    "sessionExpired": "Your session has expired. Please log in again.",
     "invalidCredentials": "Invalid username or password",
     "password": "Password",
     "username": "Username",

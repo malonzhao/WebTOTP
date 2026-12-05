@@ -2,7 +2,7 @@ import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, In
 import i18n from '../../i18n';
 import type { AuthTokens } from '../../types';
 import { reportError } from '../../utils/report-error';
-import { AUTH_GENERATION_KEY, clearStoredTokens, readStoredTokens, writeStoredTokens } from './token-storage';
+import { AUTH_GENERATION_KEY, endStoredSession, readStoredTokens, writeStoredTokens } from './token-storage';
 
 /** 刷新被 401 拒绝后等待其他标签页写入新令牌的时长与轮询间隔。 */
 export const refreshRaceTiming = { waitMs: 2000, pollMs: 100 };
@@ -60,7 +60,7 @@ class ApiClient {
   }
 
   private expireAuthentication(): void {
-    clearStoredTokens();
+    endStoredSession('expired');
     window.dispatchEvent(new CustomEvent('auth-token-expired'));
   }
 

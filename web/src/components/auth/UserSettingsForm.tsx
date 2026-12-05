@@ -47,7 +47,9 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
     updateUsernameSuccess,
     clearUpdateUsernameState,
     user,
-    loadCurrentUser
+    loadCurrentUser,
+    profileLoading,
+    profileError
   } = useAuthStore();
 
   const visiblePasswordErrors = useMemo(() => ({
@@ -215,11 +217,23 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
             </div>
           )}
 
-          {user && (
+          {user ? (
             <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-700 rounded-md">
               <p className="text-sm text-gray-600 dark:text-gray-300">
                 {t('auth.currentUsername')}: <span className="font-medium">{user.username}</span>
               </p>
+            </div>
+          ) : profileError && (
+            <div role="alert" className="error-message mb-4">
+              {profileError}
+              <button
+                type="button"
+                className="ml-2 min-h-11 underline"
+                disabled={profileLoading}
+                onClick={() => void loadCurrentUser()}
+              >
+                {profileLoading ? t('common.loading') : t('common.retry')}
+              </button>
             </div>
           )}
 

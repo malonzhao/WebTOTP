@@ -50,7 +50,7 @@
     "registerFailed": "注册失败",
     "passwordUpdatedSuccessfully": "密码更新成功",
     "usernameUpdatedSuccessfully": "用户名修改成功",
-    "sessionExpired": "会话已过期，请重新登录",
+    "sessionExpired": "登录已过期，请重新登录。",
     "invalidCredentials": "用户名或密码错误",
     "password": "密码",
     "username": "用户名",

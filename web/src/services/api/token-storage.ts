@@ -46,3 +46,28 @@ export function clearStoredTokens(): void {
   localStorage.removeItem('refreshToken');
   bumpGeneration();
 }
+
+/** 会话结束的原因。 */
+export type SessionEndReason = 'expired' | 'signedOut';
+
+/** localStorage 中记录最近一次会话结束原因的键。 */
+export const END_REASON_KEY = 'authEndReason';
+
+/** 读取已存储的会话结束原因，没有或无法识别时返回 null。 */
+export function readEndReason(): SessionEndReason | null {
+  const reason = localStorage.getItem(END_REASON_KEY);
+  return reason === 'expired' || reason === 'signedOut' ? reason : null;
+}
+
+/** 记录会话结束原因并清除令牌，返回最终记录的原因。 */
+export function endStoredSession(reason: SessionEndReason): SessionEndReason {
+  const recorded = reason === 'expired' && !readStoredTokens() ? readEndReason() ?? reason : reason;
+  localStorage.setItem(END_REASON_KEY, recorded);
+  clearStoredTokens();
+  return recorded;
+}
+
+/** 清除已存储的会话结束原因。 */
+export function clearEndReason(): void {
+  localStorage.removeItem(END_REASON_KEY);
+}
