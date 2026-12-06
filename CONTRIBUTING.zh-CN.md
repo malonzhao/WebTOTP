@@ -64,16 +64,18 @@ git pull upstream main          # 直接克隆主仓库时用 origin main
 git switch -c feat/<short-name>
 ```
 
-| 前缀 | 用途 |
-| --- | --- |
-| `feat/` | 新功能或行为变更 |
-| `fix/` | 缺陷修复 |
-| `refactor/` | 不改变行为的重构 |
-| `test/` | 仅测试 |
-| `doc/` | 仅文档 |
-| `chore/` | 工具、依赖、日常维护 |
+| 前缀 | 用途 | 合并后发布 |
+| --- | --- | --- |
+| `feat/` | 新功能或行为变更 | minor |
+| `fix/` | 缺陷修复 | patch |
+| `refactor/` | 不改变行为的重构 | patch |
+| `test/` | 仅测试 | 不发布 |
+| `doc/` | 仅文档 | 不发布 |
+| `chore/` | 工具、依赖、日常维护 | 不发布 |
 
 一个分支只做一件事。不要使用 `codex/*` 分支。
+
+每次合入 `main` 都可能发布版本。版本号由最新的发布标签和其后合并的 PR 决定：PR 标题以 `BREAKING` 开头时发布 major 版本，否则按上表由分支前缀决定，`build/`、`deps/` 和 Dependabot 的 `dependabot/` 分支发布 patch 版本，其他前缀不发布。维护者可以给 PR 打 `release:major`、`release:minor`、`release:patch`、`release:none` 中的一个标签来覆盖它的级别。
 
 涉及用户可见行为或 API 的变更使用 [OpenSpec](https://github.com/Fission-AI/OpenSpec) 规划：提案、设计、增量规格和任务清单放在 `openspec/changes/<name>/`，归档后同步到 `openspec/specs/`。小修复和纯文档改动无需变更提案。
 
@@ -82,7 +84,7 @@ git switch -c feat/<short-name>
 - **格式与静态检查**：Go 代码须通过 `gofmt` 和 `go vet`；前端代码须通过 ESLint 且零警告，`npm --prefix web run lint:fix` 可自动修复部分问题。
 - **依赖**：新增依赖前先在 issue 或 PR 中讨论，并一并提交更新后的 `go.sum` 或 `web/package-lock.json`。
 - **工具链**：修改 Go 或 Node.js 版本时，同时更新 `go.mod`、`web/.nvmrc` 和 `docker/Dockerfile` 的基础镜像，三者不一致时 CI 会失败。
-- **版本号**：不要修改根目录的 `VERSION`（合入对它的修改即发布版本），`web/package.json` 的版本保持 `0.0.0`。
+- **版本号**：版本号只来自发布标签，不要新增版本文件或在源码中修改版本号，`web/package.json` 的版本保持 `0.0.0`。`make build` 注入最近的 `v*` 标签，取不到标签时为 `dev`。
 - **文档**：修改了 `README.md` 描述的行为时，在同一个 PR 中同步更新 `README.zh-CN.md`。
 - **敏感信息**：切勿提交 `.env`、数据库文件或真实的 TOTP 密钥，测试数据放在 `testdata/`。
 
@@ -100,7 +102,7 @@ make build   # 前端构建、内嵌产物、bin/webtotp
 
 - **运行构建产物**：`./bin/webtotp` 在 8080 端口同时提供 API 和内嵌的 Web 应用。
 - **模糊测试解析器**：`go test -run '^$' -fuzz '^FuzzParseDotEnv$' -fuzztime 30s ./internal/config/`（每次只能跑一个目标；失败输入会写入该包的 `testdata/fuzz/`，之后随 `go test` 一起运行）。
-- **Docker 镜像**（改动 `docker/`、依赖或工具链文件时）：`docker build -f docker/Dockerfile --build-arg VERSION=$(cat VERSION) -t webtotp:dev .`
+- **Docker 镜像**（改动 `docker/`、依赖或工具链文件时）：`docker build -f docker/Dockerfile -t webtotp:dev .`（镜像报告的版本为 `dev`）
 - **UI 改动**：在浏览器中走查受影响的页面，包括键盘操作、窄屏与宽屏、浅色与深色主题。
 
 ## 8. 提交并创建 PR
@@ -121,7 +123,7 @@ PR 描述应包含：
 4. **手动或浏览器验证的观察结果**（如有）。
 5. **局限**：未测试的场景及原因。
 
-每个 PR 都会触发 CI，必需检查为 `validate`。合并前若 `main` 有新提交，把它合入你的分支并重跑受影响的检查。发版、标签和 `VERSION` 文件由维护者处理，贡献者不要创建或推送标签。
+每个 PR 都会触发 CI，必需检查为 `validate`。合并前若 `main` 有新提交，把它合入你的分支并重跑受影响的检查。发版、Git 标签和 PR 的 `release:*` 标签由维护者处理，贡献者不要创建或推送标签。
 
 ## 9. 收尾清理
 

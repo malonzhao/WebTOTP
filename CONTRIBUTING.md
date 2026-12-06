@@ -64,16 +64,18 @@ git pull upstream main          # or origin main if you cloned the main reposito
 git switch -c feat/<short-name>
 ```
 
-| Prefix | Use for |
-| --- | --- |
-| `feat/` | new features or behavior changes |
-| `fix/` | bug fixes |
-| `refactor/` | restructuring without behavior changes |
-| `test/` | tests only |
-| `doc/` | documentation only |
-| `chore/` | tooling, dependencies, maintenance |
+| Prefix | Use for | Release when merged |
+| --- | --- | --- |
+| `feat/` | new features or behavior changes | minor |
+| `fix/` | bug fixes | patch |
+| `refactor/` | restructuring without behavior changes | patch |
+| `test/` | tests only | none |
+| `doc/` | documentation only | none |
+| `chore/` | tooling, dependencies, maintenance | none |
 
 Keep one purpose per branch. Do not use `codex/*` branches.
+
+Every merge into `main` may publish a release. The version comes from the latest release tag and the PRs merged since it: a PR title starting with `BREAKING` makes a major release, otherwise the branch prefix decides as in the table, `build/`, `deps/`, and Dependabot's `dependabot/` branches publish a patch release, and any other prefix publishes nothing. The maintainer can override a PR's level with exactly one of the labels `release:major`, `release:minor`, `release:patch`, or `release:none`.
 
 Changes to user-visible behavior or the API are planned with [OpenSpec](https://github.com/Fission-AI/OpenSpec): the proposal, design, delta specs, and tasks live in `openspec/changes/<name>/`, and the archived result updates `openspec/specs/`. Small fixes and documentation changes do not need a change proposal.
 
@@ -82,7 +84,7 @@ Changes to user-visible behavior or the API are planned with [OpenSpec](https://
 - **Formatting and lint**: Go code must pass `gofmt` and `go vet`; web code must pass ESLint with zero warnings. `npm --prefix web run lint:fix` fixes what it can.
 - **Dependencies**: discuss new dependencies in the issue or PR first, and commit the updated `go.sum` or `web/package-lock.json` with them.
 - **Toolchains**: when changing the Go or Node.js version, update `go.mod`, `web/.nvmrc`, and the `docker/Dockerfile` base images together; CI fails when they differ.
-- **Versions**: do not edit the root `VERSION` (merging a change to it publishes a release) and keep `web/package.json` at `0.0.0`.
+- **Versions**: the version comes only from release tags; do not add a version file or bump a version in the source, and keep `web/package.json` at `0.0.0`. `make build` stamps the nearest `v*` tag, or `dev` when no tag is reachable.
 - **Docs**: when you change behavior described in `README.md`, update `README.zh-CN.md` in the same PR.
 - **Secrets**: never commit `.env`, databases, or real TOTP secrets. Test fixtures belong in `testdata/`.
 
@@ -100,7 +102,7 @@ Also, as relevant to your change:
 
 - **Run the built binary**: `./bin/webtotp` serves the API and the embedded web app on port 8080.
 - **Fuzz a parser**: `go test -run '^$' -fuzz '^FuzzParseDotEnv$' -fuzztime 30s ./internal/config/` (one target at a time; failing inputs land in `testdata/fuzz/` and run with `go test` afterwards).
-- **Docker image** (for changes under `docker/`, dependency or toolchain files): `docker build -f docker/Dockerfile --build-arg VERSION=$(cat VERSION) -t webtotp:dev .`
+- **Docker image** (for changes under `docker/`, dependency or toolchain files): `docker build -f docker/Dockerfile -t webtotp:dev .` (the image reports version `dev`)
 - **UI changes**: exercise the affected pages in a browser, including keyboard navigation, narrow and wide screens, and both light and dark themes.
 
 ## 8. Commit and open a pull request
@@ -121,7 +123,7 @@ The PR description should include:
 4. **Manual or browser observations**, if any.
 5. **Limitations**: scenarios you did not test and why.
 
-CI runs on every PR; the required check is `validate`. If `main` moves on before the merge, merge it into your branch and rerun the affected checks. Releases, tags, and the `VERSION` file are handled by the maintainer; contributors never create or push tags.
+CI runs on every PR; the required check is `validate`. If `main` moves on before the merge, merge it into your branch and rerun the affected checks. Releases, tags, and the `release:*` PR labels are handled by the maintainer; contributors never create or push tags.
 
 ## 9. Clean up
 

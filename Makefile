@@ -1,6 +1,6 @@
 WEB_DIST := web/dist
 BUNDLE_DIR := internal/webui/bundle
-APP_VERSION := $(shell cat VERSION)
+APP_VERSION := $(or $(patsubst v%,%,$(shell git describe --tags --match 'v[0-9]*' --exclude 'v*-*' --abbrev=0 2>/dev/null)),dev)
 
 .DEFAULT_GOAL := build
 
@@ -21,7 +21,7 @@ dev-api:
 dev-web:
 	npm --prefix web run dev
 
-# 构建 Web 应用、复制到内嵌目录并编译注入 VERSION 版本号的 bin/webtotp。
+# 构建 Web 应用、复制到内嵌目录并编译注入最近版本 tag（取不到时为 dev）的 bin/webtotp。
 build:
 	npm --prefix web run build
 	$(MAKE) bundle
