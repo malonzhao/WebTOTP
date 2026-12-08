@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -136,6 +137,101 @@ func TestUserUpdatesUnknownAndConflict(t *testing.T) {
 	}
 	if u, err := db.UpdateUsername(ctx, legacyAdminID, "admin"); err != nil || u.Username != "admin" {
 		t.Fatalf("rename to own name: %+v, %v", u, err)
+	}
+}
+
+// otherUsersSnapshot 以 quote() 形式按 rowid 顺序读出除 id 外全部用户的整行。
+func otherUsersSnapshot(t *testing.T, db *DB, id string) string {
+	t.Helper()
+	cols, err := tableColumns(context.Background(), db.sql, "users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := make([]string, len(cols))
+	for i, c := range cols {
+		quoted[i] = fmt.Sprintf(`quote("%s")`, c)
+	}
+	return queryString(t, db, fmt.Sprintf(`SELECT coalesce(group_concat(%s, ','), '') FROM (SELECT * FROM "users" WHERE "id" != ? ORDER BY rowid)`, strings.Join(quoted, ` || '|' || `)), id)
+}
+
+// TestSecondaryPasswordSetAndClear 确认设置、更换与清除二级密码按原样写入调用方给出的哈希或置为 NULL，都更新 updatedAt，且不动该用户的其他列与其他用户。
+func TestSecondaryPasswordSetAndClear(t *testing.T) {
+	for name, open := range map[string]func(*testing.T, *fakeClock) *DB{"fresh": openFresh, "legacy": openLegacy} {
+		t.Run(name, func(t *testing.T) {
+			clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+			db := open(t, clock)
+			ctx := context.Background()
+			admin, err := db.UserByUsername(ctx, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustSetRefreshToken(t, db, admin.ID, "kept-token")
+			admin, err = db.UserByID(ctx, admin.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			others := otherUsersSnapshot(t, db, admin.ID)
+
+			steps := []struct {
+				name   string
+				apply  func() error
+				want   string
+				stored string
+			}{
+				{"set", func() error { return db.SetSecondaryPassword(ctx, admin.ID, "hash-one") }, "hash-one", "text"},
+				{"change", func() error { return db.SetSecondaryPassword(ctx, admin.ID, "hash-two") }, "hash-two", "text"},
+				{"clear", func() error { return db.ClearSecondaryPassword(ctx, admin.ID) }, "", "null"},
+				{"clear again", func() error { return db.ClearSecondaryPassword(ctx, admin.ID) }, "", "null"},
+			}
+			for _, step := range steps {
+				clock.Advance(time.Minute)
+				if err := step.apply(); err != nil {
+					t.Fatalf("%s: %v", step.name, err)
+				}
+				u, err := db.UserByID(ctx, admin.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if u.SecondaryPasswordHash != step.want {
+					t.Errorf("%s: SecondaryPasswordHash = %q, want %q", step.name, u.SecondaryPasswordHash, step.want)
+				}
+				if got := queryString(t, db, `SELECT typeof("secondaryPassword") FROM "users" WHERE "id" = ?`, admin.ID); got != step.stored {
+					t.Errorf("%s: stored type = %s, want %s", step.name, got, step.stored)
+				}
+				if !u.UpdatedAt.Equal(clock.Now()) {
+					t.Errorf("%s: updatedAt = %v, want %v", step.name, u.UpdatedAt, clock.Now())
+				}
+				want := admin
+				want.SecondaryPasswordHash = step.want
+				want.UpdatedAt = u.UpdatedAt
+				if !reflect.DeepEqual(u, want) {
+					t.Errorf("%s: user = %+v, want %+v", step.name, u, want)
+				}
+				if byName, err := db.UserByUsername(ctx, "admin"); err != nil || byName.SecondaryPasswordHash != step.want {
+					t.Errorf("%s: UserByUsername = %+v, %v", step.name, byName, err)
+				}
+				if got := otherUsersSnapshot(t, db, admin.ID); got != others {
+					t.Errorf("%s: other users changed:\n before %s\n after  %s", step.name, others, got)
+				}
+			}
+		})
+	}
+}
+
+// TestSecondaryPasswordUnknownUser 确认对不存在的用户设置或清除二级密码返回 ErrNotFound 且不改动任何行。
+func TestSecondaryPasswordUnknownUser(t *testing.T) {
+	db := openLegacy(t, nil)
+	ctx := context.Background()
+	const unknown = "cunknown000000000000000000"
+	before := snapshotTable(t, db, "users")
+	if err := db.SetSecondaryPassword(ctx, unknown, "hash"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("set secondary password on unknown user: err = %v, want ErrNotFound", err)
+	}
+	if err := db.ClearSecondaryPassword(ctx, unknown); !errors.Is(err, ErrNotFound) {
+		t.Errorf("clear secondary password on unknown user: err = %v, want ErrNotFound", err)
+	}
+	if after := snapshotTable(t, db, "users"); !reflect.DeepEqual(before, after) {
+		t.Fatalf("users changed:\n before %v\n after  %v", before, after)
 	}
 }
 

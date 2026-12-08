@@ -1,8 +1,8 @@
 import type { AuthTokens } from '../types';
 import { AUTH_GENERATION_KEY, END_REASON_KEY, readEndReason, readStoredTokens } from '../services/api/token-storage';
-import { useAuthStore } from './auth.store';
+import { SECONDARY_PASSWORD_KEY, useAuthStore } from './auth.store';
 
-/** 订阅本标签页的令牌事件与其他标签页的令牌变化，把它们同步到认证 store，返回取消订阅函数。 */
+/** 订阅本标签页的令牌事件与其他标签页的令牌及二级密码变化，把它们同步到认证 store，返回取消订阅函数。 */
 export function registerAuthEvents(): () => void {
   const expire = () => useAuthStore.getState().handleTokenExpired();
   const refresh = (event: Event) => {
@@ -33,14 +33,22 @@ export function registerAuthEvents(): () => void {
     }
   };
 
+  const reloadProfile = (event: Event) => {
+    if ((event as StorageEvent).key === SECONDARY_PASSWORD_KEY && useAuthStore.getState().isAuthenticated) {
+      void useAuthStore.getState().loadCurrentUser({ reload: true });
+    }
+  };
+
   window.addEventListener('auth-token-expired', expire);
   window.addEventListener('auth-tokens-refreshed', refresh);
   window.addEventListener('auth-tokens-adopted', adopt);
   window.addEventListener('storage', synchronize);
+  window.addEventListener('storage', reloadProfile);
   return () => {
     window.removeEventListener('auth-token-expired', expire);
     window.removeEventListener('auth-tokens-refreshed', refresh);
     window.removeEventListener('auth-tokens-adopted', adopt);
     window.removeEventListener('storage', synchronize);
+    window.removeEventListener('storage', reloadProfile);
   };
 }

@@ -1,14 +1,33 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import i18n from '../i18n';
-import { authService, AuthService, type UpdatePasswordDto, type UpdateUsernameDto } from '../services/api/auth';
+import {
+  authService,
+  AuthService,
+  type ClearSecondaryPasswordDto,
+  type SetSecondaryPasswordDto,
+  type UpdatePasswordDto,
+  type UpdateUsernameDto,
+} from '../services/api/auth';
 import type { LoginDto } from '../services/api/dto/auth.dto';
-import { describeApiError, type ApiOperation } from '../services/api/errors';
+import { describeApiError, errorStatus, retryAfterSeconds, type ApiOperation } from '../services/api/errors';
 import { clearEndReason, endStoredSession, readEndReason, tokenSubject, type SessionEndReason } from '../services/api/token-storage';
 import type { AuthTokens, User } from '../types';
 import { reportError } from '../utils/report-error';
 import { runBeforeLogout } from './logout-hook';
+import { usePrivacyStore } from './privacy.store';
 import { useUserPlatformsStore } from './user-platforms.store';
+
+/** localStorage 中每次本地设置、修改或清除二级密码后更新的代数键，其他标签页据此重新加载资料。 */
+export const SECONDARY_PASSWORD_KEY = 'secondaryPasswordGeneration';
+
+/** 二级密码验证失败的原因：密码错误、未设置、尝试过多或其他失败。 */
+export type SecondaryPasswordFailure = 'wrongPassword' | 'notSet' | 'throttled' | 'failed';
+
+/** 二级密码验证的结果，失败时带本地化提示与 429 的等待秒数。 */
+export type SecondaryPasswordVerification =
+  | { status: 'verified' }
+  | { status: SecondaryPasswordFailure; message: string; retryAfterSeconds: number | null };
 
 /** 认证 store 的状态与操作。 */
 export interface AuthState {
@@ -28,14 +47,26 @@ export interface AuthState {
   updateUsernameLoading: boolean;
   updateUsernameError: string | null;
   updateUsernameSuccess: boolean;
+  secondaryPasswordLoading: boolean;
+  secondaryPasswordError: string | null;
+  secondaryPasswordCheckError: string | null;
+  secondaryPasswordSuccess: boolean;
+  clearSecondaryPasswordLoading: boolean;
+  clearSecondaryPasswordError: string | null;
+  clearSecondaryPasswordCheckError: string | null;
+  clearSecondaryPasswordSuccess: boolean;
   login: (credentials: LoginDto) => Promise<void>;
   adoptTokens: (tokens: AuthTokens) => Promise<void>;
-  loadCurrentUser: () => Promise<void>;
+  loadCurrentUser: (options?: { reload?: boolean }) => Promise<void>;
   logout: () => Promise<void>;
   updatePassword: (updatePasswordDto: UpdatePasswordDto) => Promise<void>;
   updateUsername: (updateUsernameDto: UpdateUsernameDto) => Promise<void>;
+  setSecondaryPassword: (setSecondaryPasswordDto: SetSecondaryPasswordDto) => Promise<void>;
+  clearSecondaryPassword: (clearSecondaryPasswordDto: ClearSecondaryPasswordDto) => Promise<void>;
+  verifySecondaryPassword: (secondaryPassword: string) => Promise<SecondaryPasswordVerification>;
   clearUpdatePasswordState: () => void;
   clearUpdateUsernameState: () => void;
+  resetSecondaryPasswordState: () => void;
   resetSettingsDialog: () => void;
   handleTokenExpired: () => void;
   handleSessionEnded: () => void;
@@ -48,6 +79,46 @@ type PersistedAuthState = Pick<AuthState, 'tokens' | 'isAuthenticated'>;
 const apiErrorText = (operation: ApiOperation, error: unknown): string => {
   const { key, params } = describeApiError(operation, error);
   return i18n.t(key, params);
+};
+
+/** 在本地写入当前用户的二级密码标记，并以一次新的资料请求取代进行中的资料请求。 */
+const writeHasSecondaryPassword = (
+  set: (partial: Partial<AuthState>) => void,
+  get: () => AuthState,
+  user: User,
+  hasSecondaryPassword: boolean,
+): void => {
+  const reloading = get().profileLoading;
+  profileRequest += 1;
+  set({ user: { ...user, hasSecondaryPassword }, profileLoading: false });
+  if (reloading) {
+    void get().loadCurrentUser({ reload: true });
+  }
+};
+
+/** 记录发起请求的会话中二级密码已设置或清除，并通知本页与其他标签页。 */
+const secondaryPasswordChanged = (
+  set: (partial: Partial<AuthState>) => void,
+  get: () => AuthState,
+  epoch: number,
+  hasSecondaryPassword: boolean,
+): void => {
+  if (epoch !== sessionEpoch) {
+    return;
+  }
+  const { user } = get();
+  if (user) {
+    writeHasSecondaryPassword(set, get, user, hasSecondaryPassword);
+  }
+  usePrivacyStore.getState().maskAll({ broadcast: true });
+  localStorage.setItem(SECONDARY_PASSWORD_KEY, `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+};
+
+/** 各 HTTP 状态码对应的二级密码验证失败原因。 */
+const VERIFICATION_FAILURES: Partial<Record<number, SecondaryPasswordFailure>> = {
+  403: 'wrongPassword',
+  409: 'notSet',
+  429: 'throttled',
 };
 
 /** 后台登出请求的超时毫秒数。 */
@@ -82,6 +153,14 @@ export const useAuthStore = create<AuthState>()(
       updateUsernameLoading: false,
       updateUsernameError: null,
       updateUsernameSuccess: false,
+      secondaryPasswordLoading: false,
+      secondaryPasswordError: null,
+      secondaryPasswordCheckError: null,
+      secondaryPasswordSuccess: false,
+      clearSecondaryPasswordLoading: false,
+      clearSecondaryPasswordError: null,
+      clearSecondaryPasswordCheckError: null,
+      clearSecondaryPasswordSuccess: false,
 
       login: async (credentials) => {
         set({ isLoading: true, error: null });
@@ -143,22 +222,26 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      loadCurrentUser: async () => {
+      loadCurrentUser: async ({ reload = false } = {}) => {
         const currentState = get();
-        if (currentState.user || currentState.profileLoading) {
+        if (!reload && (currentState.user || currentState.profileLoading)) {
           return;
         }
         const epoch = sessionEpoch;
+        profileRequest += 1;
+        const request = profileRequest;
         set({ profileLoading: true });
         try {
           const user = await authService.getCurrentUser();
-          if (epoch === sessionEpoch) {
+          if (epoch === sessionEpoch && request === profileRequest) {
             set({ user, profileLoading: false, profileError: null });
           }
         } catch (error) {
           reportError('Failed to load user data', error);
-          if (epoch === sessionEpoch) {
-            set({ profileLoading: false, profileError: apiErrorText('loadProfile', error) });
+          if (epoch === sessionEpoch && request === profileRequest) {
+            set(get().user
+              ? { profileLoading: false }
+              : { profileLoading: false, profileError: apiErrorText('loadProfile', error) });
           }
         }
       },
@@ -252,6 +335,115 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
+      setSecondaryPassword: async (setSecondaryPasswordDto) => {
+        if (get().secondaryPasswordLoading) {
+          return;
+        }
+        const visit = settingsDialogVisit;
+        const epoch = sessionEpoch;
+        set({
+          secondaryPasswordLoading: true,
+          secondaryPasswordError: null,
+          secondaryPasswordCheckError: null,
+          secondaryPasswordSuccess: false,
+        });
+        try {
+          await authService.setSecondaryPassword(setSecondaryPasswordDto);
+          secondaryPasswordChanged(set, get, epoch, true);
+          set(visit === settingsDialogVisit ? {
+            secondaryPasswordLoading: false,
+            secondaryPasswordSuccess: true,
+            clearSecondaryPasswordError: null,
+            clearSecondaryPasswordCheckError: null,
+            clearSecondaryPasswordSuccess: false,
+          } : {
+            secondaryPasswordLoading: false,
+          });
+        } catch (error) {
+          const operation: ApiOperation = setSecondaryPasswordDto.currentSecondaryPassword === undefined
+            ? 'setSecondaryPasswordWithPassword'
+            : 'setSecondaryPasswordWithSecondaryPassword';
+          const message = apiErrorText(operation, error);
+          set(visit !== settingsDialogVisit ? {
+            secondaryPasswordLoading: false,
+          } : errorStatus(error) === 403 ? {
+            secondaryPasswordCheckError: message,
+            secondaryPasswordLoading: false,
+          } : {
+            secondaryPasswordError: message,
+            secondaryPasswordLoading: false,
+          });
+          throw error;
+        }
+      },
+
+      clearSecondaryPassword: async (clearSecondaryPasswordDto) => {
+        if (get().clearSecondaryPasswordLoading) {
+          return;
+        }
+        const visit = settingsDialogVisit;
+        const epoch = sessionEpoch;
+        set({
+          clearSecondaryPasswordLoading: true,
+          clearSecondaryPasswordError: null,
+          clearSecondaryPasswordCheckError: null,
+          clearSecondaryPasswordSuccess: false,
+        });
+        try {
+          await authService.clearSecondaryPassword(clearSecondaryPasswordDto);
+          secondaryPasswordChanged(set, get, epoch, false);
+          set(visit === settingsDialogVisit ? {
+            clearSecondaryPasswordLoading: false,
+            clearSecondaryPasswordSuccess: true,
+            secondaryPasswordError: null,
+            secondaryPasswordCheckError: null,
+            secondaryPasswordSuccess: false,
+          } : {
+            clearSecondaryPasswordLoading: false,
+          });
+        } catch (error) {
+          const message = apiErrorText('clearSecondaryPassword', error);
+          set(visit !== settingsDialogVisit ? {
+            clearSecondaryPasswordLoading: false,
+          } : errorStatus(error) === 403 ? {
+            clearSecondaryPasswordCheckError: message,
+            clearSecondaryPasswordLoading: false,
+          } : {
+            clearSecondaryPasswordError: message,
+            clearSecondaryPasswordLoading: false,
+          });
+          throw error;
+        }
+      },
+
+      verifySecondaryPassword: async (secondaryPassword) => {
+        const epoch = sessionEpoch;
+        try {
+          await authService.verifySecondaryPassword({ secondaryPassword });
+          if (epoch !== sessionEpoch) {
+            return { status: 'failed', message: apiErrorText('verifySecondaryPassword', null), retryAfterSeconds: null };
+          }
+          const { user } = get();
+          if (epoch === sessionEpoch && user && !user.hasSecondaryPassword) {
+            writeHasSecondaryPassword(set, get, user, true);
+          }
+          return { status: 'verified' };
+        } catch (error) {
+          reportError('Secondary password verification failed', error);
+          const status = errorStatus(error);
+          const failure = (status === undefined ? undefined : VERIFICATION_FAILURES[status]) ?? 'failed';
+          const { user } = get();
+          if (epoch === sessionEpoch && failure === 'notSet' && user?.hasSecondaryPassword) {
+            writeHasSecondaryPassword(set, get, user, false);
+          }
+          return {
+            status: failure,
+            message: apiErrorText('verifySecondaryPassword', error),
+            retryAfterSeconds: retryAfterSeconds(error),
+          };
+        }
+      },
+
       clearUpdatePasswordState: () => set({
         updatePasswordError: null,
         currentPasswordError: null,
@@ -263,6 +455,15 @@ export const useAuthStore = create<AuthState>()(
         updateUsernameSuccess: false,
       }),
 
+      resetSecondaryPasswordState: () => set({
+        secondaryPasswordError: null,
+        secondaryPasswordCheckError: null,
+        secondaryPasswordSuccess: false,
+        clearSecondaryPasswordError: null,
+        clearSecondaryPasswordCheckError: null,
+        clearSecondaryPasswordSuccess: false,
+      }),
+
       resetSettingsDialog: () => {
         settingsDialogVisit += 1;
         set({
@@ -272,6 +473,12 @@ export const useAuthStore = create<AuthState>()(
           updatePasswordSuccess: false,
           updateUsernameError: null,
           updateUsernameSuccess: false,
+          secondaryPasswordError: null,
+          secondaryPasswordCheckError: null,
+          secondaryPasswordSuccess: false,
+          clearSecondaryPasswordError: null,
+          clearSecondaryPasswordCheckError: null,
+          clearSecondaryPasswordSuccess: false,
         });
       },
 
@@ -298,6 +505,8 @@ export const useAuthStore = create<AuthState>()(
 let settingsDialogVisit = 0;
 /** 本标签页会话或其用户每次变化时递增的序号。 */
 let sessionEpoch = 0;
+/** 每次发出资料请求时递增的序号，只有最新一次请求的结果会写入。 */
+let profileRequest = 0;
 /** 进行中或已完成的启动会话校验。 */
 let authInitialization: Promise<void> | null = null;
 

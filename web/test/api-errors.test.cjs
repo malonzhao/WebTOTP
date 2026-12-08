@@ -43,6 +43,10 @@ const fallbacks = {
   updateBinding: 'errors.updateUserPlatformFailed',
   deleteBinding: 'errors.deleteUserPlatformFailed',
   generateCodes: 'errors.generateOTPFailed',
+  setSecondaryPasswordWithPassword: 'errors.setSecondaryPasswordFailed',
+  setSecondaryPasswordWithSecondaryPassword: 'errors.setSecondaryPasswordFailed',
+  clearSecondaryPassword: 'errors.clearSecondaryPasswordFailed',
+  verifySecondaryPassword: 'errors.verifySecondaryPasswordFailed',
 };
 
 test('deleting a platform that is still in use maps 409 to platforms.inUse', t => {
@@ -158,4 +162,80 @@ test('updating a binding tells the two 404s apart by the server message', t => {
   assert.deepEqual(describe('updateBinding', httpError(404)), { key: 'errors.bindingNotFound' });
   assert.deepEqual(describe('updateBinding', httpError(409, { message: 'conflict' })), { key: 'errors.bindingExists' });
   assert.deepEqual(describe('updateBinding', httpError(500)), { key: 'errors.updateUserPlatformFailed' });
+});
+
+test('a 403 on the secondary-password routes names the check field that was sent', t => {
+  const { describe } = load(t);
+  const forbidden = httpError(403, { message: 'Invalid password' });
+  assert.deepEqual(describe('setSecondaryPasswordWithPassword', forbidden), { key: 'errors.signInPasswordIncorrect' });
+  assert.deepEqual(describe('setSecondaryPasswordWithSecondaryPassword', forbidden), { key: 'errors.secondaryPasswordIncorrect' });
+  assert.deepEqual(describe('clearSecondaryPassword', forbidden), { key: 'errors.signInPasswordIncorrect' });
+  assert.deepEqual(describe('verifySecondaryPassword', forbidden), { key: 'errors.secondaryPasswordIncorrect' });
+});
+
+test('a 400 of a change checked with the secondary password does not mention the sign-in password in any locale', async t => {
+  const { env, text } = load(t);
+  const invalid = httpError(400, { message: 'Secondary password not set' });
+  const expected = {
+    en: 'The new secondary password was rejected. Check that it has at least 6 characters and matches the confirmation, and that a secondary password is still set.',
+    'zh-CN': '新的二级密码未被接受，请确认至少 6 个字符、两次输入一致，且二级密码仍处于已设置状态。',
+    'zh-TW': '新的二級密碼未被接受，請確認至少 6 個字元、兩次輸入一致，且二級密碼仍為已設定狀態。',
+  };
+  const signIn = { en: /sign-in/i, 'zh-CN': /登录密码/, 'zh-TW': /登入密碼/ };
+  for (const [language, message] of Object.entries(expected)) {
+    await env.i18n.changeLanguage(language);
+    assert.equal(text('setSecondaryPasswordWithSecondaryPassword', invalid), message, language);
+    assert.doesNotMatch(text('setSecondaryPasswordWithSecondaryPassword', invalid), signIn[language], language);
+    assert.match(text('setSecondaryPasswordWithPassword', invalid), signIn[language], language);
+  }
+});
+
+test('a 400 when saving a secondary password means the new value was rejected', t => {
+  const { describe } = load(t);
+  const invalid = httpError(400, { message: 'Secondary password must differ from the sign-in password' });
+  assert.deepEqual(describe('setSecondaryPasswordWithPassword', invalid), { key: 'errors.secondaryPasswordRejected' });
+  assert.deepEqual(describe('setSecondaryPasswordWithSecondaryPassword', invalid), { key: 'errors.secondaryPasswordRejectedWithSecondary' });
+  assert.deepEqual(describe('clearSecondaryPassword', invalid), { key: 'errors.clearSecondaryPasswordFailed' });
+  assert.deepEqual(describe('verifySecondaryPassword', invalid), { key: 'errors.verifySecondaryPasswordFailed' });
+});
+
+test('a 409 at verification means no secondary password is set, and only there', t => {
+  const { describe } = load(t);
+  const conflict = httpError(409, { message: 'Secondary password not set' });
+  assert.deepEqual(describe('verifySecondaryPassword', conflict), { key: 'errors.secondaryPasswordNotSet' });
+  assert.deepEqual(describe('setSecondaryPasswordWithPassword', conflict), { key: 'errors.setSecondaryPasswordFailed' });
+  assert.deepEqual(describe('clearSecondaryPassword', conflict), { key: 'errors.clearSecondaryPasswordFailed' });
+});
+
+test('a throttled secondary-password check shows the wait from Retry-After, otherwise a generic wait', async t => {
+  const { env, text } = load(t);
+  const operations = ['setSecondaryPasswordWithPassword', 'setSecondaryPasswordWithSecondaryPassword', 'clearSecondaryPassword', 'verifySecondaryPassword'];
+  for (const operation of operations) {
+    assert.equal(text(operation, httpError(429, { message: 'Too many attempts' }, { 'retry-after': '30' })),
+      'Too many attempts. Please try again in 30 seconds.', operation);
+    assert.equal(text(operation, httpError(429, { message: 'Too many attempts' }, { 'Retry-After': '900' })),
+      'Too many attempts. Please try again in 15 minutes.', operation);
+    for (const headers of [{}, { 'retry-after': 'soon' }, { 'retry-after': '1.5' }]) {
+      assert.equal(text(operation, httpError(429, { message: 'Too many attempts' }, headers)),
+        'Too many attempts. Please try again later.', `${operation} ${JSON.stringify(headers)}`);
+    }
+  }
+  await env.i18n.changeLanguage('zh-CN');
+  assert.equal(text('verifySecondaryPassword', httpError(429, {}, { 'retry-after': '30' })), '尝试次数过多，请在30秒钟后重试。');
+  await env.i18n.changeLanguage('zh-TW');
+  assert.equal(text('verifySecondaryPassword', httpError(403)), '二級密碼不正確。');
+});
+
+test('the status and Retry-After helpers read the response of a failed request', t => {
+  const { env } = load(t);
+  const { errorStatus, retryAfterSeconds } = env.loadModule('services/api/errors.ts');
+  const { ServerUnavailableError } = env.loadModule('services/api/client.ts');
+  assert.equal(errorStatus(httpError(403)), 403);
+  assert.equal(errorStatus(new ServerUnavailableError(httpError(503))), 503);
+  assert.equal(errorStatus(networkError()), undefined);
+  assert.equal(errorStatus(new Error('offline')), undefined);
+  assert.equal(retryAfterSeconds(httpError(429, {}, { 'retry-after': '45' })), 45);
+  assert.equal(retryAfterSeconds(httpError(429, {}, { 'retry-after': 'soon' })), null);
+  assert.equal(retryAfterSeconds(httpError(503, {}, { 'retry-after': '45' })), null);
+  assert.equal(retryAfterSeconds(networkError()), null);
 });

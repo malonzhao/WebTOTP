@@ -3,24 +3,33 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tab, TabGroup, TabList, TabPanel, TabPanels } from '@headlessui/react';
 import { VisibilityToggle } from '../common/VisibilityToggle';
+import { SecondaryPasswordSettings } from './SecondaryPasswordSettings';
 import { useAuthStore } from '../../stores/auth.store';
 import type { UpdatePasswordDto, UpdateUsernameDto } from '../../services/api/auth';
 import { validatePasswordChange } from '../../utils/validation';
 import { reportError } from '../../utils/report-error';
 
+/** 用户设置对话框的分区标识。 */
+export type SettingsTab = 'username' | 'password' | 'secondary';
+
+/** 设置表单中各分区标签的先后顺序。 */
+const TAB_ORDER: readonly SettingsTab[] = ['username', 'password', 'secondary'];
+
+/** 用户设置表单的属性，defaultTab 为打开时选中的分区，缺省或不存在时选中第一个分区。 */
 interface UserSettingsFormProps {
   onSuccess?: () => void;
+  defaultTab?: SettingsTab;
 }
 
 /** 设置分区标签按选中状态返回的样式类名。 */
 const tabClassName = ({ selected }: { selected: boolean }) =>
-  `-mb-px min-h-11 whitespace-nowrap border-b-2 px-1 text-sm font-medium ${
+  `-mb-px min-h-11 flex-1 border-b-2 px-1 text-center text-sm font-medium leading-tight ${
     selected
       ? 'border-primary-700 text-primary-700 dark:border-primary-300 dark:text-primary-300'
       : 'border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-800 dark:text-gray-300 dark:hover:border-gray-500 dark:hover:text-gray-100'
   }`;
 
-export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess }) => {
+export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess, defaultTab }) => {
   const loadingUser = useRef(false);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
@@ -190,10 +199,11 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
   };
 
   return (
-    <TabGroup className="w-full">
-      <TabList className="mt-4 flex gap-x-4 border-b border-gray-200 dark:border-gray-700" aria-label={t('auth.userSettings')}>
+    <TabGroup className="w-full" defaultIndex={defaultTab ? Math.max(0, TAB_ORDER.indexOf(defaultTab)) : 0}>
+      <TabList className="flex gap-x-4 border-b border-gray-200 dark:border-gray-700" aria-label={t('auth.userSettings')}>
         <Tab className={tabClassName}>{t('auth.updateUsername')}</Tab>
         <Tab className={tabClassName}>{t('auth.updatePassword')}</Tab>
+        <Tab className={tabClassName}>{t('privacy.secondaryPassword')}</Tab>
       </TabList>
 
       <TabPanels>
@@ -377,6 +387,10 @@ export const UserSettingsForm: React.FC<UserSettingsFormProps> = ({ onSuccess })
               {updatePasswordLoading ? t('common.loading') : t('auth.updatePassword')}
             </button>
           </form>
+        </TabPanel>
+
+        <TabPanel>
+          <SecondaryPasswordSettings onSuccess={onSuccess} />
         </TabPanel>
       </TabPanels>
     </TabGroup>

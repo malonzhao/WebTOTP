@@ -10,8 +10,10 @@ type User struct {
 	IsActive     bool
 	RefreshToken *string
 	TokenVersion int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// SecondaryPasswordHash 是二级密码的 bcrypt 哈希，未设置时为空串。
+	SecondaryPasswordHash string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }
 
 // Platform 是 platforms 表中所有用户共享的一个平台。

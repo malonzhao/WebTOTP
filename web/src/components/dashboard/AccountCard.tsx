@@ -7,13 +7,19 @@ import {
   DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
   ExclamationTriangleIcon,
+  EyeIcon,
+  EyeSlashIcon,
 } from "@heroicons/react/24/outline";
 import type { UserPlatformWithPlatform } from "../../types";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
 import { useOtpClock } from "../../stores/otp-clock.store";
+import { usePrivacyStore } from "../../stores/privacy.store";
+import { Tooltip } from "../common/Tooltip";
 import { monotonicNow, wallNow } from "../../utils/clock";
 import { avatarColor, avatarInitial } from "../../utils/avatar";
 import { copyCode } from "../../utils/copy-code";
+import { MASKED_CODE, displayAccount } from "../../utils/privacy";
+import type { Notice } from "../../utils/privacy";
 import {
   codeView,
   countdownKey,
@@ -28,9 +34,10 @@ const COPIED_MS = 1500;
 /** 验证码卡片的属性。 */
 interface AccountCardProps {
   item: UserPlatformWithPlatform;
-  announce: (message: string) => void;
+  announce: (notice: Notice) => void;
   onEdit: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
   onDelete: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
+  onToggleReveal: (item: UserPlatformWithPlatform, trigger: HTMLElement) => void;
 }
 
 /** 单个绑定的验证码卡片，只订阅自己的验证码条目与倒计时时钟。 */
@@ -39,6 +46,7 @@ export const AccountCard = memo(function AccountCard({
   announce,
   onEdit,
   onDelete,
+  onToggleReveal,
 }: AccountCardProps) {
   const { t, i18n } = useTranslation();
   const entry = useUserPlatformsStore((state) => state.otpData.get(item.id));
@@ -49,6 +57,7 @@ export const AccountCard = memo(function AccountCard({
     state.refreshingPlatforms.has(item.id),
   );
   const now = useOtpClock((state) => state.now);
+  const revealed = usePrivacyStore((state) => state.revealed.has(item.id));
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -65,7 +74,12 @@ export const AccountCard = memo(function AccountCard({
       return;
     try {
       await copyCode(entry?.token || "");
-      announce(t("dashboard.copiedAccount", { account: item.accountName }));
+      announce({
+        key: "dashboard.copiedAccount",
+        maskedKey: "dashboard.copiedCode",
+        account: item.accountName,
+        bindingId: item.id,
+      });
       setCopied(true);
       clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
@@ -106,49 +120,71 @@ export const AccountCard = memo(function AccountCard({
               {item.platform?.name || t("dashboard.unknownPlatform")}
             </h3>
             <p className="mt-1 break-all text-sm text-gray-600 dark:text-gray-300">
-              {item.accountName}
+              {displayAccount(item.accountName, revealed)}
             </p>
           </div>
         </div>
-        <Menu as="div" className="relative shrink-0">
-          <Menu.Button
-            ref={menuButtonRef}
-            data-binding-actions={item.id}
-            className="icon-button -mr-2 -mt-2"
-            aria-label={t("dashboard.accountActions", {
-              account: item.accountName,
-            })}
+        <div className="-mr-2 -mt-2 flex shrink-0 gap-2">
+          <Tooltip
+            label={t(revealed ? "privacy.hideCard" : "privacy.showCard")}
           >
-            <EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />
-          </Menu.Button>
-          <Menu.Items className="absolute right-0 z-20 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-600 dark:bg-gray-800">
-            <Menu.Item>
-              {({ active }) => (
-                <button
-                  className={`menu-action text-gray-700 dark:text-gray-200 ${active ? "bg-gray-100 dark:bg-gray-700" : ""}`}
-                  onClick={() => onEdit(item, menuButtonRef.current)}
-                >
-                  {t("dashboard.editBinding")}
-                </button>
+            <button
+              type="button"
+              data-binding-reveal={item.id}
+              className={`icon-button${revealed ? " bg-primary-50 text-primary-700 ring-1 ring-inset ring-primary-600 hover:bg-primary-100 dark:bg-primary-950 dark:text-primary-200 dark:ring-primary-400 dark:hover:bg-primary-900" : ""}`}
+              aria-label={t(
+                revealed ? "privacy.hideCardFor" : "privacy.showCardFor",
+                { account: item.accountName },
               )}
-            </Menu.Item>
-            <Menu.Item>
-              {({ active }) => (
-                <button
-                  className={`menu-action text-danger-700 dark:text-danger-300 ${active ? "bg-danger-50 dark:bg-danger-950" : ""}`}
-                  onClick={() => onDelete(item, menuButtonRef.current)}
-                >
-                  {t("dashboard.deleteBinding")}
-                </button>
+              onClick={(event) => onToggleReveal(item, event.currentTarget)}
+            >
+              {revealed ? (
+                <EyeSlashIcon className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <EyeIcon className="h-5 w-5" aria-hidden="true" />
               )}
-            </Menu.Item>
-            <p className="border-t border-gray-200 px-3 py-2 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-300">
-              {t("dashboard.boundAt", {
-                date: new Date(item.createdAt).toLocaleDateString(i18n.language),
+            </button>
+          </Tooltip>
+          <Menu as="div" className="relative">
+            <Menu.Button
+              ref={menuButtonRef}
+              data-binding-actions={item.id}
+              className="icon-button"
+              aria-label={t("dashboard.accountActions", {
+                account: item.accountName,
               })}
-            </p>
-          </Menu.Items>
-        </Menu>
+            >
+              <EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />
+            </Menu.Button>
+            <Menu.Items className="absolute right-0 z-20 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg focus:outline-none dark:border-gray-600 dark:bg-gray-800">
+              <Menu.Item>
+                {({ active }) => (
+                  <button
+                    className={`menu-action text-gray-700 dark:text-gray-200 ${active ? "bg-gray-100 dark:bg-gray-700" : ""}`}
+                    onClick={() => onEdit(item, menuButtonRef.current)}
+                  >
+                    {t("dashboard.editBinding")}
+                  </button>
+                )}
+              </Menu.Item>
+              <Menu.Item>
+                {({ active }) => (
+                  <button
+                    className={`menu-action text-danger-700 dark:text-danger-300 ${active ? "bg-danger-50 dark:bg-danger-950" : ""}`}
+                    onClick={() => onDelete(item, menuButtonRef.current)}
+                  >
+                    {t("dashboard.deleteBinding")}
+                  </button>
+                )}
+              </Menu.Item>
+              <p className="border-t border-gray-200 px-3 py-2 text-xs text-gray-600 dark:border-gray-600 dark:text-gray-300">
+                {t("dashboard.boundAt", {
+                  date: new Date(item.createdAt).toLocaleDateString(i18n.language),
+                })}
+              </p>
+            </Menu.Items>
+          </Menu>
+        </div>
       </div>
       <div
         className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-gray-50 p-3 dark:bg-gray-900 ${visible ? "cursor-pointer" : ""}`}
@@ -156,14 +192,16 @@ export const AccountCard = memo(function AccountCard({
       >
         <p
           ref={tokenRef}
-          className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : "text-primary-700 dark:text-primary-300"}`}
+          className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : visible && !revealed ? "text-gray-600 dark:text-gray-300" : "text-primary-700 dark:text-primary-300"}`}
           role={visible ? "img" : undefined}
           aria-label={visible ? token : undefined}
         >
           {visible && token ? (
             <>
-              <span>{splitCode(token)[0]}</span>
-              <span className="ml-[0.35em]">{splitCode(token)[1]}</span>
+              <span>{revealed ? splitCode(token)[0] : MASKED_CODE[0]}</span>
+              <span className="ml-[0.35em]">
+                {revealed ? splitCode(token)[1] : MASKED_CODE[1]}
+              </span>
             </>
           ) : (
             "— — —"

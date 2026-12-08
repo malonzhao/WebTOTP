@@ -3,6 +3,7 @@ export interface User {
   id: string;
   username: string;
   isActive: boolean;
+  hasSecondaryPassword: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -9,7 +9,10 @@ import {
 import type { Platform, UserPlatformWithPlatform } from "../types";
 import { useUserPlatformsStore } from "../stores/user-platforms.store";
 import { usePlatformsStore } from "../stores/platforms.store";
+import { usePrivacyStore } from "../stores/privacy.store";
+import { useAuthStore } from "../stores/auth.store";
 import { FloatingActionButton } from "../components/common/FloatingActionButton";
+import { Modal } from "../components/common/Modal";
 import { Toast } from "../components/common/Toast";
 import type { ToastAction } from "../components/common/Toast";
 import { DashboardHeader } from "../components/dashboard/DashboardHeader";
@@ -23,15 +26,40 @@ import { EditBindingModal } from "../components/dashboard/EditBindingModal";
 import { PlatformManager } from "../components/dashboard/PlatformManager";
 import { PlatformEditor } from "../components/dashboard/PlatformEditor";
 import type { PlatformDraft } from "../components/dashboard/PlatformEditor";
+import { RevealDialog } from "../components/dashboard/RevealDialog";
+import type { RevealOutcome } from "../components/dashboard/RevealDialog";
+import { SecondaryPasswordRequiredDialog } from "../components/dashboard/SecondaryPasswordRequiredDialog";
+import { UserSettingsForm } from "../components/auth/UserSettingsForm";
+import type { SettingsTab } from "../components/auth/UserSettingsForm";
 import { useOtpTicker } from "../hooks/useOtpTicker";
 import { createHoldTimer } from "../utils/hold-timer";
 import type { HoldTimer } from "../utils/hold-timer";
+import { noticeText, revealGate } from "../utils/privacy";
+import type { Notice } from "../utils/privacy";
 
 /** 普通提示的显示时长（毫秒）。 */
 const NOTICE_MS = 5000;
 
 /** 删除后可撤销窗口的时长（毫秒）。 */
 const UNDO_WINDOW_MS = 8000;
+
+/** 打开二级密码验证对话框的请求：验证后显示或编辑的绑定及触发它的控件。 */
+interface RevealRequest {
+  purpose: "show" | "edit";
+  item: UserPlatformWithPlatform;
+  trigger: HTMLElement | null;
+}
+
+/** 打开引导设置二级密码对话框的请求及触发它的控件。 */
+interface GuidanceRequest {
+  trigger: HTMLElement | null;
+}
+
+/** 打开用户设置对话框的请求：选中的分区与关闭后焦点的去向。 */
+interface SettingsRequest {
+  tab: SettingsTab;
+  returnTo: HTMLElement | null;
+}
 
 /** 已登录用户的账号仪表盘页面。 */
 export default function Dashboard() {
@@ -60,10 +88,14 @@ export default function Dashboard() {
     })),
   );
   const loadPlatforms = usePlatformsStore((state) => state.loadPlatforms);
+  const revealed = usePrivacyStore((state) => state.revealed);
+  const resetSettingsDialog = useAuthStore(
+    (state) => state.resetSettingsDialog,
+  );
   const { refreshAll, manualRefreshPending } = useOtpTicker(userPlatforms);
   const [search, setSearch] = useState("");
   const [initialized, setInitialized] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Notice>("");
   const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -78,6 +110,14 @@ export default function Dashboard() {
   const [platformEditor, setPlatformEditor] = useState<PlatformDraft | null>(
     null,
   );
+  const [reveal, setReveal] = useState<RevealRequest | null>(null);
+  const [guidance, setGuidance] = useState<GuidanceRequest | null>(null);
+  const [settings, setSettings] = useState<SettingsRequest | null>(null);
+  const revealFocus = useRef<HTMLElement | null>(null);
+  const afterReveal = useRef<(() => void) | null>(null);
+  const guidanceFocus = useRef<HTMLElement | null>(null);
+  const afterGuidance = useRef<(() => void) | null>(null);
+  const settingsFocus = useRef<HTMLElement | null>(null);
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const managerTitleRef = useRef<HTMLHeadingElement>(null);
@@ -124,7 +164,7 @@ export default function Dashboard() {
     void commitDeletion();
   }, [dismissUndoable, commitDeletion]);
   const announce = useCallback(
-    (message: string) => {
+    (message: Notice) => {
       clearTimeout(noticeTimer.current);
       if (undoTimer.current) {
         undoTimer.current.cancel();
@@ -138,7 +178,7 @@ export default function Dashboard() {
     [commitDeletion],
   );
   const announceUndoable = useCallback(
-    (message: string, onUndo: (focusWithin: boolean) => void) => {
+    (message: Notice, onUndo: (focusWithin: boolean) => void) => {
       clearTimeout(noticeTimer.current);
       undoTimer.current?.cancel();
       const timer = createHoldTimer(UNDO_WINDOW_MS, () => {
@@ -175,7 +215,11 @@ export default function Dashboard() {
       }
       const { item } = target;
       announceUndoable(
-        t("dashboard.deletedUndoable", { account: item.accountName }),
+        {
+          key: "dashboard.deletedUndoable",
+          account: item.accountName,
+          bindingId: item.id,
+        },
         (focusWithin) => {
           if (focusWithin) focusAfterUndo.current = item.id;
           undoDeletion();
@@ -189,7 +233,10 @@ export default function Dashboard() {
     manageOpen ||
     deleteTarget !== null ||
     editTarget !== null ||
-    platformEditor !== null;
+    platformEditor !== null ||
+    reveal !== null ||
+    guidance !== null ||
+    settings !== null;
   useEffect(() => {
     if (dialogOpen) commitUndoable();
   }, [dialogOpen, commitUndoable]);
@@ -214,7 +261,7 @@ export default function Dashboard() {
     setSearch("");
     announce(t("dashboard.accountAdded"));
   }, [announce, t]);
-  const editBinding = useCallback(
+  const openEditor = useCallback(
     (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
       editFocus.current = {
         trigger,
@@ -223,6 +270,106 @@ export default function Dashboard() {
       setEditTarget(item);
     },
     [],
+  );
+  const openSettings = useCallback(
+    (tab: SettingsTab, returnTo: HTMLElement | null) => {
+      resetSettingsDialog();
+      settingsFocus.current = returnTo;
+      setSettings({ tab, returnTo });
+    },
+    [resetSettingsDialog],
+  );
+  const settingsSuccess = useCallback(() => {
+    setSettings(null);
+    announce(t("common.success"));
+  }, [announce, t]);
+  const openGuidance = useCallback((trigger: HTMLElement | null) => {
+    guidanceFocus.current = trigger;
+    afterGuidance.current = null;
+    setGuidance({ trigger });
+  }, []);
+  const goToSettings = useCallback(() => {
+    if (!guidance) return;
+    const { trigger } = guidance;
+    guidanceFocus.current = null;
+    afterGuidance.current = () => openSettings("secondary", trigger);
+    setGuidance(null);
+  }, [guidance, openSettings]);
+  const guidanceClosed = useCallback(() => {
+    const next = afterGuidance.current;
+    afterGuidance.current = null;
+    next?.();
+  }, []);
+  const requestReveal = useCallback((request: RevealRequest) => {
+    revealFocus.current = request.trigger;
+    afterReveal.current = null;
+    setReveal(request);
+  }, []);
+  const closeReveal = useCallback(
+    (outcome: RevealOutcome) => {
+      if (!reveal) return;
+      const { purpose, item, trigger } = reveal;
+      if (outcome === "notSet") {
+        revealFocus.current = null;
+        afterReveal.current = () => openGuidance(trigger);
+      } else if (outcome === "verified") {
+        const privacy = usePrivacyStore.getState();
+        privacy.openWindow();
+        privacy.reveal(item.id);
+        if (purpose === "edit") {
+          revealFocus.current = null;
+          afterReveal.current = () => {
+            const latest = useUserPlatformsStore
+              .getState()
+              .userPlatforms.find((entry) => entry.id === item.id);
+            openEditor(latest ?? item, trigger);
+          };
+        }
+      }
+      setReveal(null);
+    },
+    [reveal, openGuidance, openEditor],
+  );
+  const revealClosed = useCallback(() => {
+    const next = afterReveal.current;
+    afterReveal.current = null;
+    next?.();
+  }, []);
+  const toggleReveal = useCallback(
+    (item: UserPlatformWithPlatform, trigger: HTMLElement) => {
+      const privacy = usePrivacyStore.getState();
+      if (privacy.revealed.has(item.id)) {
+        privacy.hide(item.id);
+        return;
+      }
+      const gate = revealGate(
+        privacy.windowOpen(),
+        useAuthStore.getState().user?.hasSecondaryPassword,
+      );
+      if (gate === "proceed") privacy.reveal(item.id);
+      else if (gate === "guide") openGuidance(trigger);
+      else requestReveal({ purpose: "show", item, trigger });
+    },
+    [openGuidance, requestReveal],
+  );
+  const editBinding = useCallback(
+    (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
+      const privacy = usePrivacyStore.getState();
+      if (privacy.revealed.has(item.id)) {
+        openEditor(item, trigger);
+        return;
+      }
+      const gate = revealGate(
+        privacy.windowOpen(),
+        useAuthStore.getState().user?.hasSecondaryPassword,
+      );
+      if (gate === "proceed") {
+        privacy.reveal(item.id);
+        openEditor(item, trigger);
+      } else if (gate === "guide") openGuidance(trigger);
+      else requestReveal({ purpose: "edit", item, trigger });
+    },
+    [openEditor, openGuidance, requestReveal],
   );
   const deleteBinding = useCallback(
     (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
@@ -253,9 +400,10 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <DashboardHeader
-        announce={announce}
+        onShowUserSettings={() =>
+          openSettings("username", settingsButtonRef.current)
+        }
         onShowPlatformsManagement={() => setManageOpen(true)}
-        onDialogOpen={commitUndoable}
         settingsButtonRef={settingsButtonRef}
       />
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
@@ -322,7 +470,9 @@ export default function Dashboard() {
           manualRefreshPending={manualRefreshPending}
         />
         <Toast
-          message={notice}
+          message={noticeText(notice, revealed, (key, params) =>
+            t(key, params),
+          )}
           action={noticeAction}
           onHoldChange={holdToast}
         />
@@ -348,6 +498,7 @@ export default function Dashboard() {
               announce={announce}
               onEdit={editBinding}
               onDelete={deleteBinding}
+              onToggleReveal={toggleReveal}
             />
           ))}
         </div>
@@ -405,6 +556,30 @@ export default function Dashboard() {
         onSaved={announceSuccess}
         fallbackFocus={() => managerTitleRef.current}
       />
+      <RevealDialog
+        open={reveal !== null}
+        onClose={closeReveal}
+        onClosed={revealClosed}
+        returnFocus={() => revealFocus.current}
+      />
+      <SecondaryPasswordRequiredDialog
+        open={guidance !== null}
+        onClose={() => setGuidance(null)}
+        onGoToSettings={goToSettings}
+        onClosed={guidanceClosed}
+        returnFocus={() => guidanceFocus.current}
+      />
+      <Modal
+        open={settings !== null}
+        title={t("auth.userSettings")}
+        onClose={() => setSettings(null)}
+        returnFocus={() => settingsFocus.current}
+      >
+        <UserSettingsForm
+          defaultTab={settings?.tab}
+          onSuccess={settingsSuccess}
+        />
+      </Modal>
     </div>
   );
 }

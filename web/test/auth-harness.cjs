@@ -54,7 +54,7 @@ function createStorageArea() {
 function setup(adapter, mocks = {}, globals = {}, { area = createStorageArea() } = {}) {
   const i18n = createI18n();
   mocks = { '../i18n': { __esModule: true, default: i18n }, '../../i18n': { __esModule: true, default: i18n }, ...mocks };
-  const document = { documentElement: { lang: '' } };
+  const document = Object.assign(new EventTarget(), { documentElement: { lang: '' }, visibilityState: 'visible' });
   const cache = new Map();
   const window = new EventTarget();
   const { storage, disconnect } = area.connect(window);

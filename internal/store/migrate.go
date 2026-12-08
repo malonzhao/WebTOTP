@@ -49,6 +49,7 @@ type rowQuerier interface {
 var migrations = []migration{
 	{version: 1, apply: applyBaseline},
 	{version: 2, apply: applyTokenVersion},
+	{version: 3, apply: applySecondaryPassword},
 }
 
 // Prepare 在一个事务里建立 schema_migrations、接管或初始化基线 schema，并执行尚未记录的步骤，生成的管理员密码在提交后交给 OnAdminPasswordGenerated。
@@ -153,6 +154,14 @@ func applyTokenVersion(ctx context.Context, _ *DB, tx *sql.Tx, _ *prepareRun) er
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE "users" SET "refreshToken" = NULL`); err != nil {
 		return fmt.Errorf("clear users.refreshToken: %w", err)
+	}
+	return nil
+}
+
+// applySecondaryPassword 是版本 3：为 users 增加可空的 secondaryPassword 列，不改动任何已有数据。
+func applySecondaryPassword(ctx context.Context, _ *DB, tx *sql.Tx, _ *prepareRun) error {
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE "users" ADD COLUMN "secondaryPassword" TEXT`); err != nil {
+		return fmt.Errorf("add users.secondaryPassword: %w", err)
 	}
 	return nil
 }

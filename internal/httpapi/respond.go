@@ -84,13 +84,14 @@ type passwordChangedView struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
-// profileView 是个人资料的响应体，不含密码哈希与刷新令牌。
+// profileView 是个人资料的响应体，不含密码哈希、二级密码哈希与刷新令牌。
 type profileView struct {
-	ID        string `json:"id"`
-	Username  string `json:"username"`
-	IsActive  bool   `json:"isActive"`
-	CreatedAt jsTime `json:"createdAt"`
-	UpdatedAt jsTime `json:"updatedAt"`
+	ID                   string `json:"id"`
+	Username             string `json:"username"`
+	IsActive             bool   `json:"isActive"`
+	HasSecondaryPassword bool   `json:"hasSecondaryPassword"`
+	CreatedAt            jsTime `json:"createdAt"`
+	UpdatedAt            jsTime `json:"updatedAt"`
 }
 
 // platformView 是平台的响应体。
@@ -161,7 +162,14 @@ type batchView struct {
 
 // newProfileView 把用户转换为个人资料响应体。
 func newProfileView(u store.User) profileView {
-	return profileView{ID: u.ID, Username: u.Username, IsActive: u.IsActive, CreatedAt: jsTime(u.CreatedAt), UpdatedAt: jsTime(u.UpdatedAt)}
+	return profileView{
+		ID:                   u.ID,
+		Username:             u.Username,
+		IsActive:             u.IsActive,
+		HasSecondaryPassword: u.SecondaryPasswordHash != "",
+		CreatedAt:            jsTime(u.CreatedAt),
+		UpdatedAt:            jsTime(u.UpdatedAt),
+	}
 }
 
 // newPlatformView 把平台转换为响应体。
