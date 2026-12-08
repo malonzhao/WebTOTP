@@ -60,6 +60,9 @@ New key `dashboard.editClosedMasked`:
 ### D6. Testable decision
 Put the close decision in a pure function in `web/src/utils/` and test it in `web/test/`. Its inputs are whether the editor is open for that id, whether the id is still revealed, the session match, the saving flag, and the visibility. Its result is `none`, `close`, `closeAndNotify`, or `closeAndNotifyLater`. React wiring stays thin.
 
+### D7. No account name during the closing transition
+`Modal` fades out over 150 ms, and a hidden page does not advance that transition, so after returning the closing dialog would still show the account name for a few frames. Acceptance found this (O1). Once the card being edited is no longer in `revealed`, `EditBindingModal` renders the account name field empty. Normal saves and cancels keep their unchanged fade-out, because the card is still shown.
+
 ## Risks / Trade-offs
 
 - **[Trade-off]** Switching away briefly while editing loses unsaved changes. The user chose privacy over keeping the draft. The notice says the changes were not saved.

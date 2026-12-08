@@ -15,6 +15,7 @@
   
   Add the key of design D5 to the three locale files, with a locale test for the exact strings. Verify with `cd web && npm test`, `npm run lint`, and `npx tsc -p tsconfig.app.json --noEmit`.
 - [x] 1.3 Add `onSavingChange` and `onSaveError` to `EditBindingModal` per design D4. A failure that settles after the dialog closed is reported through `onSaveError`, not `formError`. `Dashboard` skips the closing notice while saving and announces a reported error. Test the reporting rule where the test setup allows it; otherwise cover it in 2.2. Verify with `cd web && npm test`, `npm run lint`, and `npx tsc -p tsconfig.app.json --noEmit`.
+- [ ] 1.4 Per design D7, render the account name field of `EditBindingModal` empty once its card leaves `revealed`, so the closing transition shows no account name after a hidden page returns. Verify with `cd web && npm test`, `npm run lint`, and `npx tsc -p tsconfig.app.json --noEmit`, and recheck the hidden-page, time-limit, cross-tab, and normal save/cancel scenarios of 2.2 in the browser.
 
 ## 2. Acceptance
 

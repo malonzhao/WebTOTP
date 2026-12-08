@@ -54,6 +54,9 @@ export function EditBindingModal({
     item ? state.plain.get(item.id)?.accountName : undefined,
   );
   const [shownItem, setShownItem] = useState(item);
+  const shownMasked = usePrivacyStore(
+    (state) => shownItem !== null && !state.revealed.has(shownItem.id),
+  );
   const [originalAccount, setOriginalAccount] = useState(plainAccount ?? "");
   const [draft, setDraft] = useState<BindingEditDraft>({
     platformId: item?.platformId ?? "",
@@ -204,7 +207,7 @@ export function EditBindingModal({
           <input
             id="accountName"
             className="field"
-            value={draft.accountName}
+            value={shownMasked ? "" : draft.accountName}
             onChange={(e) => changeDraft("accountName", e.target.value)}
             placeholder="name@example.com"
             aria-invalid={!!errors.accountName}
