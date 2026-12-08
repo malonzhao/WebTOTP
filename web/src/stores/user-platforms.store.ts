@@ -6,6 +6,7 @@ import { monotonicNow, wallNow } from '../utils/clock';
 import { otpRemainingMs, otpRemainingSeconds, type OTPEntry } from '../utils/otp-display';
 import i18n from '../i18n';
 import { setBeforeLogout } from './logout-hook';
+import { usePrivacyStore } from './privacy.store';
 
 /** 单次批量验证码请求最多包含的绑定数。 */
 const BATCH_SIZE = 200;
@@ -127,7 +128,6 @@ function applyBatch(
   for (const item of response.items) {
     if (!currentIds.has(item.id)) continue;
     otpData.set(item.id, {
-      token: item.token,
       expiresIn: Math.ceil((response.expiresAt - response.serverTime) / 1000),
       serverTime: response.serverTime,
       expiresAt: response.expiresAt,
@@ -320,7 +320,7 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       try {
         const updated = await userPlatformsService.update(id, patch);
         set(state => ({
-          userPlatforms: state.userPlatforms.map(item => (item.id === id ? updated : item)),
+          userPlatforms: state.userPlatforms.map(item => (item.id === id ? { ...item, ...updated } : item)),
         }));
         return updated;
       } catch (error) {
@@ -365,6 +365,7 @@ export const useUserPlatformsStore = create<UserPlatformsState>((set, get) => {
       const pending = get().pendingDeletion;
       if (!pending) return Promise.resolve();
       set({ pendingDeletion: null });
+      usePrivacyStore.getState().hide(pending.item.id);
       return trackDeletion(sendDeletion({ ...pending, search: pendingSearch, filtered: pendingFiltered }));
     },
 

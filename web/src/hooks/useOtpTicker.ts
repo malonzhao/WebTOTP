@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UserPlatformWithPlatform } from '../types';
 import { useUserPlatformsStore } from '../stores/user-platforms.store';
 import { tickOtpClock } from '../stores/otp-clock.store';
+import { usePrivacyStore } from '../stores/privacy.store';
+import { refreshShown } from '../stores/reveal-actions';
 import { monotonicNow } from '../utils/clock';
 
 /** 自动同步验证码的轮询间隔（毫秒）。 */
 const SYNC_INTERVAL_MS = 250;
 
-/** 驱动倒计时时钟与验证码自动刷新，并提供"刷新全部验证码"的手动刷新及其忙碌状态。 */
+/** 驱动倒计时时钟、验证码自动刷新与已显示卡片的明文刷新，并提供"刷新全部验证码"的手动刷新及其忙碌状态。 */
 export function useOtpTicker(userPlatforms: UserPlatformWithPlatform[]) {
   const refreshOTPs = useUserPlatformsStore(state => state.refreshOTPs);
   const [manualRefreshPending, setManualRefreshPending] = useState(false);
@@ -17,7 +19,11 @@ export function useOtpTicker(userPlatforms: UserPlatformWithPlatform[]) {
     const synchronize = () => {
       if (document.visibilityState === 'hidden') return;
       tickOtpClock(monotonicNow());
-      void refreshOTPs(userPlatforms.map(item => item.id));
+      const ids = userPlatforms.map(item => item.id);
+      void refreshOTPs(ids);
+      const { revealed } = usePrivacyStore.getState();
+      const shown = ids.filter(id => revealed.has(id));
+      if (shown.length) void refreshShown(shown);
     };
     synchronize();
     const timer = window.setInterval(synchronize, SYNC_INTERVAL_MS);

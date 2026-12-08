@@ -147,7 +147,7 @@ func saturatingAdd(a, b int64) int64 {
 }
 
 // sign 以 HS256 把声明序列化并签名为紧凑格式的 JWT。
-func sign(secret []byte, c Claims) (string, error) {
+func sign(secret []byte, c any) (string, error) {
 	payload, err := json.Marshal(c)
 	if err != nil {
 		return "", fmt.Errorf("encode claims: %w", err)
@@ -189,35 +189,42 @@ func (d *numericDate) unix() int64 {
 	return d.Unix()
 }
 
-// tokenClaims 是解析令牌时使用的声明结构。
-type tokenClaims struct {
-	Subject   string          `json:"sub"`
-	Username  string          `json:"username"`
-	Type      json.RawMessage `json:"typ"`
-	ID        json.RawMessage `json:"jti"`
-	Version   json.RawMessage `json:"sv"`
-	IssuedAt  *numericDate    `json:"iat"`
-	ExpiresAt *numericDate    `json:"exp"`
-	NotBefore *numericDate    `json:"nbf"`
+// registeredClaims 是解析令牌与 grant 时共用的主体与时间声明。
+type registeredClaims struct {
+	Subject   string       `json:"sub"`
+	IssuedAt  *numericDate `json:"iat"`
+	ExpiresAt *numericDate `json:"exp"`
+	NotBefore *numericDate `json:"nbf"`
 }
 
 // GetExpirationTime 实现 jwt.Claims。
-func (c *tokenClaims) GetExpirationTime() (*jwt.NumericDate, error) { return c.ExpiresAt.date(), nil }
+func (c *registeredClaims) GetExpirationTime() (*jwt.NumericDate, error) {
+	return c.ExpiresAt.date(), nil
+}
 
 // GetIssuedAt 实现 jwt.Claims。
-func (c *tokenClaims) GetIssuedAt() (*jwt.NumericDate, error) { return c.IssuedAt.date(), nil }
+func (c *registeredClaims) GetIssuedAt() (*jwt.NumericDate, error) { return c.IssuedAt.date(), nil }
 
 // GetNotBefore 实现 jwt.Claims。
-func (c *tokenClaims) GetNotBefore() (*jwt.NumericDate, error) { return c.NotBefore.date(), nil }
+func (c *registeredClaims) GetNotBefore() (*jwt.NumericDate, error) { return c.NotBefore.date(), nil }
 
 // GetIssuer 实现 jwt.Claims。
-func (c *tokenClaims) GetIssuer() (string, error) { return "", nil }
+func (c *registeredClaims) GetIssuer() (string, error) { return "", nil }
 
 // GetSubject 实现 jwt.Claims。
-func (c *tokenClaims) GetSubject() (string, error) { return c.Subject, nil }
+func (c *registeredClaims) GetSubject() (string, error) { return c.Subject, nil }
 
 // GetAudience 实现 jwt.Claims。
-func (c *tokenClaims) GetAudience() (jwt.ClaimStrings, error) { return nil, nil }
+func (c *registeredClaims) GetAudience() (jwt.ClaimStrings, error) { return nil, nil }
+
+// tokenClaims 是解析令牌时使用的声明结构。
+type tokenClaims struct {
+	registeredClaims
+	Username string          `json:"username"`
+	Type     json.RawMessage `json:"typ"`
+	ID       json.RawMessage `json:"jti"`
+	Version  json.RawMessage `json:"sv"`
+}
 
 // stringClaim 把原始声明解析为 JSON 字符串，缺失或不是字符串时返回 false。
 func stringClaim(raw json.RawMessage) (string, bool) {
@@ -248,19 +255,27 @@ func integerClaim(raw json.RawMessage) (int64, bool) {
 	return n, true
 }
 
-// verify 只接受以 secret 签名、未过期、typ 等于 kind 且带有 sub、jti 与整数 sv 的 HS256 令牌。
-func (t *Tokens) verify(token string, secret []byte, kind string) (Claims, error) {
+// parseSigned 只接受以 secret 签名、带有 exp 且未过期的 HS256 令牌，并把声明解析进 claims。
+func (t *Tokens) parseSigned(token string, secret []byte, claims jwt.Claims) error {
 	parser := jwt.NewParser(
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithTimeFunc(t.now),
 		jwt.WithExpirationRequired(),
 	)
-	var parsed tokenClaims
-	_, err := parser.ParseWithClaims(token, &parsed, func(*jwt.Token) (any, error) {
+	_, err := parser.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) {
 		return secret, nil
 	})
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: %w", ErrInvalidToken, err)
+		return fmt.Errorf("%w: %w", ErrInvalidToken, err)
+	}
+	return nil
+}
+
+// verify 只接受以 secret 签名、未过期、typ 等于 kind 且带有 sub、jti 与整数 sv 的 HS256 令牌。
+func (t *Tokens) verify(token string, secret []byte, kind string) (Claims, error) {
+	var parsed tokenClaims
+	if err := t.parseSigned(token, secret, &parsed); err != nil {
+		return Claims{}, err
 	}
 	if parsed.Subject == "" {
 		return Claims{}, fmt.Errorf("%w: missing subject", ErrInvalidToken)

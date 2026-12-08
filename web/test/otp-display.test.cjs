@@ -8,9 +8,12 @@ function load(t) {
   return env.loadModule('utils/otp-display.ts');
 }
 
-const entry = (localExpiresAt, wallExpiresAt, token = '123456') => ({
-  token, expiresIn: 30, serverTime: 0, expiresAt: 30000, localExpiresAt, wallExpiresAt,
+const entry = (localExpiresAt, wallExpiresAt, expiresAt = 30000) => ({
+  expiresIn: 30, serverTime: 0, expiresAt, localExpiresAt, wallExpiresAt,
 });
+
+/** 已显示卡片的明文验证码，默认属于服务端 30000 结束的周期。 */
+const shown = (token = '123456', expiresAt = 30000) => ({ token, expiresAt });
 
 test('remaining time uses the earlier of the monotonic and wall clock expiries', t => {
   const { otpRemainingMs, otpRemainingSeconds } = load(t);
@@ -27,16 +30,28 @@ test('a missing entry has no remaining time', t => {
   assert.equal(otpRemainingSeconds(undefined, 0, 0), 0);
 });
 
-test('a valid code is visible with its token and remaining seconds', t => {
+test('a valid code of a shown card is visible with the plain token and remaining seconds', t => {
   const { codeView } = load(t);
-  assert.deepEqual({ ...codeView(entry(30000, 30000), false, 1000, 1000) }, { seconds: 29, fraction: 29 / 30, token: '123456', visible: true });
+  assert.deepEqual({ ...codeView(entry(30000, 30000), shown(), false, 1000, 1000) }, { seconds: 29, fraction: 29 / 30, token: '123456', visible: true });
 });
 
-test('an expired, missing, or undecryptable code is hidden', t => {
+test('a masked card has no token but keeps its countdown and visibility from the code window', t => {
   const { codeView } = load(t);
-  assert.deepEqual({ ...codeView(entry(1000, 1000), false, 2000, 2000) }, { seconds: 0, fraction: 0, token: '123456', visible: false });
-  assert.deepEqual({ ...codeView(undefined, false, 0, 0) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
-  assert.deepEqual({ ...codeView(entry(30000, 30000), true, 0, 0) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
+  assert.deepEqual({ ...codeView(entry(30000, 30000), undefined, false, 1000, 1000) }, { seconds: 29, fraction: 29 / 30, token: undefined, visible: true });
+  assert.deepEqual({ ...codeView(entry(1000, 1000), undefined, false, 2000, 2000) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
+});
+
+test('plain text of another step than the code window gives no token', t => {
+  const { codeView } = load(t);
+  assert.deepEqual({ ...codeView(entry(30000, 30000, 60000), shown('123456', 30000), false, 1000, 1000) }, { seconds: 29, fraction: 29 / 30, token: undefined, visible: true });
+  assert.deepEqual({ ...codeView(entry(30000, 30000, 30000), shown('654321', 60000), false, 1000, 1000) }, { seconds: 29, fraction: 29 / 30, token: undefined, visible: true });
+});
+
+test('an expired, missing, or undecryptable code is hidden without a token', t => {
+  const { codeView } = load(t);
+  assert.deepEqual({ ...codeView(entry(1000, 1000), shown(), false, 2000, 2000) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
+  assert.deepEqual({ ...codeView(undefined, shown(), false, 0, 0) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
+  assert.deepEqual({ ...codeView(entry(30000, 30000), shown(), true, 0, 0) }, { seconds: 0, fraction: 0, token: undefined, visible: false });
 });
 
 test('the remaining fraction is the share of the period left, clamped to 0..1', t => {
@@ -57,8 +72,9 @@ test('a missing entry has no remaining fraction', t => {
 
 test('an undecryptable code has no fraction even while its entry is unexpired', t => {
   const { codeView } = load(t);
-  assert.equal(codeView(entry(30000, 30000), true, 0, 0).fraction, 0);
-  assert.equal(codeView(entry(30000, 30000), false, 0, 0).fraction, 1);
+  assert.equal(codeView(entry(30000, 30000), shown(), true, 0, 0).fraction, 0);
+  assert.equal(codeView(entry(30000, 30000), shown(), false, 0, 0).fraction, 1);
+  assert.equal(codeView(entry(30000, 30000), undefined, false, 0, 0).fraction, 1);
 });
 
 test('codes are split after the third digit', t => {

@@ -26,7 +26,7 @@ function fixture(t, generateBatchOTP, findAll) {
   };
 }
 const result = (ids, serverTime = 100000, expiresAt = 120000, unavailable = []) => ({
-  items: ids.map(id => ({ id, token: '123456' })), unavailable, serverTime, expiresAt,
+  items: ids.map(id => ({ id })), unavailable, serverTime, expiresAt,
 });
 
 test('coalesces overlapping refreshes and reuses codes for the same window', async t => {
@@ -122,8 +122,8 @@ test('Codes stay current: a binding deleted on another device disappears and the
   assert.deepEqual(store.getState().userPlatforms.map(item => item.id), ['a', 'c']);
   assert.equal(store.getState().total, 2);
   assert.equal(store.getState().otpData.has('b'), false);
-  assert.equal(store.getState().otpData.get('a').token, '123456');
-  assert.equal(store.getState().otpData.get('c').token, '123456');
+  assert.ok(store.getState().otpData.has('a'));
+  assert.ok(store.getState().otpData.has('c'));
   assert.equal(store.getState().codesError, null);
   advance(20000);
   await store.getState().refreshOTPs(['a', 'b', 'c']);
@@ -169,7 +169,7 @@ test('Activation during the back-off: a forced refresh requests codes at once fo
   await store.getState().refreshOTPs(['a', 'b', 'c'], { force: true });
   assert.deepEqual(calls, [['a'], ['b', 'c'], ['b', 'c']]);
   assert.equal(store.getState().codesError, null);
-  assert.equal(store.getState().otpData.get('b').token, '123456');
+  assert.ok(store.getState().otpData.has('b'));
 });
 
 test('a failed forced refresh sets a new back-off for automatic refreshes', async t => {
@@ -309,8 +309,8 @@ function updateFixture(t, update) {
   });
   t.after(() => env.cleanup());
   const store = env.loadModule('stores/user-platforms.store.ts').useUserPlatformsStore;
-  const otp = { token: '123456', expiresAt: 1 };
-  store.setState({ userPlatforms: ['a', 'b', 'c'].map(id => ({ id, accountName: id })), total: 3, otpData: new Map([['a', otp]]) });
+  const otp = { expiresAt: 1 };
+  store.setState({ userPlatforms: ['a', 'b', 'c'].map(id => ({ id, platformId: id })), total: 3, otpData: new Map([['a', otp]]) });
   return { store, otp };
 }
 
@@ -318,14 +318,16 @@ test('updating a binding replaces it in place and leaves the codes untouched', a
   const calls = [];
   const { store, otp } = updateFixture(t, async (id, patch) => {
     calls.push([id, patch]);
-    return { id, accountName: 'renamed' };
+    return { id, platformId: 'renamed' };
   });
+  store.setState({ userPlatforms: store.getState().userPlatforms.map(item => ({ ...item, platform: { name: item.id } })) });
   const before = store.getState().otpData;
-  const updated = await store.getState().updateUserPlatform('b', { accountName: 'renamed' });
-  assert.deepEqual(calls, [['b', { accountName: 'renamed' }]]);
-  assert.deepEqual(updated, { id: 'b', accountName: 'renamed' });
+  const updated = await store.getState().updateUserPlatform('b', { platformId: 'renamed' });
+  assert.deepEqual(calls, [['b', { platformId: 'renamed' }]]);
+  assert.deepEqual(updated, { id: 'b', platformId: 'renamed' });
   assert.deepEqual(store.getState().userPlatforms.map(item => item.id), ['a', 'b', 'c']);
-  assert.equal(store.getState().userPlatforms[1].accountName, 'renamed');
+  assert.equal(store.getState().userPlatforms[1].platformId, 'renamed');
+  assert.deepEqual(store.getState().userPlatforms[1].platform, { name: 'b' });
   assert.equal(store.getState().total, 3);
   assert.equal(store.getState().otpData, before);
   assert.equal(store.getState().otpData.get('a'), otp);

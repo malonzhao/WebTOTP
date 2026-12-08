@@ -50,7 +50,7 @@ async function loadedStore(t, rows, options) {
 }
 
 const ids = store => Array.from(store.getState().userPlatforms, item => item.id);
-const entry = { token: '123456', expiresIn: 30, serverTime: 0, expiresAt: 30000, localExpiresAt: 0, wallExpiresAt: 0 };
+const entry = { expiresIn: 30, serverTime: 0, expiresAt: 30000, localExpiresAt: 0, wallExpiresAt: 0 };
 
 test('scheduling a deletion hides the binding and decrements the count without a request', async t => {
   const { store, service } = await loadedStore(t, [{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
@@ -553,4 +553,20 @@ test('a failing before-logout hook is reported and logout still completes', asyn
   assert.equal(env.useAuthStore.getState().endReason, 'signedOut');
   assert.equal(env.storage.getItem('accessToken'), null);
   assert.equal(reports.some(report => report.error === failure), true);
+});
+
+test('a shown binding keeps its plaintext through undo and drops it once the deletion is sent', async t => {
+  const { env, store } = await loadedStore(t, [{ id: 'a' }, { id: 'b' }]);
+  const privacy = env.loadModule('stores/privacy.store.ts').usePrivacyStore;
+  const card = { accountName: 'x', cardDeadline: Date.now() + 60000, expiresAt: 0 };
+  privacy.getState().reveal('b', card);
+  store.getState().scheduleDeletion(store.getState().userPlatforms[1]);
+  assert.equal(privacy.getState().plain.get('b')?.accountName, 'x');
+  store.getState().undoDeletion();
+  assert.deepEqual(ids(store), ['a', 'b']);
+  assert.equal(privacy.getState().revealed.has('b'), true);
+  store.getState().scheduleDeletion(store.getState().userPlatforms[1]);
+  await store.getState().commitDeletion();
+  assert.equal(privacy.getState().revealed.has('b'), false);
+  assert.equal(privacy.getState().plain.has('b'), false);
 });

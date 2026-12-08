@@ -64,6 +64,7 @@ export interface AuthState {
   setSecondaryPassword: (setSecondaryPasswordDto: SetSecondaryPasswordDto) => Promise<void>;
   clearSecondaryPassword: (clearSecondaryPasswordDto: ClearSecondaryPasswordDto) => Promise<void>;
   verifySecondaryPassword: (secondaryPassword: string) => Promise<SecondaryPasswordVerification>;
+  noteSecondaryPasswordNotSet: () => void;
   clearUpdatePasswordState: () => void;
   clearUpdateUsernameState: () => void;
   resetSecondaryPasswordState: () => void;
@@ -419,7 +420,7 @@ export const useAuthStore = create<AuthState>()(
       verifySecondaryPassword: async (secondaryPassword) => {
         const epoch = sessionEpoch;
         try {
-          await authService.verifySecondaryPassword({ secondaryPassword });
+          const { revealGrant } = await authService.verifySecondaryPassword({ secondaryPassword });
           if (epoch !== sessionEpoch) {
             return { status: 'failed', message: apiErrorText('verifySecondaryPassword', null), retryAfterSeconds: null };
           }
@@ -427,6 +428,7 @@ export const useAuthStore = create<AuthState>()(
           if (epoch === sessionEpoch && user && !user.hasSecondaryPassword) {
             writeHasSecondaryPassword(set, get, user, true);
           }
+          usePrivacyStore.getState().openWindow(revealGrant);
           return { status: 'verified' };
         } catch (error) {
           reportError('Secondary password verification failed', error);
@@ -441,6 +443,13 @@ export const useAuthStore = create<AuthState>()(
             message: apiErrorText('verifySecondaryPassword', error),
             retryAfterSeconds: retryAfterSeconds(error),
           };
+        }
+      },
+
+      noteSecondaryPasswordNotSet: () => {
+        const { user } = get();
+        if (user?.hasSecondaryPassword) {
+          writeHasSecondaryPassword(set, get, user, false);
         }
       },
 

@@ -1,7 +1,7 @@
-import type { OTPResponse } from '../services/api/user-platforms';
+import type { OTPWindow } from '../services/api/user-platforms';
 
-/** 一个绑定已显示的验证码，localExpiresAt 与 wallExpiresAt 分别是单调时钟与墙钟上的过期时刻。 */
-export type OTPEntry = OTPResponse & { localExpiresAt: number; wallExpiresAt: number };
+/** 一个绑定当前验证码的有效窗口，localExpiresAt 与 wallExpiresAt 分别是单调时钟与墙钟上的过期时刻。 */
+export type OTPEntry = OTPWindow & { localExpiresAt: number; wallExpiresAt: number };
 
 /** 剩余秒数不超过该值时倒计时以即将过期样式显示。 */
 export const EXPIRING_SECONDS = 5;
@@ -29,7 +29,10 @@ export function otpRemainingFraction(
   return Math.min(1, Math.max(0, fraction));
 }
 
-/** 卡片上验证码的显示状态，visible 为 true 时才展示并允许复制 token，fraction 为进度条剩余比例。 */
+/** 已显示卡片的验证码及其周期在服务端时钟上的结束时刻。 */
+export type ShownCode = { token: string; expiresAt: number };
+
+/** 卡片上验证码的显示状态，visible 表示当前周期的验证码有效、可显示或复制，token 只在已显示卡片的明文属于该周期时存在，fraction 为进度条剩余比例。 */
 export interface CodeView {
   seconds: number;
   fraction: number;
@@ -37,16 +40,17 @@ export interface CodeView {
   visible: boolean;
 }
 
-/** 根据验证码条目、不可解密标记与时钟读数计算卡片的显示状态。 */
+/** 根据验证码条目、已显示卡片的明文、不可解密标记与时钟读数计算卡片的显示状态。 */
 export function codeView(
   entry: OTPEntry | undefined,
+  shown: ShownCode | undefined,
   unavailable: boolean,
   monotonic: number,
   wall: number,
 ): CodeView {
   const seconds = unavailable ? 0 : otpRemainingSeconds(entry, monotonic, wall);
-  const token = unavailable ? undefined : entry?.token;
-  const visible = !!(seconds && token);
+  const visible = seconds > 0;
+  const token = visible && shown !== undefined && shown.expiresAt === entry?.expiresAt ? shown.token : undefined;
   const fraction = visible ? otpRemainingFraction(entry, monotonic, wall) : 0;
   return { seconds, fraction, token, visible };
 }

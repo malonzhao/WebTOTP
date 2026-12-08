@@ -61,7 +61,7 @@ test('signing out in one tab signs out the other and clears its codes', async t 
   const bindings = second.loadStore();
   t.after(second.loadModule('stores/session-reset.ts').registerSessionReset());
   second.useAuthStore.setState({ user: { id: '1' } });
-  bindings.setState({ userPlatforms: [{ id: 'a' }], total: 1, otpData: new Map([['a', { token: '123456' }]]) });
+  bindings.setState({ userPlatforms: [{ id: 'a' }], total: 1, otpData: new Map([['a', { expiresAt: 1 }]]) });
   await first.useAuthStore.getState().logout();
   await settle();
   const state = second.useAuthStore.getState();
@@ -314,7 +314,7 @@ async function userTabs(t, server, user) {
   first.useAuthStore.setState({ isAuthenticated: true, tokens, user });
   second.useAuthStore.setState({ isAuthenticated: false, tokens: null, user: null });
   const bindings = first.loadStore();
-  bindings.setState({ userPlatforms: [{ id: 'user1-binding' }], total: 1, otpData: new Map([['user1-binding', { token: '123456' }]]) });
+  bindings.setState({ userPlatforms: [{ id: 'user1-binding' }], total: 1, otpData: new Map([['user1-binding', { expiresAt: 1 }]]) });
   await settle();
   return { first, second, bindings };
 }
@@ -388,6 +388,12 @@ async function privacyTabs(t, server = createServer()) {
   });
 }
 
+/** 构造一张卡片授权 5 分钟后到期的卡片明文。 */
+const card = id => ({ accountName: `${id}@example.com`, token: '123456', expiresAt: 30000, cardGrant: `card-${id}`, cardDeadline: Date.now() + 5 * 60 * 1000 });
+
+/** 标签页当前存有明文的卡片 id，按字母排序。 */
+const plainIn = tab => [...tab.privacy().plain.keys()].sort();
+
 /** 让标签页的页面变为指定可见状态并派发 visibilitychange。 */
 function setVisibility(tab, state) {
   tab.document.visibilityState = state;
@@ -400,14 +406,18 @@ const shownIn = tab => [...tab.privacy().revealed].sort();
 test('a page becoming hidden in one tab masks every card and ends the window in the other tab, which does not broadcast again', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const [first, second] = await privacyTabs(t);
-  first.privacy().reveal('a');
-  second.privacy().openWindow();
-  second.privacy().reveal('a');
-  second.privacy().reveal('b');
+  first.privacy().reveal('a', card('a'));
+  second.privacy().openWindow('grant');
+  second.privacy().reveal('a', card('a'));
+  second.privacy().reveal('b', card('b'));
+  assert.deepEqual(plainIn(second), ['a', 'b']);
   setVisibility(first, 'hidden');
   await settle();
   assert.deepEqual(shownIn(first), []);
   assert.deepEqual(shownIn(second), []);
+  assert.deepEqual(plainIn(first), []);
+  assert.deepEqual(plainIn(second), []);
+  assert.equal(second.privacy().grant, null);
   assert.equal(second.privacy().windowOpen(), false);
   assert.equal(first.broadcasts.length, 1);
   assert.deepEqual(second.broadcasts, []);
@@ -417,13 +427,15 @@ test('hiding one card in one tab keeps it shown in the other tab', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const [first, second] = await privacyTabs(t);
   for (const tab of [first, second]) {
-    tab.privacy().openWindow();
-    tab.privacy().reveal('a');
+    tab.privacy().openWindow('grant');
+    tab.privacy().reveal('a', card('a'));
   }
   first.privacy().hide('a');
   await settle();
   assert.deepEqual(shownIn(first), []);
+  assert.deepEqual(plainIn(first), []);
   assert.deepEqual(shownIn(second), ['a']);
+  assert.deepEqual(plainIn(second), ['a']);
   assert.equal(second.privacy().windowOpen(), true);
   assert.deepEqual(first.broadcasts, []);
 });
@@ -431,11 +443,13 @@ test('hiding one card in one tab keeps it shown in the other tab', async t => {
 test('showing a card or opening the window in one tab leaves every card in the other tab masked', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const [first, second] = await privacyTabs(t);
-  first.privacy().openWindow();
-  first.privacy().reveal('a');
+  first.privacy().openWindow('grant');
+  first.privacy().reveal('a', card('a'));
   await settle();
   assert.deepEqual(shownIn(first), ['a']);
   assert.deepEqual(shownIn(second), []);
+  assert.deepEqual(plainIn(second), []);
+  assert.equal(second.privacy().grant, null);
   assert.equal(second.privacy().windowOpen(), false);
   assert.deepEqual(first.broadcasts, []);
 });
@@ -443,9 +457,9 @@ test('showing a card or opening the window in one tab leaves every card in the o
 test('the time limit of a card in one tab affects only that tab', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const [first, second] = await privacyTabs(t);
-  first.privacy().reveal('a');
+  first.privacy().reveal('a', card('a'));
   t.mock.timers.tick(60 * 1000);
-  second.privacy().reveal('a');
+  second.privacy().reveal('a', card('a'));
   t.mock.timers.tick(4 * 60 * 1000);
   await settle();
   assert.deepEqual(shownIn(first), []);
@@ -458,12 +472,13 @@ test('the time limit of a card in one tab affects only that tab', async t => {
 
 test('signing out in one tab masks every card in the other tab', async t => {
   const [first, second] = await privacyTabs(t);
-  second.privacy().openWindow();
-  second.privacy().reveal('a');
+  second.privacy().openWindow('grant');
+  second.privacy().reveal('a', card('a'));
   await first.useAuthStore.getState().logout();
   await settle();
   assert.equal(second.useAuthStore.getState().isAuthenticated, false);
   assert.deepEqual(shownIn(second), []);
+  assert.deepEqual(plainIn(second), []);
   assert.equal(second.privacy().windowOpen(), false);
 });
 
@@ -487,14 +502,16 @@ test('setting or clearing the secondary password in one tab reloads the profile 
   for (const tab of [first, second]) {
     tab.useAuthStore.setState({ user: { id: '1', username: 'admin', isActive: true, hasSecondaryPassword: false } });
   }
-  second.privacy().openWindow();
-  second.privacy().reveal('a');
+  second.privacy().openWindow('grant');
+  second.privacy().reveal('a', card('a'));
   await first.useAuthStore.getState().setSecondaryPassword({ currentPassword: 'Secret123!', newSecondaryPassword: 'hidden1', confirmSecondaryPassword: 'hidden1' });
   await settle();
   assert.equal(first.useAuthStore.getState().user.hasSecondaryPassword, true);
   assert.equal(second.useAuthStore.getState().user.hasSecondaryPassword, true);
   assert.deepEqual(profiles, ['old-access']);
   assert.deepEqual(shownIn(second), []);
+  assert.deepEqual(plainIn(second), []);
+  assert.equal(second.privacy().grant, null);
   assert.equal(second.privacy().windowOpen(), false);
   assert.equal(first.broadcasts.length, 1);
   assert.deepEqual(second.broadcasts, []);

@@ -111,14 +111,17 @@ func removeUndecryptable(t *testing.T, root string, golden []goldenBinding) []go
 	return kept
 }
 
-// batchCodes 用访问令牌请求一批绑定的验证码，返回服务器时刻与 id 到验证码的映射。
-func batchCodes(t *testing.T, base, accessToken string, ids []string) (time.Time, map[string]string) {
+// servedCodeSecondaryPassword 是 assertServedCodes 为每个用户设置的二级密码。
+const servedCodeSecondaryPassword = "served-codes-secondary"
+
+// apiJSON 以访问令牌向 base 上的 path 发送 JSON 请求，状态码不等于 status 时测试失败，返回解析后的响应体。
+func apiJSON(t *testing.T, base, method, path, accessToken string, body any, status int) map[string]any {
 	t.Helper()
-	body, err := json.Marshal(map[string][]string{"ids": ids})
+	data, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodPost, base+"/api/user-platforms/otp/batch", bytes.NewReader(body))
+	req, err := http.NewRequest(method, base+path, bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,27 +136,48 @@ func batchCodes(t *testing.T, base, accessToken string, ids []string) (time.Time
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("batch codes status = %d, body %s", resp.StatusCode, raw)
+	if resp.StatusCode != status {
+		t.Fatalf("%s %s status = %d, want %d; body %s", method, path, resp.StatusCode, status, raw)
 	}
-	var view struct {
-		Items []struct {
-			ID    string `json:"id"`
-			Token string `json:"token"`
-		} `json:"items"`
-		ServerTime int64 `json:"serverTime"`
-	}
+	var view map[string]any
 	if err := json.Unmarshal(raw, &view); err != nil {
-		t.Fatalf("decode batch codes: %v", err)
+		t.Fatalf("decode %s %s: %v", method, path, err)
 	}
-	codes := map[string]string{}
-	for _, it := range view.Items {
-		codes[it.ID] = it.Token
-	}
-	return time.UnixMilli(view.ServerTime), codes
+	return view
 }
 
-// assertServedCodes 断言 port 上运行的服务器为每个可登录用户给出的验证码与用 plaintexts 在服务器时刻算出的验证码一致。
+// revealedCode 是一次 reveal 返回的验证码及其服务器时刻。
+type revealedCode struct {
+	code string
+	at   time.Time
+}
+
+// revealCodes 用登录密码为用户设置二级密码、校验得到 reveal grant，再逐个 reveal 绑定，返回 id 到验证码与服务器时刻的映射。
+func revealCodes(t *testing.T, base, password, accessToken string, ids []string) map[string]revealedCode {
+	t.Helper()
+	apiJSON(t, base, http.MethodPut, "/api/users/secondary-password", accessToken, map[string]string{
+		"currentPassword":          password,
+		"newSecondaryPassword":     servedCodeSecondaryPassword,
+		"confirmSecondaryPassword": servedCodeSecondaryPassword,
+	}, http.StatusOK)
+	verified := apiJSON(t, base, http.MethodPost, "/api/users/secondary-password/verify", accessToken,
+		map[string]string{"secondaryPassword": servedCodeSecondaryPassword}, http.StatusOK)
+	grant, ok := verified["revealGrant"].(string)
+	if !ok || grant == "" {
+		t.Fatalf("verification returned no reveal grant: %v", verified)
+	}
+	codes := map[string]revealedCode{}
+	for _, id := range ids {
+		view := apiJSON(t, base, http.MethodPost, "/api/user-platforms/"+id+"/reveal", accessToken,
+			map[string]string{"grant": grant, "purpose": "copy"}, http.StatusOK)
+		code, _ := view["token"].(string)
+		serverTime, _ := view["serverTime"].(float64)
+		codes[id] = revealedCode{code: code, at: time.UnixMilli(int64(serverTime))}
+	}
+	return codes
+}
+
+// assertServedCodes 断言 port 上运行的服务器为每个可登录用户 reveal 出的验证码与用 plaintexts 在服务器时刻算出的验证码一致。
 func assertServedCodes(t *testing.T, port int, bindings []goldenBinding, plaintexts map[string]string) {
 	t.Helper()
 	checked := 0
@@ -164,11 +188,12 @@ func assertServedCodes(t *testing.T, port int, bindings []goldenBinding, plainte
 				ids = append(ids, b.ID)
 			}
 		}
-		tokens := login(t, baseURL(port), user, legacyUserPasswords[user])
-		at, codes := batchCodes(t, baseURL(port), tokens.AccessToken, ids)
+		password := legacyUserPasswords[user]
+		tokens := login(t, baseURL(port), user, password)
+		codes := revealCodes(t, baseURL(port), password, tokens.AccessToken, ids)
 		for _, id := range ids {
-			if want := totp.Code(plaintexts[id], at); codes[id] != want {
-				t.Errorf("API code of %s = %q, want %q", id, codes[id], want)
+			if want := totp.Code(plaintexts[id], codes[id].at); codes[id].code != want {
+				t.Errorf("API code of %s = %q, want %q", id, codes[id].code, want)
 			}
 			checked++
 		}

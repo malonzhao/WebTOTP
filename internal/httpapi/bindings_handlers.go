@@ -208,27 +208,7 @@ func (s *server) deleteBinding(w http.ResponseWriter, r *http.Request, user stor
 	return nil
 }
 
-// singleCode 返回一个绑定当前的验证码及其有效期。
-func (s *server) singleCode(w http.ResponseWriter, r *http.Request, user store.User) error {
-	b, err := s.ownedBinding(r.Context(), r.PathValue("id"), user.ID)
-	if err != nil {
-		return err
-	}
-	secret, err := s.box.Decrypt(b.EncryptedSecret)
-	if err != nil {
-		return fmt.Errorf("decrypt secret of binding %q: %w", b.ID, err)
-	}
-	serverTime, expiresAt, at := s.codeInstant()
-	s.writeJSON(w, r, http.StatusOK, codeView{
-		Token:      totp.Code(secret, at),
-		ExpiresIn:  ceilDiv(expiresAt-serverTime, 1000),
-		ServerTime: serverTime,
-		ExpiresAt:  expiresAt,
-	})
-	return nil
-}
-
-// batchCodes 按请求顺序返回多个绑定在同一时刻的验证码，以及不存在、属于他人或无法解密而不可用的 id。
+// batchCodes 按请求顺序返回在同一时刻有验证码的绑定 id，以及不存在、属于他人或无法解密而不可用的 id，不返回验证码。
 func (s *server) batchCodes(w http.ResponseWriter, r *http.Request, user store.User) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -242,25 +222,23 @@ func (s *server) batchCodes(w http.ResponseWriter, r *http.Request, user store.U
 	if err != nil {
 		return fmt.Errorf("batch codes: %w", err)
 	}
-	secrets := make(map[string]string, len(bindings))
+	available := make(map[string]bool, len(bindings))
 	view := batchView{Items: []batchItemView{}, Unavailable: []batchUnavailableView{}}
 	for _, id := range ids {
 		b, ok := bindings[id]
 		if !ok {
 			continue
 		}
-		secret, err := s.box.Decrypt(b.EncryptedSecret)
-		if err != nil {
+		if _, err := s.box.Decrypt(b.EncryptedSecret); err != nil {
 			s.logger.Warn("binding secret cannot be decrypted", "binding_id", b.ID, "error", err)
 			continue
 		}
-		secrets[id] = secret
+		available[id] = true
 	}
-	serverTime, expiresAt, at := s.codeInstant()
-	view.ServerTime, view.ExpiresAt = serverTime, expiresAt
+	view.ServerTime, view.ExpiresAt, _ = s.codeInstant()
 	for _, id := range ids {
-		if secret, ok := secrets[id]; ok {
-			view.Items = append(view.Items, batchItemView{ID: id, Token: totp.Code(secret, at)})
+		if available[id] {
+			view.Items = append(view.Items, batchItemView{ID: id})
 			continue
 		}
 		reason := unavailableNotFound
@@ -301,9 +279,4 @@ func floorDiv(a, b int64) int64 {
 		q--
 	}
 	return q
-}
-
-// ceilDiv 返回向正无穷取整的整数除法结果。
-func ceilDiv(a, b int64) int64 {
-	return -floorDiv(-a, b)
 }

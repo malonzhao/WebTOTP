@@ -34,6 +34,12 @@ export interface VerifySecondaryPasswordDto {
   secondaryPassword: string;
 }
 
+/** 验证二级密码成功的响应体，revealGrantExpiresAt 为 Unix 毫秒。 */
+export interface VerifySecondaryPasswordResponse {
+  revealGrant: string;
+  revealGrantExpiresAt: number;
+}
+
 /** 只含提示消息的响应体。 */
 export interface MessageResponse {
   message: string;
@@ -70,8 +76,8 @@ export class AuthService {
     return apiClient.delete<void>('/users/secondary-password', { data: clearSecondaryPasswordDto });
   }
 
-  async verifySecondaryPassword(verifySecondaryPasswordDto: VerifySecondaryPasswordDto): Promise<void> {
-    return apiClient.post<void>('/users/secondary-password/verify', verifySecondaryPasswordDto);
+  async verifySecondaryPassword(verifySecondaryPasswordDto: VerifySecondaryPasswordDto): Promise<VerifySecondaryPasswordResponse> {
+    return apiClient.post<VerifySecondaryPasswordResponse>('/users/secondary-password/verify', verifySecondaryPasswordDto);
   }
 
   static setTokens(tokens: AuthTokens): void {

@@ -6,7 +6,7 @@ A web application for managing TOTP (Time-based One-time Password).
 
 - **Account management**: Organize accounts by authentication platform.
 - **User authentication**: Sign in with JWT-based authentication.
-- **Screen privacy**: Codes and account names are masked by default. Each card can be shown after you verify a separate secondary password, set in User settings, and other cards can then be shown without asking again for 5 minutes; each shown card masks itself again after 5 minutes. Codes can still be copied while masked.
+- **Screen privacy**: Codes and account names are masked by default. Each card can be shown after you verify a separate secondary password, set in User settings, and other cards can then be shown or copied without asking again for 5 minutes; each shown card masks itself again after 5 minutes. Copying a masked code asks for the secondary password the same way, and the card stays masked. The server sends a code or account name to the browser only for a card you show or copy after verifying; serve WebTOTP over HTTPS to protect them in transit.
 - **Language switching**: English, Simplified Chinese, and Traditional Chinese.
 - **Responsive interface**: Manage accounts across screen sizes with a theme that follows the system's light or dark setting.
 

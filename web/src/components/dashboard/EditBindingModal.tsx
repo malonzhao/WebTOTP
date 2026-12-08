@@ -7,6 +7,7 @@ import { Modal } from "../common/Modal";
 import { FormErrors } from "../common/FormErrors";
 import { usePlatformsStore } from "../../stores/platforms.store";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
+import { usePrivacyStore } from "../../stores/privacy.store";
 import { describeApiError } from "../../services/api/errors";
 import type { UpdateUserPlatformDto } from "../../services/api/user-platforms";
 import { validateBindingEdit } from "../../utils/binding-form";
@@ -21,7 +22,7 @@ interface EditBindingModalProps {
   fallbackFocus?: () => HTMLElement | null;
 }
 
-/** 编辑绑定对话框，可修改所属平台与账户名。 */
+/** 编辑已显示卡片绑定的对话框，可修改所属平台与账户名，账户名取自该卡片的明文。 */
 export function EditBindingModal({
   item,
   onClose,
@@ -45,10 +46,14 @@ export function EditBindingModal({
   const settleDeletion = useUserPlatformsStore(
     (state) => state.settleDeletion,
   );
+  const plainAccount = usePrivacyStore((state) =>
+    item ? state.plain.get(item.id)?.accountName : undefined,
+  );
   const [shownItem, setShownItem] = useState(item);
+  const [originalAccount, setOriginalAccount] = useState(plainAccount ?? "");
   const [draft, setDraft] = useState<BindingEditDraft>({
     platformId: item?.platformId ?? "",
-    accountName: item?.accountName ?? "",
+    accountName: plainAccount ?? "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
@@ -58,7 +63,8 @@ export function EditBindingModal({
   if (item !== shownItem) {
     setShownItem(item);
     if (item) {
-      setDraft({ platformId: item.platformId, accountName: item.accountName });
+      setOriginalAccount(plainAccount ?? "");
+      setDraft({ platformId: item.platformId, accountName: plainAccount ?? "" });
       setErrors({});
       setFormError("");
       setNotFound(false);
@@ -85,7 +91,7 @@ export function EditBindingModal({
     const accountName = draft.accountName.trim();
     const patch: UpdateUserPlatformDto = {};
     if (draft.platformId !== item.platformId) patch.platformId = draft.platformId;
-    if (accountName !== item.accountName) patch.accountName = accountName;
+    if (accountName !== originalAccount) patch.accountName = accountName;
     if (!Object.keys(patch).length) {
       onClose();
       return;
@@ -95,6 +101,10 @@ export function EditBindingModal({
     try {
       await settleDeletion();
       await updateUserPlatform(item.id, patch);
+      if (patch.accountName !== undefined)
+        usePrivacyStore
+          .getState()
+          .updatePlain(item.id, { accountName: patch.accountName });
       onClose();
       onSaved();
     } catch (error) {

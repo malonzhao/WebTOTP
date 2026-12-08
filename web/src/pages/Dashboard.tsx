@@ -32,6 +32,8 @@ import { SecondaryPasswordRequiredDialog } from "../components/dashboard/Seconda
 import { UserSettingsForm } from "../components/auth/UserSettingsForm";
 import type { SettingsTab } from "../components/auth/UserSettingsForm";
 import { useOtpTicker } from "../hooks/useOtpTicker";
+import { copyCard, showCard } from "../stores/reveal-actions";
+import { copyCodeAsync } from "../utils/copy-code";
 import { createHoldTimer } from "../utils/hold-timer";
 import type { HoldTimer } from "../utils/hold-timer";
 import { noticeText, revealGate } from "../utils/privacy";
@@ -43,12 +45,16 @@ const NOTICE_MS = 5000;
 /** 删除后可撤销窗口的时长（毫秒）。 */
 const UNDO_WINDOW_MS = 8000;
 
-/** 打开二级密码验证对话框的请求：验证后显示或编辑的绑定及触发它的控件。 */
+/** 打开二级密码验证对话框的请求：验证后显示、编辑或复制的绑定，触发它的控件，以及复制成功后通知卡片的回调。 */
 interface RevealRequest {
-  purpose: "show" | "edit";
+  purpose: "show" | "edit" | "copy";
   item: UserPlatformWithPlatform;
   trigger: HTMLElement | null;
+  onCopied?: () => void;
 }
+
+/** 复制遮罩卡片验证码时取码失败的错误。 */
+class CodeUnavailableError extends Error {}
 
 /** 打开引导设置二级密码对话框的请求及触发它的控件。 */
 interface GuidanceRequest {
@@ -113,8 +119,12 @@ export default function Dashboard() {
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const [guidance, setGuidance] = useState<GuidanceRequest | null>(null);
   const [settings, setSettings] = useState<SettingsRequest | null>(null);
+  const [copying, setCopying] = useState<ReadonlySet<string>>(new Set());
   const revealFocus = useRef<HTMLElement | null>(null);
   const afterReveal = useRef<(() => void) | null>(null);
+  const revealClosing = useRef(false);
+  const revealOpen = useRef(false);
+  const showing = useRef(new Set<string>());
   const guidanceFocus = useRef<HTMLElement | null>(null);
   const afterGuidance = useRef<(() => void) | null>(null);
   const settingsFocus = useRef<HTMLElement | null>(null);
@@ -217,7 +227,7 @@ export default function Dashboard() {
       announceUndoable(
         {
           key: "dashboard.deletedUndoable",
-          account: item.accountName,
+          account: usePrivacyStore.getState().plain.get(item.id)?.accountName,
           bindingId: item.id,
         },
         (focusWithin) => {
@@ -301,40 +311,144 @@ export default function Dashboard() {
     next?.();
   }, []);
   const requestReveal = useCallback((request: RevealRequest) => {
+    if (revealOpen.current) return;
+    revealOpen.current = true;
     revealFocus.current = request.trigger;
     afterReveal.current = null;
     setReveal(request);
   }, []);
+  const afterRevealClosed = useCallback((next: () => void) => {
+    if (revealClosing.current) {
+      afterReveal.current = next;
+      return;
+    }
+    revealFocus.current = null;
+    next();
+  }, []);
+  const showThen = useCallback(
+    async (
+      purpose: "show" | "edit",
+      item: UserPlatformWithPlatform,
+      trigger: HTMLElement | null,
+    ) => {
+      if (showing.current.has(item.id)) return;
+      showing.current.add(item.id);
+      try {
+        const result = await showCard(item.id);
+        if (result.status === "shown") {
+          if (purpose === "edit")
+            afterRevealClosed(() => {
+              const latest = useUserPlatformsStore
+                .getState()
+                .userPlatforms.find((entry) => entry.id === item.id);
+              openEditor(latest ?? item, trigger);
+            });
+        } else if (result.status === "needsVerification") {
+          afterRevealClosed(() => requestReveal({ purpose, item, trigger }));
+        } else if (result.status === "notSet") {
+          afterRevealClosed(() => openGuidance(trigger));
+        } else if (result.status === "failed") {
+          announce(t("dashboard.codeUnavailable"));
+        }
+      } finally {
+        showing.current.delete(item.id);
+      }
+    },
+    [afterRevealClosed, announce, openEditor, openGuidance, requestReveal, t],
+  );
+  const setCopyBusy = useCallback((id: string, busy: boolean) => {
+    setCopying((current) => {
+      if (current.has(id) === busy) return current;
+      const next = new Set(current);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const fetchAndCopy = useCallback(
+    (
+      item: UserPlatformWithPlatform,
+      trigger: HTMLElement | null,
+      onCopied: () => void,
+    ) => {
+      setCopyBusy(item.id, true);
+      const fetched = copyCard(item.id);
+      const written = copyCodeAsync(
+        fetched.then((result) => {
+          if (result.status !== "fetched") throw new CodeUnavailableError();
+          return result.token;
+        }),
+      );
+      written.catch(() => undefined);
+      void (async () => {
+        try {
+          const result = await fetched;
+          if (result.status === "fetched") {
+            try {
+              await written;
+            } catch {
+              announce(t("dashboard.copyFailedMasked"));
+              return;
+            }
+            announce({
+              key: "dashboard.copiedAccount",
+              maskedKey: "dashboard.copiedCode",
+              bindingId: item.id,
+            });
+            onCopied();
+          } else if (result.status === "needsVerification") {
+            afterRevealClosed(() =>
+              requestReveal({ purpose: "copy", item, trigger, onCopied }),
+            );
+          } else if (result.status === "notSet") {
+            afterRevealClosed(() => openGuidance(trigger));
+          } else if (result.status === "failed") {
+            announce(t("dashboard.codeUnavailable"));
+          }
+        } finally {
+          setCopyBusy(item.id, false);
+        }
+      })();
+    },
+    [afterRevealClosed, announce, openGuidance, requestReveal, setCopyBusy, t],
+  );
   const closeReveal = useCallback(
     (outcome: RevealOutcome) => {
       if (!reveal) return;
-      const { purpose, item, trigger } = reveal;
+      const { purpose, item, trigger, onCopied } = reveal;
+      revealClosing.current = true;
+      revealOpen.current = false;
+      afterReveal.current = null;
+      revealFocus.current = trigger;
       if (outcome === "notSet") {
         revealFocus.current = null;
         afterReveal.current = () => openGuidance(trigger);
       } else if (outcome === "verified") {
-        const privacy = usePrivacyStore.getState();
-        privacy.openWindow();
-        privacy.reveal(item.id);
-        if (purpose === "edit") {
-          revealFocus.current = null;
-          afterReveal.current = () => {
-            const latest = useUserPlatformsStore
-              .getState()
-              .userPlatforms.find((entry) => entry.id === item.id);
-            openEditor(latest ?? item, trigger);
-          };
-        }
+        if (purpose === "copy")
+          fetchAndCopy(item, trigger, onCopied ?? (() => undefined));
+        else void showThen(purpose, item, trigger);
       }
       setReveal(null);
     },
-    [reveal, openGuidance, openEditor],
+    [reveal, openGuidance, fetchAndCopy, showThen],
   );
   const revealClosed = useCallback(() => {
+    revealClosing.current = false;
     const next = afterReveal.current;
     afterReveal.current = null;
-    next?.();
+    if (next) {
+      revealFocus.current = null;
+      next();
+    }
   }, []);
+  const gate = useCallback(
+    () =>
+      revealGate(
+        useAuthStore.getState().user?.hasSecondaryPassword,
+        usePrivacyStore.getState().windowOpen(),
+      ),
+    [],
+  );
   const toggleReveal = useCallback(
     (item: UserPlatformWithPlatform, trigger: HTMLElement) => {
       const privacy = usePrivacyStore.getState();
@@ -342,34 +456,38 @@ export default function Dashboard() {
         privacy.hide(item.id);
         return;
       }
-      const gate = revealGate(
-        privacy.windowOpen(),
-        useAuthStore.getState().user?.hasSecondaryPassword,
-      );
-      if (gate === "proceed") privacy.reveal(item.id);
-      else if (gate === "guide") openGuidance(trigger);
+      const next = gate();
+      if (next === "proceed") void showThen("show", item, trigger);
+      else if (next === "guide") openGuidance(trigger);
       else requestReveal({ purpose: "show", item, trigger });
     },
-    [openGuidance, requestReveal],
+    [gate, openGuidance, requestReveal, showThen],
   );
   const editBinding = useCallback(
     (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
-      const privacy = usePrivacyStore.getState();
-      if (privacy.revealed.has(item.id)) {
+      if (usePrivacyStore.getState().revealed.has(item.id)) {
         openEditor(item, trigger);
         return;
       }
-      const gate = revealGate(
-        privacy.windowOpen(),
-        useAuthStore.getState().user?.hasSecondaryPassword,
-      );
-      if (gate === "proceed") {
-        privacy.reveal(item.id);
-        openEditor(item, trigger);
-      } else if (gate === "guide") openGuidance(trigger);
+      const next = gate();
+      if (next === "proceed") void showThen("edit", item, trigger);
+      else if (next === "guide") openGuidance(trigger);
       else requestReveal({ purpose: "edit", item, trigger });
     },
-    [openEditor, openGuidance, requestReveal],
+    [gate, openEditor, openGuidance, requestReveal, showThen],
+  );
+  const copyMasked = useCallback(
+    (
+      item: UserPlatformWithPlatform,
+      trigger: HTMLElement | null,
+      onCopied: () => void,
+    ) => {
+      const next = gate();
+      if (next === "proceed") fetchAndCopy(item, trigger, onCopied);
+      else if (next === "guide") openGuidance(trigger);
+      else requestReveal({ purpose: "copy", item, trigger, onCopied });
+    },
+    [gate, fetchAndCopy, openGuidance, requestReveal],
   );
   const deleteBinding = useCallback(
     (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => {
@@ -499,6 +617,8 @@ export default function Dashboard() {
               onEdit={editBinding}
               onDelete={deleteBinding}
               onToggleReveal={toggleReveal}
+              onCopyMasked={copyMasked}
+              copying={copying.has(item.id)}
             />
           ))}
         </div>

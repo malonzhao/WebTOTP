@@ -128,19 +128,23 @@ The system SHALL accept `DELETE /api/users/secondary-password` with `currentPass
 - **THEN** the response status is 204
 
 ### Requirement: Verify the secondary password
-The system SHALL accept `POST /api/users/secondary-password/verify` with `secondaryPassword` and SHALL respond with status 204 and an empty body when it matches the stored secondary password. It SHALL respond with status 409 when the user has no secondary password. Verification SHALL NOT change stored data other than throttling state.
+The system SHALL accept `POST /api/users/secondary-password/verify` with `secondaryPassword` and, when it matches the stored secondary password, SHALL respond with status 200 and `revealGrant` and `revealGrantExpiresAt` (Unix milliseconds, 5 minutes later), a reveal grant as described in `totp-bindings`. It SHALL respond with status 409 when the user has no secondary password. Verification SHALL NOT change stored data other than throttling state.
 
 #### Scenario: Correct value
 - **WHEN** a user posts their secondary password
-- **THEN** the response status is 204
+- **THEN** the response status is 200, `revealGrant` is a non-empty string, and `revealGrantExpiresAt` is 5 minutes after the server's current time
 
 #### Scenario: No secondary password
 - **WHEN** a user without a secondary password posts any value
-- **THEN** the response status is 409
+- **THEN** the response status is 409 and no grant is returned
 
 #### Scenario: Missing field
 - **WHEN** the body has no string `secondaryPassword`
 - **THEN** the response status is 400
+
+#### Scenario: Wrong value
+- **WHEN** a user posts a wrong secondary password
+- **THEN** the response status is 403 and no grant is returned
 
 ### Requirement: Wrong check passwords answer 403
 On the secondary-password routes, a `currentPassword` that does not match the sign-in password, or a `currentSecondaryPassword` or `secondaryPassword` that does not match the secondary password, SHALL be answered with status 403, not 401, and SHALL leave the stored passwords and every session unchanged.
@@ -162,7 +166,7 @@ The system SHALL count consecutive failed checks on the secondary-password route
 
 #### Scenario: Backoff ends
 - **WHEN** the backoff has passed and the user posts the correct secondary password
-- **THEN** the response status is 204 and the failure count is reset
+- **THEN** the response status is 200 with a reveal grant and the failure count is reset
 
 #### Scenario: Login is unaffected
 - **WHEN** a user's secondary-password checks are throttled and the user signs in with the correct password

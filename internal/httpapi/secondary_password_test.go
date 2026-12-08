@@ -104,6 +104,26 @@ func wantNoContent(t *testing.T, r *response) {
 	}
 }
 
+// wantRevealGrant 断言二级密码校验通过：200 且响应体只含 revealGrant 与 5 分钟后过期的 revealGrantExpiresAt，返回该 grant。
+func wantRevealGrant(t *testing.T, env *testEnv, r *response) string {
+	t.Helper()
+	wantStatus(t, r, http.StatusOK)
+	m := r.object(t)
+	grant, ok := m["revealGrant"].(string)
+	if !ok || grant == "" || len(m) != 2 {
+		t.Fatalf("verification body = %s, want only a non-empty revealGrant and revealGrantExpiresAt", r.body)
+	}
+	claims, err := env.tokens.VerifyGrant(grant)
+	if err != nil || claims.Type != auth.TypeReveal {
+		t.Fatalf("revealGrant is not a valid reveal grant: %+v, %v", claims, err)
+	}
+	want := (env.clock.now.Unix() + auth.GrantLifetimeSeconds) * 1000
+	if got, ok := m["revealGrantExpiresAt"].(float64); !ok || int64(got) != want || int64(got) != claims.ExpiresAt*1000 {
+		t.Fatalf("revealGrantExpiresAt = %v, want %d", m["revealGrantExpiresAt"], want)
+	}
+	return grant
+}
+
 // wantSecondaryUpdated 断言设置或修改二级密码成功且响应体只含成功消息。
 func wantSecondaryUpdated(t *testing.T, r *response) {
 	t.Helper()
@@ -197,7 +217,7 @@ func TestUserAccount_SecondaryFirstSetup(t *testing.T) {
 		t.Fatal("setting the secondary password changed the sign-in password")
 	}
 	access, _ = wantSessionKept(t, env, version, access, refresh)
-	wantNoContent(t, env.verifySecondary(access, "mask-pass-1"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "mask-pass-1"))
 }
 
 // TestSecondaryPasswordHashedAtPasswordCost 确认未注入哈希函数时二级密码以 auth.PasswordCost 的 bcrypt 哈希存储，不存明文。
@@ -221,7 +241,7 @@ func TestUserAccount_SecondaryChangeWithCurrent(t *testing.T) {
 	version := env.tokenVersion(aliceID)
 	wantSecondaryUpdated(t, env.putSecondary(access, setSecondaryBody("currentSecondaryPassword", "old-secondary", "new-secondary", "new-secondary")))
 	access, _ = wantSessionKept(t, env, version, access, refresh)
-	wantNoContent(t, env.verifySecondary(access, "new-secondary"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "new-secondary"))
 	wantForbidden(t, env.verifySecondary(access, "old-secondary"))
 }
 
@@ -232,7 +252,7 @@ func TestUserAccount_SecondaryResetWithSignInPassword(t *testing.T) {
 	version := env.tokenVersion(aliceID)
 	wantSecondaryUpdated(t, env.putSecondary(access, setSecondaryBody("currentPassword", alicePassword, "reset-secondary", "reset-secondary")))
 	access, _ = wantSessionKept(t, env, version, access, refresh)
-	wantNoContent(t, env.verifySecondary(access, "reset-secondary"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "reset-secondary"))
 	wantForbidden(t, env.verifySecondary(access, "forgotten-secondary"))
 }
 
@@ -273,7 +293,7 @@ func TestUserAccount_SecondaryValueTooShort(t *testing.T) {
 		}, http.StatusBadRequest, secondaryTooShortMessage)
 	}
 	wantSecondaryUpdated(t, env.putSecondary(access, setSecondaryBody("currentPassword", alicePassword, "密码密码密码", "密码密码密码")))
-	wantNoContent(t, env.verifySecondary(access, "密码密码密码"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "密码密码密码"))
 }
 
 // TestUserAccount_SecondaryValueTooLong 对应场景 “Too long”，并确认上限按 UTF-8 字节计算、恰好 72 字节可以设置。
@@ -286,7 +306,7 @@ func TestUserAccount_SecondaryValueTooLong(t *testing.T) {
 	}
 	longest := strings.Repeat("b", 72)
 	wantSecondaryUpdated(t, env.putSecondary(access, setSecondaryBody("currentPassword", alicePassword, longest, longest)))
-	wantNoContent(t, env.verifySecondary(access, longest))
+	wantRevealGrant(t, env, env.verifySecondary(access, longest))
 }
 
 // TestUserAccount_SecondarySameAsSignInPassword 对应场景 “Same as the sign-in password”，覆盖未设置与已设置二级密码两种状态。
@@ -302,7 +322,7 @@ func TestUserAccount_SecondarySameAsSignInPassword(t *testing.T) {
 	wantSecondaryUnchanged(t, env, func() *response {
 		return env.putSecondary(access, setSecondaryBody("currentPassword", alicePassword, alicePassword, alicePassword))
 	}, http.StatusBadRequest, secondarySameAsSignInMessage)
-	wantNoContent(t, env.verifySecondary(access, "old-secondary"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "old-secondary"))
 }
 
 // TestUserAccount_SecondaryNoSignInComparisonWithSecondary 对应场景 “No sign-in comparison when checking with the secondary password”：反复以当前二级密码把新值改成登录密码都返回与其他新值相同的 200，且只比较二级密码哈希。
@@ -339,7 +359,7 @@ func TestUserAccount_SecondaryNoSignInComparisonWithSecondary(t *testing.T) {
 		t.Fatal("changing the secondary password changed the sign-in password")
 	}
 	access, _ = wantSessionKept(t, env, version, access, refresh)
-	wantNoContent(t, env.verifySecondary(access, alicePassword))
+	wantRevealGrant(t, env, env.verifySecondary(access, alicePassword))
 	wantForbidden(t, env.verifySecondary(access, "other-value"))
 }
 
@@ -433,14 +453,30 @@ func TestUserAccount_SecondaryNothingToClear(t *testing.T) {
 	}
 }
 
-// TestUserAccount_SecondaryVerifyCorrect 对应场景 “Correct value”：校验通过返回 204 且不改动存储数据。
+// TestUserAccount_SecondaryVerifyCorrect 对应场景 “Correct value”：校验通过返回 200 与 5 分钟后过期的 reveal grant，且不改动存储数据。
 func TestUserAccount_SecondaryVerifyCorrect(t *testing.T) {
 	env, access, _ := newSecondaryEnv(t, envOptions{})
-	env.storeSecondaryPassword(aliceID, "mask-pass-1")
+	hash := env.storeSecondaryPassword(aliceID, "mask-pass-1")
 	before := env.snapshotAll()
-	wantNoContent(t, env.verifySecondary(access, "mask-pass-1"))
+	grant := wantRevealGrant(t, env, env.verifySecondary(access, "mask-pass-1"))
 	if after := env.snapshotAll(); after != before {
 		t.Fatal("verification changed stored data")
+	}
+	claims, err := env.tokens.VerifyGrant(grant)
+	if err != nil {
+		t.Fatalf("verify grant: %v", err)
+	}
+	now := env.clock.now.Unix()
+	want := auth.Grant{
+		Type: auth.TypeReveal, Subject: aliceID, Version: env.tokenVersion(aliceID),
+		SecondaryPassword: auth.SecondaryPasswordDigest(hash), IssuedAt: now, ExpiresAt: now + 300,
+	}
+	if claims != want {
+		t.Fatalf("reveal grant claims = %+v, want %+v", claims, want)
+	}
+	env.clock.Advance(time.Minute)
+	if later := wantRevealGrant(t, env, env.verifySecondary(access, "mask-pass-1")); later == grant {
+		t.Fatal("a later verification returned the same grant")
 	}
 }
 
@@ -498,7 +534,7 @@ func TestUserAccount_SecondaryWrongSignInPasswordWhenClearing(t *testing.T) {
 	version := env.tokenVersion(aliceID)
 	wantForbidden(t, env.clearSecondary(access, "wrong-sign-in"))
 	wantForbidden(t, env.clearSecondary(access, "mask-pass-1"))
-	wantNoContent(t, env.verifySecondary(access, "mask-pass-1"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "mask-pass-1"))
 	wantSessionKept(t, env, version, access, refresh)
 }
 
@@ -565,10 +601,10 @@ func TestUserAccount_SecondaryRepeatedWrongPasswords(t *testing.T) {
 		t.Fatal("a throttled request changed the secondary password")
 	}
 	env.storeSecondaryPassword(adminID, "admin-secondary")
-	wantNoContent(t, env.verifySecondary(env.access(adminID, "admin"), "admin-secondary"))
+	wantRevealGrant(t, env, env.verifySecondary(env.access(adminID, "admin"), "admin-secondary"))
 }
 
-// TestUserAccount_SecondaryBackoffEnds 对应场景 “Backoff ends”：退避结束后校验通过返回 204，失败计数清零。
+// TestUserAccount_SecondaryBackoffEnds 对应场景 “Backoff ends”：退避结束后校验通过返回 200 与 reveal grant，失败计数清零。
 func TestUserAccount_SecondaryBackoffEnds(t *testing.T) {
 	env, access, _ := newSecondaryEnv(t, envOptions{})
 	env.storeSecondaryPassword(aliceID, "mask-pass-1")
@@ -577,14 +613,14 @@ func TestUserAccount_SecondaryBackoffEnds(t *testing.T) {
 	}
 	wantSecondaryThrottled(t, env.verifySecondary(access, "mask-pass-1"))
 	env.clock.Advance(baseLoginBackoff)
-	wantNoContent(t, env.verifySecondary(access, "mask-pass-1"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "mask-pass-1"))
 	if n := env.server.secondaryLimiter.users.len(); n != 0 {
 		t.Fatalf("success kept %d limiter records", n)
 	}
 	for range secondaryFailureThreshold - 1 {
 		wantForbidden(t, env.verifySecondary(access, "wrong-secondary"))
 	}
-	wantNoContent(t, env.verifySecondary(access, "mask-pass-1"))
+	wantRevealGrant(t, env, env.verifySecondary(access, "mask-pass-1"))
 }
 
 // TestUserAccount_SecondaryThrottleLeavesLoginWorking 对应场景 “Login is unaffected”。
@@ -708,7 +744,7 @@ func TestUserAccount_SecondaryFailedChecksAreLogged(t *testing.T) {
 	}{
 		{"PUT", secondaryPasswordPath, setSecondaryBody("currentPassword", alicePassword, submitted[5], submitted[5]), http.StatusBadRequest},
 		{"PUT", secondaryPasswordPath, setSecondaryBody("currentPassword", alicePassword, submitted[6], submitted[2]), http.StatusBadRequest},
-		{"POST", verifySecondaryPath, map[string]any{"secondaryPassword": submitted[4]}, http.StatusNoContent},
+		{"POST", verifySecondaryPath, map[string]any{"secondaryPassword": submitted[4]}, http.StatusOK},
 		{"PUT", secondaryPasswordPath, setSecondaryBody("currentSecondaryPassword", submitted[4], submitted[2], submitted[2]), http.StatusOK},
 		{"PUT", secondaryPasswordPath, setSecondaryBody("currentPassword", alicePassword, alicePassword, alicePassword), http.StatusBadRequest},
 		{"DELETE", secondaryPasswordPath, map[string]any{"currentPassword": alicePassword}, http.StatusNoContent},

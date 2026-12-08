@@ -53,6 +53,11 @@ export function ConfirmDeleteModal({
       displayTarget?.kind === "binding" &&
       state.revealed.has(displayTarget.item.id),
   );
+  const accountName = usePrivacyStore((state) =>
+    displayTarget?.kind === "binding"
+      ? state.plain.get(displayTarget.item.id)?.accountName
+      : undefined,
+  );
 
   if (target !== shownTarget) {
     setShownTarget(target);
@@ -98,7 +103,7 @@ export function ConfirmDeleteModal({
     >
       <p className="mb-3 break-words font-medium">
         {displayTarget?.kind === "binding"
-          ? `${displayTarget.item.platform?.name || ""} · ${displayAccount(displayTarget.item.accountName, revealed)}`
+          ? `${displayTarget.item.platform?.name || ""} · ${displayAccount(accountName, revealed)}`
           : displayTarget?.platform.name}
       </p>
       <p className="text-sm text-gray-600 dark:text-gray-300">

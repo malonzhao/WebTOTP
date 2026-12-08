@@ -146,7 +146,7 @@ func (s *server) register() {
 	s.routes.Handle("PATCH /api/user-platforms/{id}", s.protected(s.updateBinding))
 	s.routes.Handle("DELETE /api/user-platforms/{id}", s.protected(s.deleteBinding))
 	s.routes.Handle("POST /api/user-platforms/otp/batch", s.protected(s.batchCodes))
-	s.routes.Handle("POST /api/user-platforms/{id}/otp", s.protected(s.singleCode))
+	s.routes.Handle("POST /api/user-platforms/{id}/reveal", s.protected(s.revealBinding))
 
 	s.routes.Handle(pathutil.APIPrefix+"/", s.public(routeNotFound))
 }
