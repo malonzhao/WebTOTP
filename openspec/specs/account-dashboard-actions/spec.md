@@ -292,7 +292,7 @@ Each account card's actions menu SHALL offer "Edit binding" above "Delete bindin
 - **THEN** the card is unchanged and focus returns to the card's menu button
 
 ### Requirement: Saving an edited binding
-Saving SHALL require a selected platform and a non-blank account name, which is trimmed, and SHALL show field errors as the add-account dialog does. A successful save SHALL close the dialog, update that card's platform and account name in place, keep its code and countdown, and show the success notice. A failed save SHALL keep the dialog open and show the error in it, including a specific message when the platform and account name already exist.
+Saving SHALL require a selected platform and a non-blank account name, which is trimmed, and SHALL show field errors as the add-account dialog does. A successful save SHALL close the dialog, update that card's platform and account name in place, keep its code and countdown, and show the success notice. A failed save SHALL keep the dialog open and show the error in it, including a specific message when the platform and account name already exist; when masking already closed the dialog, as described in `privacy-mask`, the error SHALL appear as a notice instead.
 
 #### Scenario: Successful save
 - **WHEN** the user changes the account name to `alice@work` and saves
@@ -313,6 +313,10 @@ Saving SHALL require a selected platform and a non-blank account name, which is 
 #### Scenario: No change
 - **WHEN** the user opens the editor and saves without changing anything
 - **THEN** the dialog closes and the card is unchanged
+
+#### Scenario: Failure after the dialog closed by masking
+- **WHEN** a save is in progress, the card is masked so the dialog closes, and the update request fails with a duplicate error
+- **THEN** a notice says that this account already exists on that platform, and the card keeps its previous platform and account name
 
 ### Requirement: A toast notice with an action pauses while held
 A toast notice with an action SHALL stay for its own duration, SHALL pause that duration while the pointer is over the toast or keyboard focus is inside it, and SHALL resume it when both have left.
