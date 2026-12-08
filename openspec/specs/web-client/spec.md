@@ -120,12 +120,12 @@ The web app SHALL show each binding at most once while paging, SHALL offer "Load
 The web app SHALL copy the six-digit code without spaces when the user activates the copy action, using the Clipboard API when available and a selection-based copy otherwise. A manual text selection of a code shown in plain text SHALL also yield the digits without a space.
 
 #### Scenario: Plain-HTTP deployment
-- **WHEN** the app is opened over `http://` from another device on the LAN and the user copies a code
+- **WHEN** the app is opened over `http://` from another device on the LAN and the user copies a shown code
 - **THEN** the clipboard contains the six digits without a space
 
 #### Scenario: Plain-HTTP deployment while masked
-- **WHEN** the app is opened over `http://`, the dashboard is masked, and the user copies a code
-- **THEN** the clipboard contains the six digits without a space
+- **WHEN** the app is opened over `http://`, the dashboard is masked, the verification window is open, and the user copies a code
+- **THEN** the code is fetched for the copy and the clipboard contains the six digits without a space
 
 ### Requirement: Client-side validation accepts what the API accepts
 The login form SHALL require only non-empty values. The password form SHALL accept any non-alphanumeric character as a special character and SHALL reject a new password equal to the current one before submitting.
