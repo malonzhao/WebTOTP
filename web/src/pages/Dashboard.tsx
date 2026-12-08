@@ -11,6 +11,8 @@ import { useUserPlatformsStore } from "../stores/user-platforms.store";
 import { usePlatformsStore } from "../stores/platforms.store";
 import { usePrivacyStore } from "../stores/privacy.store";
 import { useAuthStore } from "../stores/auth.store";
+import type { AuthState } from "../stores/auth.store";
+import { sessionEndedOrUserChanged } from "../stores/privacy-events";
 import { FloatingActionButton } from "../components/common/FloatingActionButton";
 import { Modal } from "../components/common/Modal";
 import { Toast } from "../components/common/Toast";
@@ -34,6 +36,7 @@ import type { SettingsTab } from "../components/auth/UserSettingsForm";
 import { useOtpTicker } from "../hooks/useOtpTicker";
 import { copyCard, showCard } from "../stores/reveal-actions";
 import { copyCodeAsync } from "../utils/copy-code";
+import { editCloseAction } from "../utils/edit-close";
 import { createHoldTimer } from "../utils/hold-timer";
 import type { HoldTimer } from "../utils/hold-timer";
 import { noticeText, revealGate } from "../utils/privacy";
@@ -55,6 +58,9 @@ interface RevealRequest {
 
 /** 复制遮罩卡片验证码时取码失败的错误。 */
 class CodeUnavailableError extends Error {}
+
+/** 编辑对话框打开时记录的会话快照。 */
+type EditSession = Pick<AuthState, "isAuthenticated" | "user" | "tokens">;
 
 /** 打开引导设置二级密码对话框的请求及触发它的控件。 */
 interface GuidanceRequest {
@@ -139,6 +145,10 @@ export default function Dashboard() {
     trigger: HTMLElement | null;
     fallback: () => HTMLElement | null;
   }>({ trigger: null, fallback: () => null });
+  const editSession = useRef<EditSession | null>(null);
+  const editSaving = useRef(false);
+  const pendingEditNotice = useRef(false);
+  const editTargetId = editTarget?.id ?? null;
 
   useEffect(() => {
     void loadPlatforms();
@@ -175,6 +185,7 @@ export default function Dashboard() {
   }, [dismissUndoable, commitDeletion]);
   const announce = useCallback(
     (message: Notice) => {
+      pendingEditNotice.current = false;
       clearTimeout(noticeTimer.current);
       if (undoTimer.current) {
         undoTimer.current.cancel();
@@ -189,6 +200,7 @@ export default function Dashboard() {
   );
   const announceUndoable = useCallback(
     (message: Notice, onUndo: (focusWithin: boolean) => void) => {
+      pendingEditNotice.current = false;
       clearTimeout(noticeTimer.current);
       undoTimer.current?.cancel();
       const timer = createHoldTimer(UNDO_WINDOW_MS, () => {
@@ -277,10 +289,48 @@ export default function Dashboard() {
         trigger,
         fallback: () => listHeadingRef.current,
       };
+      const { isAuthenticated, user, tokens } = useAuthStore.getState();
+      editSession.current = { isAuthenticated, user, tokens };
       setEditTarget(item);
     },
     [],
   );
+  useEffect(() => {
+    if (editTargetId === null) return;
+    let open = true;
+    const check = ({ revealed }: { revealed: ReadonlySet<string> }) => {
+      const session = editSession.current;
+      const action = editCloseAction({
+        open,
+        revealed: revealed.has(editTargetId),
+        sameSession:
+          session !== null &&
+          !sessionEndedOrUserChanged(useAuthStore.getState(), session),
+        saving: editSaving.current,
+        visibility: document.visibilityState,
+      });
+      if (action === "none") return;
+      open = false;
+      setEditTarget(null);
+      if (action === "closeAndNotify") announce(t("dashboard.editClosedMasked"));
+      else if (action === "closeAndNotifyLater") pendingEditNotice.current = true;
+    };
+    check(usePrivacyStore.getState());
+    return usePrivacyStore.subscribe(check);
+  }, [editTargetId, announce, t]);
+  useEffect(() => {
+    const visibilityChanged = () => {
+      if (!pendingEditNotice.current || document.visibilityState !== "visible")
+        return;
+      announce(t("dashboard.editClosedMasked"));
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () =>
+      document.removeEventListener("visibilitychange", visibilityChanged);
+  }, [announce, t]);
+  const editSavingChange = useCallback((saving: boolean) => {
+    editSaving.current = saving;
+  }, []);
   const openSettings = useCallback(
     (tab: SettingsTab, returnTo: HTMLElement | null) => {
       resetSettingsDialog();
@@ -652,6 +702,8 @@ export default function Dashboard() {
         item={editTarget}
         onClose={() => setEditTarget(null)}
         onSaved={announceSuccess}
+        onSavingChange={editSavingChange}
+        onSaveError={announce}
         returnFocus={() => editFocus.current.trigger}
         fallbackFocus={() => editFocus.current.fallback()}
       />

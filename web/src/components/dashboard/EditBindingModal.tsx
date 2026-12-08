@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -18,6 +18,8 @@ interface EditBindingModalProps {
   item: UserPlatformWithPlatform | null;
   onClose: () => void;
   onSaved: () => void;
+  onSavingChange: (saving: boolean) => void;
+  onSaveError: (message: string) => void;
   returnFocus?: () => HTMLElement | null;
   fallbackFocus?: () => HTMLElement | null;
 }
@@ -27,6 +29,8 @@ export function EditBindingModal({
   item,
   onClose,
   onSaved,
+  onSavingChange,
+  onSaveError,
   returnFocus,
   fallbackFocus,
 }: EditBindingModalProps) {
@@ -50,6 +54,10 @@ export function EditBindingModal({
     item ? state.plain.get(item.id)?.accountName : undefined,
   );
   const [shownItem, setShownItem] = useState(item);
+  const [editedId, setEditedId] = useState(item?.id ?? null);
+  const editedMasked = usePrivacyStore(
+    (state) => editedId !== null && !state.revealed.has(editedId),
+  );
   const [originalAccount, setOriginalAccount] = useState(plainAccount ?? "");
   const [draft, setDraft] = useState<BindingEditDraft>({
     platformId: item?.platformId ?? "",
@@ -59,10 +67,16 @@ export function EditBindingModal({
   const [formError, setFormError] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [busy, setBusy] = useState(false);
+  const latestItem = useRef(item);
+
+  useLayoutEffect(() => {
+    latestItem.current = item;
+  });
 
   if (item !== shownItem) {
     setShownItem(item);
     if (item) {
+      setEditedId(item.id);
       setOriginalAccount(plainAccount ?? "");
       setDraft({ platformId: item.platformId, accountName: plainAccount ?? "" });
       setErrors({});
@@ -97,6 +111,7 @@ export function EditBindingModal({
       return;
     }
     setBusy(true);
+    onSavingChange(true);
     setFormError("");
     try {
       await settleDeletion();
@@ -109,10 +124,15 @@ export function EditBindingModal({
       onSaved();
     } catch (error) {
       const { key, params } = describeApiError("updateBinding", error);
+      if (latestItem.current === null) {
+        onSaveError(t(key, params));
+        return;
+      }
       if (key === "errors.bindingNotFound") setNotFound(true);
       setFormError(t(key, params));
     } finally {
       setBusy(false);
+      onSavingChange(false);
     }
   };
 
@@ -189,7 +209,7 @@ export function EditBindingModal({
           <input
             id="accountName"
             className="field"
-            value={draft.accountName}
+            value={editedMasked ? "" : draft.accountName}
             onChange={(e) => changeDraft("accountName", e.target.value)}
             placeholder="name@example.com"
             aria-invalid={!!errors.accountName}

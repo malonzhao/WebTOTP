@@ -75,6 +75,7 @@
     "copyFailed": "複製失敗，請選取驗證碼後手動複製。",
     "copyFailedMasked": "複製失敗，請顯示卡片後手動複製驗證碼。",
     "codeUnavailable": "無法取得驗證碼，請重試。",
+    "editClosedMasked": "卡片已隱藏，編輯已關閉，修改未儲存。",
     "accountAdded": "帳戶已新增。",
     "deleted": "刪除成功。",
     "deletedUndoable": "已刪除 {{account}}",
