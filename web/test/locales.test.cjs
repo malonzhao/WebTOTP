@@ -108,6 +108,11 @@ test('masked copy and verification texts match the design in every language', ()
       'zh-CN': '复制失败，请显示卡片后手动复制验证码。',
       'zh-TW': '複製失敗，請顯示卡片後手動複製驗證碼。',
     },
+    'dashboard.editClosedMasked': {
+      en: 'The card was hidden, so editing closed without saving.',
+      'zh-CN': '卡片已隐藏，编辑已关闭，修改未保存。',
+      'zh-TW': '卡片已隱藏，編輯已關閉，修改未儲存。',
+    },
     'privacy.verifyHint': {
       en: 'For the next 5 minutes, you can show or copy any card without verifying again.',
       'zh-CN': '接下来 5 分钟内显示或复制其他卡片无需再次验证。',

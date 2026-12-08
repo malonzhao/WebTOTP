@@ -76,6 +76,7 @@
     "copyFailed": "Copy failed. Select the code and copy it manually.",
     "copyFailedMasked": "Copy failed. Show the card to copy the code by hand.",
     "codeUnavailable": "Couldn't get the code. Try again.",
+    "editClosedMasked": "The card was hidden, so editing closed without saving.",
     "accountAdded": "Account added.",
     "deleted": "Deleted successfully.",
     "deletedUndoable": "Deleted {{account}}",
