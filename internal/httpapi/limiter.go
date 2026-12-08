@@ -17,17 +17,39 @@ const (
 	loginLimiterCapacity     = 10_000
 )
 
+// 二级密码限流的阈值与容量。
+const (
+	secondaryFailureThreshold = 5
+	secondaryLimiterCapacity  = 10_000
+)
+
 // addressRecord 是一个客户端地址在滑动窗口内的失败时刻与锁定截止时刻。
 type addressRecord struct {
 	failures    []time.Time
 	lockedUntil time.Time
 }
 
-// usernameRecord 是一个用户名的连续失败次数与锁定截止时刻。
-type usernameRecord struct {
+// failureStreak 是一个键的连续失败次数与锁定截止时刻。
+type failureStreak struct {
 	failures    int
 	lockedUntil time.Time
 }
+
+// lockedFor 返回距离解锁的剩余时间，未锁定时返回非正值。
+func (r *failureStreak) lockedFor(now time.Time) time.Duration {
+	return r.lockedUntil.Sub(now)
+}
+
+// fail 记一次失败，失败次数达到 threshold 时按超出次数设置锁定截止时刻。
+func (r *failureStreak) fail(now time.Time, threshold int) {
+	r.failures++
+	if r.failures >= threshold {
+		r.lockedUntil = now.Add(loginBackoff(r.failures - threshold))
+	}
+}
+
+// usernameRecord 是用户名表中一个用户名的连续失败记录。
+type usernameRecord = failureStreak
 
 // loginLimiter 是按客户端地址与提交用户名的 SHA-256 统计失败登录并计算退避的内存限流器，可并发使用。
 type loginLimiter struct {
@@ -63,7 +85,7 @@ func (l *loginLimiter) lockedFor(address, userKey string, now time.Time) time.Du
 		wait = max(wait, rec.lockedUntil.Sub(now))
 	}
 	if rec, ok := l.usernames.get(userKey); ok {
-		wait = max(wait, rec.lockedUntil.Sub(now))
+		wait = max(wait, rec.lockedFor(now))
 	}
 	return wait
 }
@@ -81,11 +103,7 @@ func (l *loginLimiter) countFailure(address, userKey string, now time.Time) {
 	if n := len(addr.failures); n >= addressFailureThreshold {
 		addr.lockedUntil = now.Add(loginBackoff(n - addressFailureThreshold))
 	}
-	user := l.usernames.update(userKey)
-	user.failures++
-	if user.failures >= usernameFailureThreshold {
-		user.lockedUntil = now.Add(loginBackoff(user.failures - usernameFailureThreshold))
-	}
+	l.usernames.update(userKey).fail(now, usernameFailureThreshold)
 }
 
 // recordSuccess 在凭据校验通过后删除地址与用户名的记录，连同本次预占一并清除。
@@ -103,7 +121,38 @@ func usernameKey(username string) string {
 	return string(sum[:])
 }
 
-// loginBackoff 返回超出阈值 excess 次时的退避时长：30 秒起每次翻倍，封顶 15 分钟。
+// secondaryLimiter 是按用户 id 统计二级密码连续校验失败并计算退避的内存限流器，与登录限流相互独立，可并发使用。
+type secondaryLimiter struct {
+	mu    sync.Mutex
+	users *boundedMap[failureStreak]
+}
+
+// newSecondaryLimiter 返回最多容纳 capacity 个用户 id 的限流器。
+func newSecondaryLimiter(capacity int) *secondaryLimiter {
+	return &secondaryLimiter{users: newBoundedMap[failureStreak](capacity)}
+}
+
+// reserve 是比对二级密码或登录密码前的限流检查与失败预占，被锁定时返回距离解锁的剩余时间，放行时返回 0。
+func (l *secondaryLimiter) reserve(userID string, now time.Time) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if rec, ok := l.users.get(userID); ok {
+		if wait := rec.lockedFor(now); wait > 0 {
+			return wait
+		}
+	}
+	l.users.update(userID).fail(now, secondaryFailureThreshold)
+	return 0
+}
+
+// recordSuccess 在校验通过后删除该用户的记录，连同本次预占一并清除。
+func (l *secondaryLimiter) recordSuccess(userID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.users.remove(userID)
+}
+
+// loginBackoff 返回超出阈值 excess 次时的退避时长：30 秒起每次翻倍，封顶 15 分钟，登录与二级密码限流共用。
 func loginBackoff(excess int) time.Duration {
 	d := baseLoginBackoff
 	for range excess {

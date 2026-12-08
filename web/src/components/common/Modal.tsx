@@ -13,6 +13,7 @@ import {
   pickConnected,
   primaryActionSelector,
 } from "../../utils/dialog-focus";
+import { UnmountSignal } from "./UnmountSignal";
 
 /** 对话框的属性。 */
 interface ModalProps {
@@ -24,13 +25,8 @@ interface ModalProps {
   returnFocus?: () => HTMLElement | null;
   fallbackFocus?: () => HTMLElement | null;
   titleRef?: Ref<HTMLHeadingElement>;
+  scrollBody?: boolean;
   children: ReactNode;
-}
-
-/** 随对话框内容一同卸载、在卸载时调用回调的空组件。 */
-function UnmountSignal({ onUnmount }: { onUnmount: () => void }) {
-  useLayoutEffect(() => onUnmount, [onUnmount]);
-  return null;
 }
 
 /** 通用对话框，负责进出场过渡、初始焦点、焦点困留与离场结束后的焦点归还。 */
@@ -43,6 +39,7 @@ export function Modal({
   returnFocus,
   fallbackFocus,
   titleRef,
+  scrollBody = true,
   children,
 }: ModalProps) {
   const { t } = useTranslation();
@@ -110,10 +107,10 @@ export function Modal({
           <DialogPanel
             ref={panelRef}
             transition
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl transition duration-200 ease-out data-[closed]:scale-95 data-[closed]:opacity-0 data-[leave]:duration-150 data-[leave]:ease-in dark:bg-gray-800 sm:p-6"
+            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-2xl bg-white p-5 shadow-xl transition duration-200 ease-out data-[closed]:scale-95 data-[closed]:opacity-0 data-[leave]:duration-150 data-[leave]:ease-in dark:bg-gray-800 sm:p-6"
             aria-busy={busy}
           >
-            <div className="mb-5 flex items-start justify-between gap-3">
+            <div className="mb-5 flex shrink-0 items-start justify-between gap-3">
               <DialogTitle
                 ref={titleRef}
                 tabIndex={-1}
@@ -131,7 +128,15 @@ export function Modal({
                 <XMarkIcon className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            {children}
+            <div
+              className={
+                scrollBody
+                  ? "-m-1.5 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+                  : "flex min-h-0 flex-1 flex-col"
+              }
+            >
+              {children}
+            </div>
           </DialogPanel>
         </div>
       </div>

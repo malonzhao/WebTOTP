@@ -42,12 +42,16 @@ export function PlatformManager({
       onClose={onClose}
       returnFocus={returnFocus}
       titleRef={titleRef}
+      scrollBody={false}
     >
-      <button className="btn-primary mb-4" onClick={() => onEdit()}>
+      <button
+        className="btn-primary mb-4 shrink-0 self-start"
+        onClick={() => onEdit()}
+      >
         {t("platforms.addPlatform")}
       </button>
       {platformLoadError && (
-        <div role="alert" className="error-message">
+        <div role="alert" className="error-message shrink-0">
           {platformLoadError}
           <button
             type="button"
@@ -58,8 +62,12 @@ export function PlatformManager({
           </button>
         </div>
       )}
-      {platformsLoading && <p role="status">{t("common.loading")}</p>}
-      <ul className="divide-y divide-gray-200 dark:divide-gray-700">
+      {platformsLoading && (
+        <p role="status" className="shrink-0">
+          {t("common.loading")}
+        </p>
+      )}
+      <ul className="-mx-1.5 min-h-0 divide-y divide-gray-200 overflow-y-auto overscroll-contain px-1.5 dark:divide-gray-700">
         {platforms.map((platform) => (
           <li
             key={platform.id}
@@ -88,7 +96,7 @@ export function PlatformManager({
         ))}
       </ul>
       {!platforms.length && !platformsLoading && (
-        <p>{t("platforms.noPlatformData")}</p>
+        <p className="shrink-0">{t("platforms.noPlatformData")}</p>
       )}
     </Modal>
   );

@@ -13,6 +13,27 @@ export interface UpdateUsernameDto {
   username: string;
 }
 
+/** 设置或修改二级密码时恰好一个的校验字段：登录密码或当前二级密码。 */
+export type SecondaryPasswordCheck =
+  | { currentPassword: string; currentSecondaryPassword?: never }
+  | { currentSecondaryPassword: string; currentPassword?: never };
+
+/** 设置或修改二级密码的请求体。 */
+export type SetSecondaryPasswordDto = SecondaryPasswordCheck & {
+  newSecondaryPassword: string;
+  confirmSecondaryPassword: string;
+};
+
+/** 清除二级密码的请求体。 */
+export interface ClearSecondaryPasswordDto {
+  currentPassword: string;
+}
+
+/** 验证二级密码的请求体。 */
+export interface VerifySecondaryPasswordDto {
+  secondaryPassword: string;
+}
+
 /** 只含提示消息的响应体。 */
 export interface MessageResponse {
   message: string;
@@ -39,6 +60,18 @@ export class AuthService {
 
   async updateUsername(updateUsernameDto: UpdateUsernameDto): Promise<MessageResponse> {
     return apiClient.patch<MessageResponse>('/users/username', updateUsernameDto);
+  }
+
+  async setSecondaryPassword(setSecondaryPasswordDto: SetSecondaryPasswordDto): Promise<MessageResponse> {
+    return apiClient.put<MessageResponse>('/users/secondary-password', setSecondaryPasswordDto);
+  }
+
+  async clearSecondaryPassword(clearSecondaryPasswordDto: ClearSecondaryPasswordDto): Promise<void> {
+    return apiClient.delete<void>('/users/secondary-password', { data: clearSecondaryPasswordDto });
+  }
+
+  async verifySecondaryPassword(verifySecondaryPasswordDto: VerifySecondaryPasswordDto): Promise<void> {
+    return apiClient.post<void>('/users/secondary-password/verify', verifySecondaryPasswordDto);
   }
 
   static setTokens(tokens: AuthTokens): void {

@@ -76,7 +76,7 @@ func TestPrepareEmptyDatabaseMatchesLegacySchemaAndSeeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if admin.PasswordHash != "hashed:"+testAdminPassword || !admin.IsActive || admin.RefreshToken != nil || admin.TokenVersion != 0 {
+	if admin.PasswordHash != "hashed:"+testAdminPassword || !admin.IsActive || admin.RefreshToken != nil || admin.TokenVersion != 0 || admin.SecondaryPasswordHash != "" {
 		t.Fatalf("admin = %+v", admin)
 	}
 	if !admin.CreatedAt.Equal(clock.Now()) || !admin.UpdatedAt.Equal(clock.Now()) {
@@ -109,8 +109,12 @@ func TestPrepareEmptyDatabaseMatchesLegacySchemaAndSeeds(t *testing.T) {
 	if got := snapshotTable(t, db, "schema_migrations"); !reflect.DeepEqual(got, []string{
 		fmt.Sprintf("1|%d", clock.Now().UnixMilli()),
 		fmt.Sprintf("2|%d", clock.Now().UnixMilli()),
+		fmt.Sprintf("3|%d", clock.Now().UnixMilli()),
 	}) {
-		t.Fatalf("schema_migrations = %v, want versions 1 and 2 applied now", got)
+		t.Fatalf("schema_migrations = %v, want versions 1 to 3 applied now", got)
+	}
+	if n := queryInt(t, db, `SELECT count(*) FROM "users" WHERE "secondaryPassword" IS NOT NULL`); n != 0 {
+		t.Fatalf("%d users have a secondaryPassword after seeding", n)
 	}
 	if n := queryInt(t, db, `SELECT count(*) FROM sqlite_master WHERE name = '_prisma_migrations'`); n != 0 {
 		t.Fatalf("_prisma_migrations must not be created")
@@ -119,6 +123,9 @@ func TestPrepareEmptyDatabaseMatchesLegacySchemaAndSeeds(t *testing.T) {
 
 // tokenVersionColumnDef 是迁移 2 追加到 users 定义末尾的列定义。
 const tokenVersionColumnDef = `, "tokenVersion" INTEGER NOT NULL DEFAULT 0)`
+
+// secondaryPasswordColumnDef 是迁移 3 追加到 users 定义末尾的列定义。
+const secondaryPasswordColumnDef = `, "secondaryPassword" TEXT)`
 
 // allSchemaEntries 读取 sqlite_master 中除 schema_migrations 外的全部对象定义，键为对象名。
 func allSchemaEntries(t *testing.T, db *DB) map[string]sql.NullString {
@@ -145,7 +152,7 @@ func allSchemaEntries(t *testing.T, db *DB) map[string]sql.NullString {
 	return out
 }
 
-// TestPrepareAdoptsLegacyDatabaseKeepingRows 对应任务 2.1 与场景 “Startup leaves existing data untouched”：除清空的 refreshToken 与新增的 tokenVersion 外，四张表的每一列、索引与 _prisma_migrations 记录都不变。
+// TestPrepareAdoptsLegacyDatabaseKeepingRows 对应任务 2.1 与场景 “Startup leaves existing data untouched”：除清空的 refreshToken 与新增的 tokenVersion、secondaryPassword 外，四张表的每一列、索引与 _prisma_migrations 记录都不变。
 func TestPrepareAdoptsLegacyDatabaseKeepingRows(t *testing.T) {
 	db := openTest(t, copyLegacyDB(t), nil)
 	ctx := context.Background()
@@ -200,11 +207,14 @@ func TestPrepareAdoptsLegacyDatabaseKeepingRows(t *testing.T) {
 	if n := queryInt(t, db, `SELECT count(*) FROM "users" WHERE typeof("tokenVersion") != 'integer' OR "tokenVersion" != 0`); n != 0 {
 		t.Errorf("%d users have a tokenVersion other than integer 0", n)
 	}
+	if n := queryInt(t, db, `SELECT count(*) FROM "users" WHERE "secondaryPassword" IS NOT NULL`); n != 0 {
+		t.Errorf("%d users have a secondaryPassword after adoption", n)
+	}
 	usersColumnsAfter, err := tableColumns(ctx, db.sql, "users")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := append(append([]string{}, usersColumnsBefore...), "tokenVersion"); !reflect.DeepEqual(usersColumnsAfter, want) {
+	if want := append(append([]string{}, usersColumnsBefore...), "tokenVersion", "secondaryPassword"); !reflect.DeepEqual(usersColumnsAfter, want) {
 		t.Errorf("users columns = %v, want %v", usersColumnsAfter, want)
 	}
 	schemaAfter := allSchemaEntries(t, db)
@@ -213,12 +223,12 @@ func TestPrepareAdoptsLegacyDatabaseKeepingRows(t *testing.T) {
 		wantSchema[name] = def
 	}
 	usersDef := schemaBefore["users"].String
-	wantSchema["users"] = sql.NullString{String: strings.TrimSuffix(usersDef, ")") + tokenVersionColumnDef, Valid: true}
+	wantSchema["users"] = sql.NullString{String: strings.TrimSuffix(strings.TrimSuffix(usersDef, ")")+tokenVersionColumnDef, ")") + secondaryPasswordColumnDef, Valid: true}
 	if !reflect.DeepEqual(schemaAfter, wantSchema) {
-		t.Errorf("schema changed beyond the added column:\n before %v\n after  %v", schemaBefore, schemaAfter)
+		t.Errorf("schema changed beyond the added columns:\n before %v\n after  %v", schemaBefore, schemaAfter)
 	}
-	if got := snapshotColumns(t, db, "schema_migrations", []string{"version"}); !reflect.DeepEqual(got, []string{"1", "2"}) {
-		t.Fatalf("schema_migrations versions = %v, want 1 and 2", got)
+	if got := snapshotColumns(t, db, "schema_migrations", []string{"version"}); !reflect.DeepEqual(got, []string{"1", "2", "3"}) {
+		t.Fatalf("schema_migrations versions = %v, want 1 to 3", got)
 	}
 }
 
@@ -229,7 +239,7 @@ func TestPrepareAppliesMigration2Once(t *testing.T) {
 			clock := &fakeClock{now: time.UnixMilli(1800000000000)}
 			db := open(t, clock)
 			ctx := context.Background()
-			if got := snapshotTable(t, db, "schema_migrations"); !reflect.DeepEqual(got, []string{"1|1800000000000", "2|1800000000000"}) {
+			if got := snapshotTable(t, db, "schema_migrations"); !reflect.DeepEqual(got, []string{"1|1800000000000", "2|1800000000000", "3|1800000000000"}) {
 				t.Fatalf("schema_migrations = %v", got)
 			}
 			if n := queryInt(t, db, `SELECT count(*) FROM pragma_table_info('users') WHERE name = 'tokenVersion' AND type = 'INTEGER' AND "notnull" = 1 AND dflt_value = '0'`); n != 1 {
@@ -260,8 +270,182 @@ func TestPrepareAppliesMigration2Once(t *testing.T) {
 			if u.RefreshToken == nil || *u.RefreshToken != HashRefreshToken(token) || u.TokenVersion != 1 {
 				t.Fatalf("admin after second Prepare = %+v", u)
 			}
-			if got := snapshotTable(t, db, "schema_migrations"); !reflect.DeepEqual(got, []string{"1|1800000000000", "2|1800000000000"}) {
+			if got := snapshotTable(t, db, "schema_migrations"); !reflect.DeepEqual(got, []string{"1|1800000000000", "2|1800000000000", "3|1800000000000"}) {
 				t.Fatalf("schema_migrations after second Prepare = %v", got)
+			}
+		})
+	}
+}
+
+// prepareThrough 只用前 n 个迁移步骤对 db 执行 Prepare，得到上一个版本启动后留下的数据库。
+func prepareThrough(t *testing.T, db *DB, n int) {
+	t.Helper()
+	saved := migrations
+	migrations = migrations[:n]
+	defer func() { migrations = saved }()
+	if err := db.Prepare(context.Background(), PrepareOptions{HashPassword: fakeHash, AdminPassword: testAdminPassword}); err != nil {
+		t.Fatalf("Prepare through migration %d: %v", n, err)
+	}
+}
+
+// otherTables 返回除 users 与 schema_migrations 外的全部表名。
+func otherTables(t *testing.T, db *DB) []string {
+	t.Helper()
+	rows, err := db.sql.QueryContext(context.Background(),
+		`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('users', 'schema_migrations') ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// userIDs 按 rowid 顺序返回全部用户 id。
+func userIDs(t *testing.T, db *DB) []string {
+	t.Helper()
+	var out []string
+	for _, v := range snapshotColumns(t, db, "users", []string{"id"}) {
+		out = append(out, strings.Trim(v, "'"))
+	}
+	return out
+}
+
+// TestPrepareMigration3KeepsPreviousVersionData 对应场景 “Upgrade from the previous version”：迁移 3 只追加一个全为 NULL 的 secondaryPassword 列，已存储的 refreshToken 与其他所有值、表和索引都不变。
+func TestPrepareMigration3KeepsPreviousVersionData(t *testing.T) {
+	for name, path := range map[string]func(*testing.T) string{
+		"fresh":  func(t *testing.T) string { return filepath.Join(t.TempDir(), "data.db") },
+		"legacy": copyLegacyDB,
+	} {
+		t.Run(name, func(t *testing.T) {
+			clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+			db := openTest(t, path(t), clock)
+			ctx := context.Background()
+			prepareThrough(t, db, 2)
+			if n := queryInt(t, db, `SELECT count(*) FROM pragma_table_info('users') WHERE name = 'secondaryPassword'`); n != 0 {
+				t.Fatal("previous-version database already has users.secondaryPassword")
+			}
+			ids := userIDs(t, db)
+			for _, id := range ids {
+				mustSetRefreshToken(t, db, id, "token-"+id)
+			}
+			if ok, err := db.RevokeRefreshToken(ctx, ids[0], "token-"+ids[0]); err != nil || !ok {
+				t.Fatalf("RevokeRefreshToken = %v, %v", ok, err)
+			}
+			mustSetRefreshToken(t, db, ids[0], "token-"+ids[0])
+
+			usersColumnsBefore, err := tableColumns(ctx, db.sql, "users")
+			if err != nil {
+				t.Fatal(err)
+			}
+			usersBefore := snapshotTable(t, db, "users")
+			tables := otherTables(t, db)
+			before := map[string][]string{}
+			for _, tbl := range tables {
+				before[tbl] = snapshotTable(t, db, tbl)
+			}
+			schemaBefore := allSchemaEntries(t, db)
+			migrationsBefore := snapshotTable(t, db, "schema_migrations")
+
+			clock.Advance(time.Hour)
+			if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash}); err != nil {
+				t.Fatal(err)
+			}
+
+			usersColumnsAfter, err := tableColumns(ctx, db.sql, "users")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := append(append([]string{}, usersColumnsBefore...), "secondaryPassword"); !reflect.DeepEqual(usersColumnsAfter, want) {
+				t.Fatalf("users columns = %v, want %v", usersColumnsAfter, want)
+			}
+			if n := queryInt(t, db, `SELECT count(*) FROM pragma_table_info('users') WHERE name = 'secondaryPassword' AND type = 'TEXT' AND "notnull" = 0 AND dflt_value IS NULL`); n != 1 {
+				t.Fatal("users.secondaryPassword is not a nullable TEXT column without a default")
+			}
+			if after := snapshotColumns(t, db, "users", usersColumnsBefore); !reflect.DeepEqual(usersBefore, after) {
+				t.Errorf("users changed:\n before %v\n after  %v", usersBefore, after)
+			}
+			if n := queryInt(t, db, `SELECT count(*) FROM "users" WHERE typeof("secondaryPassword") != 'null'`); n != 0 {
+				t.Errorf("%d users have a non-NULL secondaryPassword", n)
+			}
+			for _, id := range ids {
+				u, err := db.UserByID(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if u.RefreshToken == nil || *u.RefreshToken != HashRefreshToken("token-"+id) || u.SecondaryPasswordHash != "" {
+					t.Errorf("user %s after migration 3 = %+v", id, u)
+				}
+			}
+			if u, err := db.UserByID(ctx, ids[0]); err != nil || u.TokenVersion != 1 {
+				t.Errorf("first user tokenVersion = %d, %v; want 1", u.TokenVersion, err)
+			}
+			for _, tbl := range tables {
+				if after := snapshotTable(t, db, tbl); !reflect.DeepEqual(before[tbl], after) {
+					t.Errorf("%s changed:\n before %v\n after  %v", tbl, before[tbl], after)
+				}
+			}
+			wantSchema := map[string]sql.NullString{}
+			for name, def := range schemaBefore {
+				wantSchema[name] = def
+			}
+			wantSchema["users"] = sql.NullString{String: strings.TrimSuffix(schemaBefore["users"].String, ")") + secondaryPasswordColumnDef, Valid: true}
+			if schemaAfter := allSchemaEntries(t, db); !reflect.DeepEqual(schemaAfter, wantSchema) {
+				t.Errorf("schema changed beyond the added column:\n want %v\n got  %v", wantSchema, schemaAfter)
+			}
+			if got, want := snapshotTable(t, db, "schema_migrations"), append(migrationsBefore, fmt.Sprintf("3|%d", clock.Now().UnixMilli())); !reflect.DeepEqual(got, want) {
+				t.Fatalf("schema_migrations = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestPrepareAppliesMigration3Once 确认迁移 3 在新库与早期版本的库上都只执行一次，再次 Prepare 不改动已设置的 secondaryPassword。
+func TestPrepareAppliesMigration3Once(t *testing.T) {
+	for name, open := range map[string]func(*testing.T, *fakeClock) *DB{"fresh": openFresh, "legacy": openLegacy} {
+		t.Run(name, func(t *testing.T) {
+			clock := &fakeClock{now: time.UnixMilli(1800000000000)}
+			db := open(t, clock)
+			ctx := context.Background()
+			admin, err := db.UserByUsername(ctx, "admin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustSetRefreshToken(t, db, admin.ID, "kept-token")
+			if err := db.SetSecondaryPassword(ctx, admin.ID, "hashed:Second-123"); err != nil {
+				t.Fatal(err)
+			}
+			before := snapshotTable(t, db, "users")
+			migrationsBefore := snapshotTable(t, db, "schema_migrations")
+			clock.Advance(time.Hour)
+			if err := db.Prepare(ctx, PrepareOptions{HashPassword: fakeHash}); err != nil {
+				t.Fatal(err)
+			}
+			if after := snapshotTable(t, db, "users"); !reflect.DeepEqual(before, after) {
+				t.Fatalf("second Prepare changed users:\n before %v\n after  %v", before, after)
+			}
+			if got := snapshotTable(t, db, "schema_migrations"); !reflect.DeepEqual(got, migrationsBefore) {
+				t.Fatalf("schema_migrations after second Prepare = %v, want %v", got, migrationsBefore)
+			}
+			if n := queryInt(t, db, `SELECT count(*) FROM pragma_table_info('users') WHERE name = 'secondaryPassword'`); n != 1 {
+				t.Fatalf("users has %d secondaryPassword columns, want 1", n)
+			}
+			u, err := db.UserByID(ctx, admin.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if u.SecondaryPasswordHash != "hashed:Second-123" || u.RefreshToken == nil || *u.RefreshToken != HashRefreshToken("kept-token") {
+				t.Fatalf("admin after second Prepare = %+v", u)
 			}
 		})
 	}
@@ -342,7 +526,7 @@ const testAdminPassword = "store-test-admin-password"
 // generatedPasswordPattern 匹配生成的 20 位字母数字管理员密码。
 var generatedPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9]{20}$`)
 
-// stableUserColumns 是迁移 2 不会改动的 users 列。
+// stableUserColumns 是迁移 2 与迁移 3 不会改动的 users 列。
 var stableUserColumns = []string{"id", "username", "password", "isActive", "createdAt", "updatedAt"}
 
 // adminPasswordHash 读取 admin 用户存储的密码哈希。

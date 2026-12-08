@@ -130,10 +130,27 @@ var removedKeys = map[string]string{
 	"encryptedSecret": "totp-bindings “Create binding” and “List own bindings with search and pagination”: binding responses no longer contain encryptedSecret, which no client reads and which helps an offline attack on a weak ENCRYPTION_KEY",
 }
 
-// bodyComparer 按重放规则递归比较两个 JSON 值，removed 非空时统计每个 removedKeys 键从录制中去掉的次数。
+// addedKey 是相对 v1.1.0 有意在响应对象中新增的键：录制对象中必须同时出现的键、新增值的 JSON 类型与原因。
+type addedKey struct {
+	alongside string
+	kind      string
+	reason    string
+}
+
+// addedKeys 是相对 v1.1.0 有意在响应对象中新增的键。
+var addedKeys = map[string]addedKey{
+	"hasSecondaryPassword": {
+		alongside: "isActive",
+		kind:      "boolean",
+		reason:    "user-account “Read own profile”: the 200 profile body adds the boolean hasSecondaryPassword, which tells the client whether a secondary password is set",
+	},
+}
+
+// bodyComparer 按重放规则递归比较两个 JSON 值，removed 与 added 非空时分别统计每个 removedKeys 键从录制中去掉的次数与每个 addedKeys 键被接受的次数。
 type bodyComparer struct {
 	legacyIDs map[string]bool
 	removed   map[string]int
+	added     map[string]int
 }
 
 // withoutRemovedKeys 返回去掉 removedKeys 所列键后的录制对象副本。
@@ -152,6 +169,21 @@ func (c bodyComparer) withoutRemovedKeys(w map[string]any) map[string]any {
 		delete(out, k)
 	}
 	return out
+}
+
+// addedKeyDiffs 判断录制对象 w 中没有的键 k 是否为与 alongside 同处一个对象、类型相符的 addedKeys 键，是则计数并返回空，否则返回差异。
+func (c bodyComparer) addedKeyDiffs(path, k string, w map[string]any, gv any) []string {
+	added, declared := addedKeys[k]
+	if _, ok := w[added.alongside]; !declared || !ok {
+		return []string{fmt.Sprintf("%s.%s: unexpected key", path, k)}
+	}
+	if kindOf(gv) != added.kind {
+		return []string{fmt.Sprintf("%s.%s: added key is %s, want %s", path, k, kindOf(gv), added.kind)}
+	}
+	if c.added != nil {
+		c.added[k]++
+	}
+	return nil
 }
 
 // diff 列出 got 与 want 的差异：键集合、JSON 类型、数组长度与值都要相同，易变键只比较类型。
@@ -176,9 +208,13 @@ func (c bodyComparer) diff(path string, want, got any) []string {
 			}
 		}
 		for k := range g {
-			if _, ok := w[k]; !ok {
-				diffs = append(diffs, fmt.Sprintf("%s.%s: unexpected key", path, k))
+			if _, ok := w[k]; ok {
+				if _, declared := addedKeys[k]; declared {
+					diffs = append(diffs, fmt.Sprintf("%s.%s: declared as added but already recorded", path, k))
+				}
+				continue
 			}
+			diffs = append(diffs, c.addedKeyDiffs(path, k, w, g[k])...)
 		}
 		legacyRecord := false
 		if id, ok := w["id"].(string); ok && c.legacyIDs[id] {
@@ -878,11 +914,11 @@ func send(t *testing.T, client *http.Client, baseURL string, ex exchange, vars m
 	return replayResult{status: resp.StatusCode, header: resp.Header, body: string(data)}
 }
 
-// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs、intendedHeaderChanges、intendedClaimAdditions、sessionEnds 与 limiterReset 中声明的；声明了差异的交互不提供捕获。
+// TestContractReplay 在 legacy.db 副本上按顺序重放 contract.json 的全部交互，差异必须且只能是 expectedDiffs、removedKeys、addedKeys、intendedHeaderChanges、intendedClaimAdditions、sessionEnds 与 limiterReset 中声明的；声明了差异的交互不提供捕获。
 func TestContractReplay(t *testing.T) {
 	cf := loadContract(t)
 	env := newEnv(t, envOptions{start: cf.Meta.RecordedAt})
-	cmp := bodyComparer{legacyIDs: env.legacyIDs(), removed: map[string]int{}}
+	cmp := bodyComparer{legacyIDs: env.legacyIDs(), removed: map[string]int{}, added: map[string]int{}}
 	recordedBindings := cf.recordedBindings(t)
 	srv := httptest.NewServer(env.handler)
 	defer srv.Close()
@@ -1018,6 +1054,12 @@ func TestContractReplay(t *testing.T) {
 		}
 		summary = append(summary, fmt.Sprintf("%-40s removed from %d recorded response objects  %s", "key "+k, cmp.removed[k], removedKeys[k]))
 	}
+	for _, k := range slices.Sorted(maps.Keys(addedKeys)) {
+		if cmp.added[k] == 0 {
+			t.Errorf("key %s is declared as added but no response object carries it", k)
+		}
+		summary = append(summary, fmt.Sprintf("%-40s added to %d response objects  %s", "key "+k, cmp.added[k], addedKeys[k].reason))
+	}
 	streakUser, streak := longestLoginFailureStreak(t, cf.Exchanges)
 	if streak <= usernameFailureThreshold {
 		t.Errorf("limiter reset declared but no submitted username fails more than %d logins in a row in the recording (longest: %q with %d); the limiterReset declaration is stale", usernameFailureThreshold, streakUser, streak)
@@ -1058,6 +1100,10 @@ func TestContractComparer(t *testing.T) {
 		{"removed key absent", `{"id":"new-1","encryptedSecret":"a:b:c"}`, `{"id":"new-2"}`, 0},
 		{"removed key still sent", `{"id":"new-1","encryptedSecret":"a:b:c"}`, `{"id":"new-2","encryptedSecret":"a:b:c"}`, 1},
 		{"removed key nested", `{"data":[{"encryptedSecret":"a:b:c","a":1}]}`, `{"data":[{"a":1}]}`, 0},
+		{"added key", `{"id":"new-1","isActive":true}`, `{"id":"new-2","isActive":true,"hasSecondaryPassword":false}`, 0},
+		{"added key wrong type", `{"isActive":true}`, `{"isActive":true,"hasSecondaryPassword":"false"}`, 1},
+		{"added key outside its object", `{"name":"x"}`, `{"name":"x","hasSecondaryPassword":false}`, 1},
+		{"added key already recorded", `{"isActive":true,"hasSecondaryPassword":false}`, `{"isActive":true,"hasSecondaryPassword":false}`, 1},
 	}
 	for _, tc := range cases {
 		if got := cmp.bodyDiffs(tc.want, tc.got); len(got) != tc.diffs {

@@ -4,6 +4,8 @@ import type { Platform, UserPlatformWithPlatform } from "../../types";
 import { Modal } from "../common/Modal";
 import { useUserPlatformsStore } from "../../stores/user-platforms.store";
 import { usePlatformsStore } from "../../stores/platforms.store";
+import { usePrivacyStore } from "../../stores/privacy.store";
+import { displayAccount } from "../../utils/privacy";
 import { describeApiError } from "../../services/api/errors";
 
 /** 待确认删除的对象，可以是一个绑定或一个平台。 */
@@ -46,6 +48,11 @@ export function ConfirmDeleteModal({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const displayTarget = target ?? lastTarget;
   const binding = displayTarget?.kind === "binding";
+  const revealed = usePrivacyStore(
+    (state) =>
+      displayTarget?.kind === "binding" &&
+      state.revealed.has(displayTarget.item.id),
+  );
 
   if (target !== shownTarget) {
     setShownTarget(target);
@@ -91,7 +98,7 @@ export function ConfirmDeleteModal({
     >
       <p className="mb-3 break-words font-medium">
         {displayTarget?.kind === "binding"
-          ? `${displayTarget.item.platform?.name || ""} · ${displayTarget.item.accountName}`
+          ? `${displayTarget.item.platform?.name || ""} · ${displayAccount(displayTarget.item.accountName, revealed)}`
           : displayTarget?.platform.name}
       </p>
       <p className="text-sm text-gray-600 dark:text-gray-300">

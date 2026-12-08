@@ -11,7 +11,7 @@ import (
 const refreshTokenHashPrefix = "sha256:"
 
 // userColumns 是读取 User 时的列清单。
-const userColumns = `"id", "username", "password", "isActive", "refreshToken", "tokenVersion", "createdAt", "updatedAt"`
+const userColumns = `"id", "username", "password", "isActive", "refreshToken", "tokenVersion", "secondaryPassword", "createdAt", "updatedAt"`
 
 // HashRefreshToken 返回刷新令牌在 users.refreshToken 中的存储形式，即 sha256: 加上令牌 SHA-256 的小写十六进制。
 func HashRefreshToken(token string) string {
@@ -22,19 +22,21 @@ func HashRefreshToken(token string) string {
 // scanUser 按 userColumns 的顺序读取一个 User。
 func scanUser(row rowScanner) (User, error) {
 	var (
-		u            User
-		active       int64
-		refreshToken sql.NullString
-		created      Timestamp
-		updated      Timestamp
+		u                 User
+		active            int64
+		refreshToken      sql.NullString
+		secondaryPassword sql.NullString
+		created           Timestamp
+		updated           Timestamp
 	)
-	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &active, &refreshToken, &u.TokenVersion, &created, &updated); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &active, &refreshToken, &u.TokenVersion, &secondaryPassword, &created, &updated); err != nil {
 		return User{}, err
 	}
 	u.IsActive = active != 0
 	if refreshToken.Valid {
 		u.RefreshToken = &refreshToken.String
 	}
+	u.SecondaryPasswordHash = secondaryPassword.String
 	u.CreatedAt = created.Time
 	u.UpdatedAt = updated.Time
 	return u, nil
@@ -107,4 +109,20 @@ func (db *DB) UpdateUsername(ctx context.Context, id, username string) (User, er
 		return User{}, wrapRowError(err, "update username of user %q", id)
 	}
 	return u, nil
+}
+
+// SetSecondaryPassword 把用户的 secondaryPassword 设为调用方给出的哈希并更新 updatedAt，用户不存在时返回 ErrNotFound。
+func (db *DB) SetSecondaryPassword(ctx context.Context, id, hash string) error {
+	res, err := db.sql.ExecContext(ctx,
+		`UPDATE "users" SET "secondaryPassword" = ?, "updatedAt" = ? WHERE "id" = ?`,
+		hash, db.now().UnixMilli(), id)
+	return checkAffected(res, err, "set secondary password of user %q", id)
+}
+
+// ClearSecondaryPassword 把用户的 secondaryPassword 置为 NULL 并更新 updatedAt，用户不存在时返回 ErrNotFound。
+func (db *DB) ClearSecondaryPassword(ctx context.Context, id string) error {
+	res, err := db.sql.ExecContext(ctx,
+		`UPDATE "users" SET "secondaryPassword" = NULL, "updatedAt" = ? WHERE "id" = ?`,
+		db.now().UnixMilli(), id)
+	return checkAffected(res, err, "clear secondary password of user %q", id)
 }

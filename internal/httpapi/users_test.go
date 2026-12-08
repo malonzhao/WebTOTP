@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -13,21 +14,26 @@ func TestUserAccount_ProfileOfSignedInUser(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	resp := env.do("GET", "/api/users/profile", nil, bearer(env.access(aliceID, "alice"))...)
 	wantStatus(t, resp, http.StatusOK)
-	wantBody(t, resp, `{"id":"`+aliceID+`","username":"alice","isActive":true,"createdAt":"2026-12-02T15:04:13.548Z","updatedAt":"2026-12-02T15:04:15.501Z"}`)
+	wantBody(t, resp, `{"id":"`+aliceID+`","username":"alice","isActive":true,"hasSecondaryPassword":false,"createdAt":"2026-12-02T15:04:13.548Z","updatedAt":"2026-12-02T15:04:15.501Z"}`)
 }
 
-// TestUserAccount_ProfileHidesSecrets 对应场景 “Secrets are not exposed”。
+// TestUserAccount_ProfileHidesSecrets 对应场景 “Secrets are not exposed”：设置了二级密码的用户的资料中不含任何哈希或刷新令牌。
 func TestUserAccount_ProfileHidesSecrets(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	access, _ := env.login("admin", "admin123")
-	m := env.do("GET", "/api/users/profile", nil, bearer(access)...).object(t)
-	for _, k := range []string{"password", "refreshToken"} {
+	hash := env.storeSecondaryPassword(adminID, "admin-secondary")
+	resp := env.do("GET", "/api/users/profile", nil, bearer(access)...)
+	m := resp.object(t)
+	for _, k := range []string{"password", "secondaryPassword", "refreshToken"} {
 		if _, ok := m[k]; ok {
 			t.Fatalf("profile exposes %s", k)
 		}
 	}
-	if len(m) != 5 {
+	if len(m) != 6 || m["hasSecondaryPassword"] != true {
 		t.Fatalf("profile keys = %v", m)
+	}
+	if strings.Contains(string(resp.body), hash) || strings.Contains(string(resp.body), env.passwordHash(adminID)) {
+		t.Fatalf("profile body contains a password hash: %s", resp.body)
 	}
 }
 

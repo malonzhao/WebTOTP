@@ -52,6 +52,7 @@ type server struct {
 
 	trustedProxies    []netip.Prefix
 	limiter           *loginLimiter
+	secondaryLimiter  *secondaryLimiter
 	hashPassword      func(password string) (string, error)
 	verifyPassword    func(hash, password string) bool
 	passwordCost      int
@@ -79,6 +80,7 @@ func newServer(d Deps) *server {
 
 		trustedProxies:    d.TrustedProxies,
 		limiter:           newLoginLimiter(loginLimiterCapacity),
+		secondaryLimiter:  newSecondaryLimiter(secondaryLimiterCapacity),
 		hashPassword:      d.HashPassword,
 		verifyPassword:    d.VerifyPassword,
 		passwordCost:      d.PasswordCost,
@@ -120,7 +122,7 @@ func (s *server) handler(web http.Handler) http.Handler {
 	})
 }
 
-// register 注册 17 条 API 路由与返回 JSON 404 的兜底路由。
+// register 注册 20 条 API 路由与返回 JSON 404 的兜底路由。
 func (s *server) register() {
 	s.routes.Handle("POST /api/auth/login", s.public(s.login))
 	s.routes.Handle("POST /api/auth/refresh", s.public(s.refresh))
@@ -129,6 +131,9 @@ func (s *server) register() {
 	s.routes.Handle("GET /api/users/profile", s.protected(s.profile))
 	s.routes.Handle("PATCH /api/users/password", s.protected(s.changePassword))
 	s.routes.Handle("PATCH /api/users/username", s.protected(s.changeUsername))
+	s.routes.Handle("PUT /api/users/secondary-password", s.protected(s.setSecondaryPassword))
+	s.routes.Handle("DELETE /api/users/secondary-password", s.protected(s.clearSecondaryPassword))
+	s.routes.Handle("POST /api/users/secondary-password/verify", s.protected(s.verifySecondaryPassword))
 
 	s.routes.Handle("GET /api/platforms", s.protected(s.listPlatforms))
 	s.routes.Handle("GET /api/platforms/{id}", s.protected(s.getPlatform))
