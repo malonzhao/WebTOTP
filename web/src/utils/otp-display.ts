@@ -70,3 +70,22 @@ export function countdownKey(seconds: number, refreshing: boolean): string {
   if (seconds > 0) return isExpiring(seconds) ? 'dashboard.expiring' : 'dashboard.remaining';
   return refreshing ? 'dashboard.updating' : 'dashboard.waitingRetry';
 }
+
+/** 决定复制按钮状态的卡片状态：验证码是否不可用、是否可复制、是否正在复制。 */
+export interface CopyButtonInput {
+  unavailable: boolean;
+  copyable: boolean;
+  copying: boolean;
+}
+
+/** 复制按钮的原生禁用、aria-disabled 与忙碌状态。 */
+export interface CopyButtonState {
+  disabled: boolean;
+  ariaDisabled: boolean;
+  busy: boolean;
+}
+
+/** 根据卡片状态计算复制按钮的禁用与忙碌状态。 */
+export function copyButtonState({ unavailable, copyable, copying }: CopyButtonInput): CopyButtonState {
+  return { disabled: unavailable, ariaDisabled: !unavailable && (copying || !copyable), busy: copying };
+}
