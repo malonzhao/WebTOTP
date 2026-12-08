@@ -21,7 +21,6 @@ export interface UserPlatform {
   id: string;
   userId: string;
   platformId: string;
-  accountName: string;
   createdAt: string;
   updatedAt: string;
 }

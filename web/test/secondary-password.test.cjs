@@ -12,6 +12,9 @@ function fail(config, status, headers = {}) {
 /** 已登录、资料中尚未设置二级密码的用户。 */
 const profile = { id: '1', username: 'admin', isActive: true, hasSecondaryPassword: false };
 
+/** 构造一张卡片授权 5 分钟后到期的卡片明文。 */
+const card = id => ({ accountName: `${id}@example.com`, token: '123456', expiresAt: 30000, cardGrant: `card-${id}`, cardDeadline: Date.now() + 5 * 60 * 1000 });
+
 /** 已启用模拟计时器的测试，同一测试多次启动标签页时只启用一次。 */
 const mockedTests = new WeakSet();
 
@@ -40,8 +43,8 @@ function environment(t, reply, user = profile) {
 
 test('setting a secondary password with the sign-in password updates the flag, masks every card with a broadcast, and bumps the generation', async t => {
   const { env, requests, store, privacy, PRIVACY_MASK_KEY } = environment(t, config => response(config, { message: 'Secondary password updated' }));
-  privacy.getState().openWindow();
-  privacy.getState().reveal('a');
+  privacy.getState().openWindow('grant');
+  privacy.getState().reveal('a', card('a'));
   const dto = { currentPassword: 'Secret123!', newSecondaryPassword: 'hidden1', confirmSecondaryPassword: 'hidden1' };
   await store.getState().setSecondaryPassword(dto);
   assert.deepEqual(requests, [{ method: 'put', url: '/users/secondary-password', body: dto, authorization: 'Bearer old-access' }]);
@@ -68,8 +71,8 @@ test('a wrong check password is a field error for the field that was sent, sent 
     [{ currentSecondaryPassword: 'wrong' }, 'The secondary password is incorrect.'],
   ]) {
     const { env, requests, store, privacy, PRIVACY_MASK_KEY } = environment(t, config => fail(config, 403), { ...profile, hasSecondaryPassword: true });
-    privacy.getState().openWindow();
-    privacy.getState().reveal('a');
+    privacy.getState().openWindow('grant');
+    privacy.getState().reveal('a', card('a'));
     await assert.rejects(() => store.getState().setSecondaryPassword({ ...check, newSecondaryPassword: 'hidden1', confirmSecondaryPassword: 'hidden1' }));
     const state = store.getState();
     assert.equal(requests.length, 1, JSON.stringify(check));
@@ -108,8 +111,8 @@ test('a rejected or throttled save is a form error and changes nothing', async t
 
 test('clearing the secondary password sends the sign-in password, clears the flag, masks every card with a broadcast, and bumps the generation', async t => {
   const { env, requests, store, privacy, PRIVACY_MASK_KEY } = environment(t, config => response(config, '', 204), { ...profile, hasSecondaryPassword: true });
-  privacy.getState().openWindow();
-  privacy.getState().reveal('a');
+  privacy.getState().openWindow('grant');
+  privacy.getState().reveal('a', card('a'));
   await store.getState().clearSecondaryPassword({ currentPassword: 'Secret123!' });
   assert.deepEqual(requests, [{ method: 'delete', url: '/users/secondary-password', body: { currentPassword: 'Secret123!' }, authorization: 'Bearer old-access' }]);
   const state = store.getState();
@@ -134,13 +137,15 @@ test('a wrong sign-in password when clearing is a field error and keeps the seco
   assert.equal(env.storage.getItem(env.SECONDARY_PASSWORD_KEY), null);
 });
 
-test('verification only calls the API and tells each failure apart', async t => {
-  let reply = config => response(config, '', 204);
+test('verification stores the returned grant without showing a card and tells each failure apart', async t => {
+  let reply = config => response(config, { revealGrant: 'grant', revealGrantExpiresAt: 300000 });
   const { requests, store, privacy } = environment(t, config => reply(config), { ...profile, hasSecondaryPassword: true });
   assert.deepEqual(plain(await store.getState().verifySecondaryPassword('hidden1')), { status: 'verified' });
   assert.deepEqual(requests, [{ method: 'post', url: '/users/secondary-password/verify', body: { secondaryPassword: 'hidden1' }, authorization: 'Bearer old-access' }]);
   assert.equal(privacy.getState().revealed.size, 0);
-  assert.equal(privacy.getState().windowOpen(), false);
+  assert.equal(privacy.getState().grant.value, 'grant');
+  assert.equal(privacy.getState().windowOpen(), true);
+  privacy.getState().endWindow();
   const cases = [
     [config => fail(config, 403), { status: 'wrongPassword', message: 'The secondary password is incorrect.', retryAfterSeconds: null }],
     [config => fail(config, 429, { 'retry-after': '45' }), { status: 'throttled', message: 'Too many attempts. Please try again in 45 seconds.', retryAfterSeconds: 45 }],
@@ -235,7 +240,7 @@ const flagChanges = [
   ['set', false, true, config => response(config, { message: 'ok' }), store => store.getState().setSecondaryPassword({ currentPassword: 'Secret123!', newSecondaryPassword: 'hidden1', confirmSecondaryPassword: 'hidden1' })],
   ['clear', true, false, config => response(config, '', 204), store => store.getState().clearSecondaryPassword({ currentPassword: 'Secret123!' })],
   ['verify 409', true, false, config => fail(config, 409), store => store.getState().verifySecondaryPassword('hidden1')],
-  ['verify', false, true, config => response(config, '', 204), store => store.getState().verifySecondaryPassword('hidden1')],
+  ['verify', false, true, config => response(config, { revealGrant: 'late', revealGrantExpiresAt: 300000 }), store => store.getState().verifySecondaryPassword('hidden1')],
 ];
 
 /** 等待已排队的异步工作直到条件成立，最多等待有限轮次。 */
@@ -295,8 +300,8 @@ test('a reply that arrives after the session changed to another user leaves the 
     await until(() => gates.length === 1);
     await store.getState().login({ username: 'bob', password: 'Secret123!' });
     assert.equal(store.getState().user.id, '2', name);
-    privacy.getState().openWindow();
-    privacy.getState().reveal('b');
+    privacy.getState().openWindow('grant');
+    privacy.getState().reveal('b', card('b'));
     const maskGeneration = env.storage.getItem(PRIVACY_MASK_KEY);
     const secondaryGeneration = env.storage.getItem(env.SECONDARY_PASSWORD_KEY);
     gates[0]();
@@ -308,6 +313,7 @@ test('a reply that arrives after the session changed to another user leaves the 
     assert.equal(user.hasSecondaryPassword, before, name);
     assert.deepEqual([...privacy.getState().revealed], ['b'], name);
     assert.equal(privacy.getState().windowOpen(), true, name);
+    assert.equal(privacy.getState().grant.value, 'grant', name);
     assert.equal(env.storage.getItem(PRIVACY_MASK_KEY), maskGeneration, name);
     assert.equal(env.storage.getItem(env.SECONDARY_PASSWORD_KEY), secondaryGeneration, name);
     env.cleanup();

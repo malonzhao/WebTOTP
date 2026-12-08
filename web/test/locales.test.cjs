@@ -95,3 +95,42 @@ test('plural keys resolve in every language', async () => {
   assert.equal(instance.t('dashboard.accountCount', { count: 2, lng: 'zh-CN' }), '共 2 个账户');
   assert.equal(instance.t('dashboard.accountCount', { count: 2, lng: 'zh-TW' }), '共 2 個帳戶');
 });
+
+test('masked copy and verification texts match the design in every language', () => {
+  const expected = {
+    'dashboard.codeUnavailable': {
+      en: "Couldn't get the code. Try again.",
+      'zh-CN': '未能获取验证码，请重试。',
+      'zh-TW': '無法取得驗證碼，請重試。',
+    },
+    'dashboard.copyFailedMasked': {
+      en: 'Copy failed. Show the card to copy the code by hand.',
+      'zh-CN': '复制失败，请显示卡片后手动复制验证码。',
+      'zh-TW': '複製失敗，請顯示卡片後手動複製驗證碼。',
+    },
+    'privacy.verifyHint': {
+      en: 'For the next 5 minutes, you can show or copy any card without verifying again.',
+      'zh-CN': '接下来 5 分钟内显示或复制其他卡片无需再次验证。',
+      'zh-TW': '接下來 5 分鐘內顯示或複製其他卡片無需再次驗證。',
+    },
+    'privacy.requiredBody': {
+      en: 'Verify a secondary password to show or copy codes and to show account names. You can set one in User Settings.',
+      'zh-CN': '验证二级密码后才能查看或复制验证码，以及查看账户名称。你可以在用户设置中设置二级密码。',
+      'zh-TW': '驗證二級密碼後才能查看或複製驗證碼，以及查看帳戶名稱。你可以在使用者設定中設定二級密碼。',
+    },
+  };
+  for (const [key, values] of Object.entries(expected)) {
+    for (const language of LANGUAGES) assert.equal(locales[language].get(key), values[language], `${language} ${key}`);
+  }
+});
+
+test('card control labels take a name parameter instead of the account', () => {
+  const keys = ['privacy.showCardFor', 'privacy.hideCardFor', 'dashboard.accountActions', 'dashboard.copyAccount'];
+  for (const language of LANGUAGES) {
+    for (const key of keys) {
+      const value = locales[language].get(key);
+      assert.ok(value.includes('{{name}}'), `${language} ${key} lacks {{name}}`);
+      assert.ok(!value.includes('{{account}}'), `${language} ${key} still uses {{account}}`);
+    }
+  }
+});

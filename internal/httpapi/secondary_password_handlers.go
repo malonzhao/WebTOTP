@@ -148,7 +148,7 @@ func (s *server) clearSecondaryPassword(w http.ResponseWriter, r *http.Request, 
 	return nil
 }
 
-// verifySecondaryPassword 在提交值与已设置的二级密码匹配时返回 204，除限流状态外不改动任何数据。
+// verifySecondaryPassword 在提交值与已设置的二级密码匹配时返回 200 与 5 分钟有效的 reveal grant，除限流状态外不改动任何数据。
 func (s *server) verifySecondaryPassword(w http.ResponseWriter, r *http.Request, user store.User) error {
 	body, err := readJSONBody(r)
 	if err != nil {
@@ -165,7 +165,11 @@ func (s *server) verifySecondaryPassword(w http.ResponseWriter, r *http.Request,
 	if err := s.runSecondaryCheck(w, r, user, check); err != nil {
 		return err
 	}
-	writeEmpty(w, http.StatusNoContent)
+	grant, claims, err := s.tokens.IssueReveal(user.ID, user.TokenVersion, user.SecondaryPasswordHash)
+	if err != nil {
+		return fmt.Errorf("verify secondary password: %w", err)
+	}
+	s.writeJSON(w, r, http.StatusOK, revealGrantView{RevealGrant: grant, RevealGrantExpiresAt: grantExpiresAtMillis(claims)})
 	return nil
 }
 

@@ -51,7 +51,7 @@ test('Errors are shown where they occur: a load-more error survives code refresh
     },
     async generateBatchOTP(ids) {
       if (codesFail) throw new Error('offline');
-      return { items: ids.map(id => ({ id, token: '123456' })), unavailable: [], serverTime: 0, expiresAt: 30000 };
+      return { items: ids.map(id => ({ id })), unavailable: [], serverTime: 0, expiresAt: 30000 };
     },
   };
   let now = 1000;
@@ -65,7 +65,7 @@ test('Errors are shown where they occur: a load-more error survives code refresh
   await store.getState().loadMoreUserPlatforms();
   assert.equal(store.getState().loadMoreError, env.i18n.t('errors.loadMoreFailed'));
   await store.getState().refreshOTPs(['row-1']);
-  assert.equal(store.getState().otpData.get('row-1').token, '123456');
+  assert.ok(store.getState().otpData.has('row-1'));
   assert.equal(store.getState().loadMoreError, env.i18n.t('errors.loadMoreFailed'));
   codesFail = true;
   now += 40000;

@@ -14,8 +14,8 @@ export interface UpdateUserPlatformDto {
   accountName?: string;
 }
 
-export interface OTPResponse {
-  token: string;
+/** 批量验证码接口给出的一个绑定的验证码有效窗口，不含验证码本身。 */
+export interface OTPWindow {
   expiresIn: number;
   serverTime: number;
   expiresAt: number;
@@ -29,10 +29,29 @@ export interface UnavailableCode {
 
 /** 批量验证码响应，items 与 unavailable 均按请求顺序排列。 */
 export interface BatchOTPResponse {
-  items: { id: string; token: string }[];
+  items: { id: string }[];
   unavailable: UnavailableCode[];
   serverTime: number;
   expiresAt: number;
+}
+
+/** 揭示用途，show 用于显示账户名与验证码，copy 用于复制验证码。 */
+export type RevealPurpose = 'show' | 'copy';
+
+/** 揭示接口的请求体，grant 为二级密码验证或上一次揭示给出的授权。 */
+export interface RevealRequest {
+  grant: string;
+  purpose: RevealPurpose;
+}
+
+/** 揭示接口的响应，含账户名与当前验证码，cardGrant 为该卡片后续揭示用的授权。 */
+export interface RevealResponse {
+  accountName: string;
+  token: string;
+  serverTime: number;
+  expiresAt: number;
+  cardGrant?: string;
+  cardGrantExpiresAt?: number;
 }
 
 export class UserPlatformsService {
@@ -74,6 +93,10 @@ export class UserPlatformsService {
 
   async generateBatchOTP(ids: string[]): Promise<BatchOTPResponse> {
     return apiClient.post('/user-platforms/otp/batch', { ids });
+  }
+
+  async reveal(id: string, request: RevealRequest): Promise<RevealResponse> {
+    return apiClient.post(`/user-platforms/${id}/reveal`, request);
   }
 }
 

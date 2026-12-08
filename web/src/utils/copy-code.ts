@@ -23,3 +23,13 @@ export async function copyCode(text: string): Promise<void> {
     area.remove();
   }
 }
+
+/** 把仍在获取中的验证码写入剪贴板，安全上下文中借 ClipboardItem 保住用户激活，否则等取到后按 copyCode 写入；取码或写入失败时抛出错误。 */
+export async function copyCodeAsync(code: Promise<string>): Promise<void> {
+  if (globalThis.isSecureContext && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    const blob = code.then(text => new Blob([text], { type: 'text/plain' }));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+    return;
+  }
+  await copyCode(await code);
+}

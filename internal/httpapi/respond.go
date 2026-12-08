@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/malonzhao/WebTOTP/internal/auth"
 	"github.com/malonzhao/WebTOTP/internal/store"
 )
 
@@ -108,15 +109,14 @@ type platformListView struct {
 	Total     int            `json:"total"`
 }
 
-// bindingView 是带平台、不含加密 secret 的绑定响应体。
+// bindingView 是带平台、不含账号名与加密 secret 的绑定响应体。
 type bindingView struct {
-	ID          string       `json:"id"`
-	UserID      string       `json:"userId"`
-	PlatformID  string       `json:"platformId"`
-	AccountName string       `json:"accountName"`
-	CreatedAt   jsTime       `json:"createdAt"`
-	UpdatedAt   jsTime       `json:"updatedAt"`
-	Platform    platformView `json:"platform"`
+	ID         string       `json:"id"`
+	UserID     string       `json:"userId"`
+	PlatformID string       `json:"platformId"`
+	CreatedAt  jsTime       `json:"createdAt"`
+	UpdatedAt  jsTime       `json:"updatedAt"`
+	Platform   platformView `json:"platform"`
 }
 
 // bindingListView 是绑定列表的响应体。
@@ -126,18 +126,9 @@ type bindingListView struct {
 	HasMore bool          `json:"hasMore"`
 }
 
-// codeView 是单个验证码的响应体。
-type codeView struct {
-	Token      string `json:"token"`
-	ExpiresIn  int64  `json:"expiresIn"`
-	ServerTime int64  `json:"serverTime"`
-	ExpiresAt  int64  `json:"expiresAt"`
-}
-
-// batchItemView 是批量验证码中的一项。
+// batchItemView 是批量验证码中一个有验证码的 id，不含验证码本身。
 type batchItemView struct {
-	ID    string `json:"id"`
-	Token string `json:"token"`
+	ID string `json:"id"`
 }
 
 // unavailableNotFound 是请求的 id 不存在或属于他人时的不可用原因。
@@ -160,6 +151,17 @@ type batchView struct {
 	ExpiresAt   int64                  `json:"expiresAt"`
 }
 
+// revealGrantView 是二级密码校验通过的响应体。
+type revealGrantView struct {
+	RevealGrant          string `json:"revealGrant"`
+	RevealGrantExpiresAt int64  `json:"revealGrantExpiresAt"`
+}
+
+// grantExpiresAtMillis 返回 grant 过期时刻的 Unix 毫秒。
+func grantExpiresAtMillis(g auth.Grant) int64 {
+	return g.ExpiresAt * 1000
+}
+
 // newProfileView 把用户转换为个人资料响应体。
 func newProfileView(u store.User) profileView {
 	return profileView{
@@ -180,12 +182,11 @@ func newPlatformView(p store.Platform) platformView {
 // newBindingView 把绑定转换为响应体。
 func newBindingView(b store.Binding) bindingView {
 	return bindingView{
-		ID:          b.ID,
-		UserID:      b.UserID,
-		PlatformID:  b.PlatformID,
-		AccountName: b.AccountName,
-		CreatedAt:   jsTime(b.CreatedAt),
-		UpdatedAt:   jsTime(b.UpdatedAt),
-		Platform:    newPlatformView(b.Platform),
+		ID:         b.ID,
+		UserID:     b.UserID,
+		PlatformID: b.PlatformID,
+		CreatedAt:  jsTime(b.CreatedAt),
+		UpdatedAt:  jsTime(b.UpdatedAt),
+		Platform:   newPlatformView(b.Platform),
 	}
 }

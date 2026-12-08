@@ -18,6 +18,8 @@ test('account names are masked unless revealed', t => {
   assert.equal(displayAccount('alice@example.com', false), '******');
   assert.equal(displayAccount('a', false), '******');
   assert.equal(displayAccount('alice@example.com', true), 'alice@example.com');
+  assert.equal(displayAccount(undefined, true), '******');
+  assert.equal(displayAccount(undefined, false), '******');
 });
 
 /** 只有给定绑定明文显示时的状态集合。 */
@@ -39,6 +41,27 @@ test('an account notice follows the state of its own binding at render time', t 
   assert.equal(noticeText(notice, shownSet('a', 'b'), translate), 'dashboard.deletedUndoable(alice@example.com)');
 });
 
+test('an account notice captured while its card was masked never names the account', t => {
+  const { noticeText } = load(t);
+  const notice = { key: 'dashboard.deletedUndoable', bindingId: 'a' };
+  assert.equal(noticeText(notice, shownSet(), translate), 'dashboard.deletedUndoable(******)');
+  assert.equal(noticeText(notice, shownSet('a'), translate), 'dashboard.deletedUndoable(******)');
+  const copied = { key: 'dashboard.copiedAccount', maskedKey: 'dashboard.copiedCode', bindingId: 'a' };
+  assert.equal(noticeText(copied, shownSet(), translate), 'dashboard.copiedCode');
+  assert.equal(noticeText(copied, shownSet('a'), translate), 'dashboard.copiedCode');
+});
+
+test('an account notice stops naming the account once its card is masked again', t => {
+  const { noticeText } = load(t);
+  const notice = { key: 'dashboard.deletedUndoable', account: 'alice@example.com', bindingId: 'a' };
+  const shown = shownSet('a');
+  assert.equal(noticeText(notice, shown, translate), 'dashboard.deletedUndoable(alice@example.com)');
+  const masked = shownSet();
+  const text = noticeText(notice, masked, translate);
+  assert.equal(text, 'dashboard.deletedUndoable(******)');
+  assert.ok(!text.includes('alice'));
+});
+
 test('a notice with a masked key drops the account name while its binding is masked', t => {
   const { noticeText } = load(t);
   const notice = { key: 'dashboard.copiedAccount', maskedKey: 'dashboard.copiedCode', account: 'alice@example.com', bindingId: 'a' };
@@ -47,13 +70,18 @@ test('a notice with a masked key drops the account name while its binding is mas
   assert.equal(noticeText(notice, shownSet('b'), translate), 'dashboard.copiedCode');
 });
 
-test('an action that needs plain text proceeds when revealed and otherwise guides or verifies', t => {
+test('an action that needs plain text guides without a secondary password, even with a window open', t => {
+  const { revealGate } = load(t);
+  assert.equal(revealGate(false, true), 'guide');
+  assert.equal(revealGate(false, false), 'guide');
+});
+
+test('an action that needs plain text proceeds within the window and otherwise verifies', t => {
   const { revealGate } = load(t);
   assert.equal(revealGate(true, true), 'proceed');
-  assert.equal(revealGate(true, false), 'proceed');
-  assert.equal(revealGate(false, false), 'guide');
-  assert.equal(revealGate(false, true), 'verify');
-  assert.equal(revealGate(false, undefined), 'verify');
+  assert.equal(revealGate(undefined, true), 'proceed');
+  assert.equal(revealGate(true, false), 'verify');
+  assert.equal(revealGate(undefined, false), 'verify');
 });
 
 test('the throttle countdown rounds up and stops at zero', t => {

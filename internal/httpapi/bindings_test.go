@@ -28,7 +28,7 @@ func (e *testEnv) createBinding(token, platformID, account, secret string) map[s
 	return resp.object(e.t)
 }
 
-// listBindings 请求绑定列表并返回账号名、total 与 hasMore。
+// listBindings 请求绑定列表，确认没有条目带 accountName，返回各条目在库中的账号名、total、hasMore 与条目。
 func (e *testEnv) listBindings(token, query string) ([]string, float64, bool, []any) {
 	e.t.Helper()
 	resp := e.do("GET", "/api/user-platforms"+query, nil, bearer(token)...)
@@ -37,9 +37,30 @@ func (e *testEnv) listBindings(token, query string) ([]string, float64, bool, []
 	data := m["data"].([]any)
 	var names []string
 	for _, d := range data {
-		names = append(names, d.(map[string]any)["accountName"].(string))
+		b := d.(map[string]any)
+		if _, ok := b["accountName"]; ok {
+			e.t.Fatalf("list entry exposes accountName: %v", b)
+		}
+		names = append(names, e.storedAccountName(b["id"].(string)))
 	}
 	return names, m["total"].(float64), m["hasMore"].(bool), data
+}
+
+// storedAccountName 读取库中绑定 id 的账号名。
+func (e *testEnv) storedAccountName(id string) string {
+	e.t.Helper()
+	var name string
+	if err := e.raw.QueryRow(`SELECT "accountName" FROM "user_platforms" WHERE "id" = ?`, id).Scan(&name); err != nil {
+		e.t.Fatalf("read account name of %s: %v", id, err)
+	}
+	return name
+}
+
+// bindingLabel 返回列表条目的 “库中账号名@平台名”。
+func (e *testEnv) bindingLabel(entry any) string {
+	e.t.Helper()
+	b := entry.(map[string]any)
+	return e.storedAccountName(b["id"].(string)) + "@" + b["platform"].(map[string]any)["name"].(string)
 }
 
 // TestTOTPBindings_NewBinding 对应场景 “New binding”。
@@ -58,14 +79,17 @@ func TestTOTPBindings_NewBinding(t *testing.T) {
 		var skip json.RawMessage
 		_ = dec.Decode(&skip)
 	}
-	want := []string{"id", "userId", "platformId", "accountName", "createdAt", "updatedAt", "platform"}
+	want := []string{"id", "userId", "platformId", "createdAt", "updatedAt", "platform"}
 	if !equalStrings(keys, want) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}
 	m := resp.object(t)
-	if m["userId"] != adminID || m["platformId"] != githubPlatformID || m["accountName"] != "new-account" ||
+	if m["userId"] != adminID || m["platformId"] != githubPlatformID || strings.Contains(string(resp.body), "new-account") ||
 		m["createdAt"] != "2026-12-02T15:04:22.039Z" || m["updatedAt"] != m["createdAt"] {
 		t.Fatalf("binding = %s", resp.body)
+	}
+	if name := env.storedAccountName(m["id"].(string)); name != "new-account" {
+		t.Fatalf("stored account name = %q", name)
 	}
 	wantBodyField(t, m["platform"], `{"id":"`+githubPlatformID+`","name":"GitHub","createdAt":"2026-12-02T15:04:13.214Z","updatedAt":"2026-12-02T15:04:13.214Z"}`)
 	if n := env.count(`SELECT count(*) FROM "user_platforms" WHERE "id" = ? AND "userId" = ?`, m["id"], adminID); n != 1 {
@@ -144,8 +168,9 @@ func TestTOTPBindings_CreateValidation(t *testing.T) {
 	if after := env.snapshot("user_platforms"); after != before {
 		t.Fatalf("bindings changed")
 	}
-	if m := env.createBinding(tok, githubPlatformID, "", "JBSWY3DPEHPK3PXP"); m["accountName"] != "" {
-		t.Fatalf("empty account name returned as %v", m["accountName"])
+	m := env.createBinding(tok, githubPlatformID, "", "JBSWY3DPEHPK3PXP")
+	if _, ok := m["accountName"]; ok || env.storedAccountName(m["id"].(string)) != "" {
+		t.Fatalf("empty account name: response %v, stored %q", m, env.storedAccountName(m["id"].(string)))
 	}
 }
 
@@ -172,8 +197,7 @@ func TestTOTPBindings_SecretInputIsValidated(t *testing.T) {
 	if _, plain := env.storedSecret(m["id"]); plain != "JBSWY3DPEHPK3PXP" {
 		t.Fatalf("Grouped lowercase secret: stored secret decrypts to %q", plain)
 	}
-	env.clock.Set(referenceTime)
-	if got := env.do("POST", "/api/user-platforms/"+m["id"].(string)+"/otp", nil, bearer(tok)...).object(t)["token"]; got != "324550" {
+	if got := env.revealAt(tok, adminID, m["id"].(string), referenceTime)["token"]; got != "324550" {
 		t.Fatalf("Grouped lowercase secret: token %v, want 324550", got)
 	}
 	for i, tc := range []struct{ secret, stored string }{
@@ -320,8 +344,7 @@ func TestTOTPBindings_SearchByAccountOrPlatformName(t *testing.T) {
 		_, total, _, data := env.listBindings(tok, q)
 		var got []string
 		for _, d := range data {
-			b := d.(map[string]any)
-			got = append(got, b["accountName"].(string)+"@"+b["platform"].(map[string]any)["name"].(string))
+			got = append(got, env.bindingLabel(d))
 		}
 		slices.Sort(got)
 		if total != float64(len(want)) || !equalStrings(got, want) {
@@ -347,8 +370,7 @@ func TestTOTPBindings_SearchCharactersAreLiteral(t *testing.T) {
 	label := func(data []any) []string {
 		var got []string
 		for _, d := range data {
-			b := d.(map[string]any)
-			got = append(got, b["accountName"].(string)+"@"+b["platform"].(map[string]any)["name"].(string))
+			got = append(got, env.bindingLabel(d))
 		}
 		slices.Sort(got)
 		return got
@@ -371,6 +393,53 @@ func TestTOTPBindings_SearchCharactersAreLiteral(t *testing.T) {
 		if got := label(data); total != float64(len(tc.want)) || !equalStrings(got, tc.want) {
 			t.Errorf("%s: got %v (total %v), want %v", tc.query, got, total, tc.want)
 		}
+	}
+}
+
+// TestTOTPBindings_NoAccountNamesInList 对应场景 “No account names in the list”，并确认搜索仍按账号名匹配。
+func TestTOTPBindings_NoAccountNamesInList(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	id := env.createBinding(tok, githubPlatformID, "alice@example.com", "JBSWY3DPEHPK3PXP")["id"].(string)
+	for _, q := range []string{"?limit=100", "?search=alice", "?search=ALICE%40example.COM"} {
+		resp := env.do("GET", "/api/user-platforms"+q, nil, bearer(tok)...)
+		wantStatus(t, resp, http.StatusOK)
+		if strings.Contains(string(resp.body), "alice@example.com") || strings.Contains(string(resp.body), "accountName") {
+			t.Fatalf("%s exposes account names: %s", q, resp.body)
+		}
+		_, _, _, data := env.listBindings(tok, q)
+		var listed bool
+		for _, d := range data {
+			listed = listed || d.(map[string]any)["id"] == id
+		}
+		if !listed {
+			t.Fatalf("%s does not list the binding", q)
+		}
+	}
+	_, total, _, data := env.listBindings(tok, "?search=alice@example")
+	if total != 1 || len(data) != 1 || data[0].(map[string]any)["id"] != id {
+		t.Fatalf("search by account name: total %v, data %v", total, data)
+	}
+}
+
+// TestTOTPBindings_CreatedAndUpdatedOmitAccountName 对应场景 “Created and updated bindings”。
+func TestTOTPBindings_CreatedAndUpdatedOmitAccountName(t *testing.T) {
+	env := newEnv(t, envOptions{})
+	tok := env.access(adminID, "admin")
+	resp := env.do("POST", "/api/user-platforms", map[string]any{"platformId": githubPlatformID, "accountName": "alice", "secret": "JBSWY3DPEHPK3PXP"}, bearer(tok)...)
+	wantStatus(t, resp, http.StatusCreated)
+	id := resp.object(t)["id"].(string)
+	renamed := env.patchBinding(tok, id, map[string]any{"accountName": "alice2"})
+	wantStatus(t, renamed, http.StatusOK)
+	unchanged := env.patchBinding(tok, id, map[string]any{})
+	wantStatus(t, unchanged, http.StatusOK)
+	for _, r := range []*response{resp, renamed, unchanged} {
+		if strings.Contains(string(r.body), "alice") || strings.Contains(string(r.body), "accountName") {
+			t.Fatalf("binding response exposes the account name: %s", r.body)
+		}
+	}
+	if name := env.storedAccountName(id); name != "alice2" {
+		t.Fatalf("stored account name = %q", name)
 	}
 }
 
@@ -429,11 +498,9 @@ func TestTOTPBindings_BindingStoredByEarlierRelease(t *testing.T) {
 		byUser[b.UserID] = append(byUser[b.UserID], i)
 		for _, c := range b.Codes {
 			env.clock.Set(time.UnixMilli(c.TimeMs))
-			resp := env.do("POST", "/api/user-platforms/"+b.ID+"/otp", nil, bearer(env.access(b.UserID, names[b.UserID]))...)
-			wantStatus(t, resp, http.StatusOK)
-			m := resp.object(t)
-			if m["token"] != c.Code || m["serverTime"] != float64(c.TimeMs) {
-				t.Errorf("%s at %d: token %v serverTime %v, want %s", b.ID, c.TimeMs, m["token"], m["serverTime"], c.Code)
+			m := env.revealAt(env.access(b.UserID, names[b.UserID]), b.UserID, b.ID, time.UnixMilli(c.TimeMs))
+			if m["token"] != c.Code || m["serverTime"] != float64(c.TimeMs) || m["accountName"] != b.AccountName {
+				t.Errorf("%s at %d: token %v serverTime %v account %v, want %s", b.ID, c.TimeMs, m["token"], m["serverTime"], m["accountName"], c.Code)
 			}
 			checked++
 		}
@@ -446,27 +513,12 @@ func TestTOTPBindings_BindingStoredByEarlierRelease(t *testing.T) {
 			at := env.golden.LegacyBindings[indexes[0]].Codes[ci].TimeMs
 			env.clock.Set(time.UnixMilli(at))
 			var ids []string
-			want := map[string]string{}
 			for _, i := range indexes {
-				b := env.golden.LegacyBindings[i]
-				ids = append(ids, b.ID)
-				for _, c := range b.Codes {
-					if c.TimeMs == at {
-						want[b.ID] = c.Code
-					}
-				}
+				ids = append(ids, env.golden.LegacyBindings[i].ID)
 			}
-			resp := env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": ids}, bearer(env.access(userID, names[userID]))...)
-			wantStatus(t, resp, http.StatusOK)
-			m := resp.object(t)
-			if len(m["items"].([]any)) != len(ids) || len(m["unavailable"].([]any)) != 0 {
-				t.Fatalf("batch of %s at %d: %s", userID, at, resp.body)
-			}
-			for _, item := range m["items"].([]any) {
-				it := item.(map[string]any)
-				if it["token"] != want[it["id"].(string)] {
-					t.Errorf("batch %s at %d: %v, want %s", it["id"], at, it["token"], want[it["id"].(string)])
-				}
+			got, m := env.postBatch(env.access(userID, names[userID]), ids)
+			if !equalStrings(got.items, ids) || len(got.unavailable) != 0 || m["serverTime"] != float64(at) {
+				t.Fatalf("batch of %s at %d: %+v", userID, at, got)
 			}
 		}
 	}
@@ -502,32 +554,13 @@ func TestTOTPBindings_StoredValueIsNotPlaintext(t *testing.T) {
 	}
 }
 
-// TestTOTPBindings_SecretCannotBeDecrypted 对应场景 “Secret cannot be decrypted”：单码接口仍返回 500。
-func TestTOTPBindings_SecretCannotBeDecrypted(t *testing.T) {
-	env := newEnv(t, envOptions{})
-	bob := env.access(bobID, "bob")
-	env.exec(`INSERT INTO "user_platforms" ("id", "userId", "platformId", "accountName", "encryptedSecret", "createdAt", "updatedAt") VALUES ('cgarbage', ?, ?, 'garbage', 'not-a-ciphertext', 0, 0)`, bobID, githubPlatformID)
-	for _, target := range []string{"/api/user-platforms/" + bobUndecryptableID + "/otp", "/api/user-platforms/cgarbage/otp"} {
-		resp := env.do("POST", target, nil, bearer(bob)...)
-		wantStatus(t, resp, http.StatusInternalServerError)
-		if string(resp.body) != `{"statusCode":500,"message":"Internal server error"}` {
-			t.Fatalf("%s: body = %s", target, resp.body)
-		}
-	}
-	logs := env.logs.String()
-	if !strings.Contains(logs, "decrypt secret of binding") || strings.Contains(logs, env.golden.Config.EncryptionKey) {
-		t.Fatalf("logs = %s", logs)
-	}
-}
-
 // TestTOTPBindings_ReferenceSecret 对应场景 “Reference secret”。
 func TestTOTPBindings_ReferenceSecret(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	tok := env.access(adminID, "admin")
 	id := env.createBinding(tok, githubPlatformID, "reference", "JBSWY3DPEHPK3PXP")["id"].(string)
-	env.clock.Set(referenceTime)
-	resp := env.do("POST", "/api/user-platforms/"+id+"/otp", nil, bearer(env.access(adminID, "admin"))...)
-	wantBody(t, resp, `{"token":"324550","expiresIn":10,"serverTime":1700000000000,"expiresAt":1700000010000}`)
+	m := env.revealAt(env.access(adminID, "admin"), adminID, id, referenceTime)
+	wantBodyField(t, m, `{"accountName":"reference","token":"324550","serverTime":1700000000000,"expiresAt":1700000010000}`)
 }
 
 // TestTOTPBindings_SecretDecoding 对应 “Stored secrets decode leniently” 的四个场景。
@@ -553,50 +586,26 @@ func TestTOTPBindings_SecretDecoding(t *testing.T) {
 			id, adminID, githubPlatformID, fmt.Sprintf("decode-%d", i), enc)
 		ids = append(ids, id)
 	}
-	env.clock.Set(referenceTime)
-	resp := env.do("POST", "/api/user-platforms/otp/batch", map[string]any{"ids": ids}, bearer(env.access(adminID, "admin"))...)
-	wantStatus(t, resp, http.StatusOK)
-	for i, item := range resp.object(t)["items"].([]any) {
-		if got := item.(map[string]any)["token"]; got != cases[i].code {
+	tok := env.access(adminID, "admin")
+	for i, id := range ids {
+		if got := env.revealAt(tok, adminID, id, referenceTime)["token"]; got != cases[i].code {
 			t.Errorf("%s (%q): token %v, want %s", cases[i].scenario, cases[i].secret, got, cases[i].code)
 		}
 	}
 }
 
-// TestTOTPBindings_SingleCodeOwnBinding 对应 “Generate a single code” 下的场景 “Own binding”，含时间步边界。
-func TestTOTPBindings_SingleCodeOwnBinding(t *testing.T) {
-	env := newEnv(t, envOptions{})
-	cases := []struct {
-		at        int64
-		expiresIn float64
-	}{
-		{1796223861991, 9}, {1796223870000, 30}, {1796223869999, 1}, {1796223840001, 30}, {1796223869000, 1}, {1796223868999, 2},
-	}
-	for _, tc := range cases {
-		env.clock.Set(time.UnixMilli(tc.at))
-		resp := env.do("POST", "/api/user-platforms/"+adminOctocatID+"/otp", nil, bearer(env.access(adminID, "admin"))...)
-		wantStatus(t, resp, http.StatusOK)
-		m := resp.object(t)
-		token := m["token"].(string)
-		expiresAt := m["expiresAt"].(float64)
-		if len(token) != 6 || strings.Trim(token, "0123456789") != "" || token != totp.Code("JBSWY3DPEHPK3PXP", time.UnixMilli(tc.at)) {
-			t.Fatalf("token = %q", token)
-		}
-		if m["serverTime"] != float64(tc.at) || int64(expiresAt)%30000 != 0 || int64(expiresAt) <= tc.at || m["expiresIn"] != tc.expiresIn {
-			t.Fatalf("at %d: %s", tc.at, resp.body)
-		}
-	}
-}
-
-// TestTOTPBindings_SingleCodeUnknownOrForeign 对应 “Generate a single code” 下的场景 “Unknown or foreign binding”。
-func TestTOTPBindings_SingleCodeUnknownOrForeign(t *testing.T) {
+// TestTOTPBindings_SingleCodeRouteRemoved 确认已删除的单码路由对自己、他人与不存在的绑定都落到未知路由的 404，带不带 bearer 都一样。
+func TestTOTPBindings_SingleCodeRouteRemoved(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	tok := env.access(adminID, "admin")
-	wantError(t, env.do("POST", "/api/user-platforms/"+unknownID+"/otp", nil, bearer(tok)...), http.StatusNotFound, "User platform not found")
-	wantError(t, env.do("POST", "/api/user-platforms/"+aliceSlackBindingID+"/otp", nil, bearer(tok)...), http.StatusForbidden, "Forbidden")
+	for _, id := range []string{adminOctocatID, aliceSlackBindingID, unknownID, bobUndecryptableID} {
+		target := "/api/user-platforms/" + id + "/otp"
+		wantError(t, env.do("POST", target, nil, bearer(tok)...), http.StatusNotFound, "Cannot POST /user-platforms/"+id+"/otp")
+		wantError(t, env.do("POST", target, nil), http.StatusNotFound, "Cannot POST /user-platforms/"+id+"/otp")
+	}
 }
 
-// TestTOTPBindings_BatchSeveralOwnBindings 对应场景 “Several own bindings”：时钟每次读取都前进 30 秒，所有验证码仍对应同一个 serverTime。
+// TestTOTPBindings_BatchSeveralOwnBindings 对应场景 “Several own bindings”：时钟每次读取都前进 30 秒，响应只含按请求顺序的 id 与同一个 serverTime，不含任何验证码。
 func TestTOTPBindings_BatchSeveralOwnBindings(t *testing.T) {
 	env := newEnv(t, envOptions{})
 	secrets := map[string]string{}
@@ -626,14 +635,14 @@ func TestTOTPBindings_BatchSeveralOwnBindings(t *testing.T) {
 	distinct := map[string]bool{}
 	for i, item := range items {
 		it := item.(map[string]any)
-		if it["id"] != ids[i] || len(it) != 2 {
-			t.Fatalf("item %d = %v, want id %s", i, it, ids[i])
+		if it["id"] != ids[i] || len(it) != 1 {
+			t.Fatalf("item %d = %v, want only id %s", i, it, ids[i])
 		}
-		want := totp.Code(secrets[ids[i]], time.UnixMilli(serverTime))
-		if it["token"] != want {
-			t.Errorf("item %d (%s): token %v, want %s at serverTime", i, ids[i], it["token"], want)
+		code := totp.Code(secrets[ids[i]], time.UnixMilli(serverTime))
+		if strings.Contains(string(resp.body), code) {
+			t.Errorf("item %d (%s): body contains the code %s valid at serverTime", i, ids[i], code)
 		}
-		distinct[want] = true
+		distinct[code] = true
 	}
 	if len(distinct) < 4 {
 		t.Fatalf("fixture secrets produce only %d distinct codes", len(distinct))
@@ -658,8 +667,8 @@ func (e *testEnv) postBatch(token string, ids []string) (batchResult, map[string
 	var got batchResult
 	for _, item := range m["items"].([]any) {
 		it := item.(map[string]any)
-		if len(it) != 2 {
-			e.t.Fatalf("item = %v", it)
+		if len(it) != 1 {
+			e.t.Fatalf("item = %v, want only an id", it)
 		}
 		got.items = append(got.items, it["id"].(string))
 	}
@@ -689,16 +698,6 @@ func TestTOTPBindings_BatchUnknownOrForeign(t *testing.T) {
 	}
 	if m["serverTime"] != float64(referenceTime.UnixMilli()) {
 		t.Fatalf("serverTime = %v", m["serverTime"])
-	}
-	secrets := map[string]string{}
-	for _, b := range env.golden.LegacyBindings {
-		secrets[b.ID] = b.Secret
-	}
-	for _, item := range m["items"].([]any) {
-		it := item.(map[string]any)
-		if it["token"] != totp.Code(secrets[it["id"].(string)], referenceTime) {
-			t.Errorf("%s: token %v", it["id"], it["token"])
-		}
 	}
 
 	bob := env.access(bobID, "bob")
@@ -738,8 +737,8 @@ func TestTOTPBindings_BatchSecretThatDoesNotDecrypt(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("batch = %+v, want %+v", got, want)
 	}
-	if token := m["items"].([]any)[0].(map[string]any)["token"]; token != "324550" {
-		t.Fatalf("token = %v", token)
+	if strings.Contains(string(mustJSON(t, m)), "324550") {
+		t.Fatalf("batch carries the code: %v", m)
 	}
 	logs := env.logs.String()
 	for _, id := range []string{"cgarbage", bobUndecryptableID} {
@@ -821,7 +820,7 @@ func TestTOTPBindings_TextCreatedAtIsReturned(t *testing.T) {
 	if len(data) != 1 {
 		t.Fatalf("data = %v", data)
 	}
-	wantBodyField(t, data[0], `{"id":"ctextbinding","userId":"`+adminID+`","platformId":"ctextplatform","accountName":"text-time",`+
+	wantBodyField(t, data[0], `{"id":"ctextbinding","userId":"`+adminID+`","platformId":"ctextplatform",`+
 		`"createdAt":"2025-11-20T09:05:34.000Z","updatedAt":"2025-11-20T09:05:34.111Z",`+
 		`"platform":{"id":"ctextplatform","name":"TextTime","createdAt":"2025-11-20T09:05:34.000Z","updatedAt":"2025-11-20T09:05:34.500Z"}}`)
 	resp := env.do("GET", "/api/platforms/ctextplatform", nil, bearer(tok)...)
@@ -834,13 +833,10 @@ func (e *testEnv) patchBinding(token, id string, body any) *response {
 	return e.do("PATCH", "/api/user-platforms/"+id, body, bearer(token)...)
 }
 
-// codeAt 返回绑定在给定时刻的单个验证码。
+// codeAt 返回 admin 的绑定在给定时刻 reveal 出的验证码。
 func (e *testEnv) codeAt(token, id string, at time.Time) string {
 	e.t.Helper()
-	e.clock.Set(at)
-	resp := e.do("POST", "/api/user-platforms/"+id+"/otp", nil, bearer(token)...)
-	wantStatus(e.t, resp, http.StatusOK)
-	return resp.object(e.t)["token"].(string)
+	return e.revealAt(token, adminID, id, at)["token"].(string)
 }
 
 // TestTOTPBindings_UpdateRename 对应场景 “Rename the account”。
@@ -853,9 +849,12 @@ func TestTOTPBindings_UpdateRename(t *testing.T) {
 	resp := env.patchBinding(tok, id, map[string]any{"accountName": "after-rename"})
 	wantStatus(t, resp, http.StatusOK)
 	m := resp.object(t)
-	if m["id"] != id || m["userId"] != adminID || m["platformId"] != githubPlatformID || m["accountName"] != "after-rename" ||
+	if _, ok := m["accountName"]; ok || m["id"] != id || m["userId"] != adminID || m["platformId"] != githubPlatformID ||
 		m["createdAt"] != created["createdAt"] || m["updatedAt"] == created["updatedAt"] {
 		t.Fatalf("binding = %s", resp.body)
+	}
+	if got := env.revealAt(tok, adminID, id, env.clock.now)["accountName"]; got != "after-rename" {
+		t.Fatalf("revealed account name = %v, want after-rename", got)
 	}
 	if _, ok := m["encryptedSecret"]; ok {
 		t.Fatalf("response exposes encryptedSecret: %s", resp.body)
@@ -878,7 +877,7 @@ func TestTOTPBindings_UpdateMove(t *testing.T) {
 	resp := env.patchBinding(tok, adminOctocatID, map[string]any{"platformId": googlePlatformID})
 	wantStatus(t, resp, http.StatusOK)
 	m := resp.object(t)
-	if m["id"] != adminOctocatID || m["platformId"] != googlePlatformID || m["accountName"] != "octocat" {
+	if _, ok := m["accountName"]; ok || m["id"] != adminOctocatID || m["platformId"] != googlePlatformID || env.storedAccountName(adminOctocatID) != "octocat" {
 		t.Fatalf("binding = %s", resp.body)
 	}
 	if p := m["platform"].(map[string]any); p["id"] != googlePlatformID || p["name"] != "Google" {
@@ -1015,7 +1014,7 @@ func TestTOTPBindings_UpdateUnchangedValues(t *testing.T) {
 	tok := env.access(adminID, "admin")
 	resp := env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": "octocat", "platformId": githubPlatformID})
 	wantStatus(t, resp, http.StatusOK)
-	if m := resp.object(t); m["accountName"] != "octocat" || m["platformId"] != githubPlatformID {
+	if m := resp.object(t); m["accountName"] != nil || m["platformId"] != githubPlatformID || env.storedAccountName(adminOctocatID) != "octocat" {
 		t.Fatalf("binding = %s", resp.body)
 	}
 	wantStatus(t, env.patchBinding(tok, adminOctocatID, map[string]any{"accountName": "octocat"}), http.StatusOK)

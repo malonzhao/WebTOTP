@@ -1,8 +1,9 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { Menu } from "@headlessui/react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowPathIcon,
   CheckIcon,
   DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
@@ -31,6 +32,9 @@ import {
 /** 复制成功后按钮显示对勾的时长，单位毫秒。 */
 const COPIED_MS = 1500;
 
+/** 遮罩卡片取码复制超过该毫秒数后按钮图标换成进度指示。 */
+const SPINNER_DELAY_MS = 300;
+
 /** 验证码卡片的属性。 */
 interface AccountCardProps {
   item: UserPlatformWithPlatform;
@@ -38,6 +42,12 @@ interface AccountCardProps {
   onEdit: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
   onDelete: (item: UserPlatformWithPlatform, trigger: HTMLElement | null) => void;
   onToggleReveal: (item: UserPlatformWithPlatform, trigger: HTMLElement) => void;
+  onCopyMasked: (
+    item: UserPlatformWithPlatform,
+    trigger: HTMLElement | null,
+    onCopied: () => void,
+  ) => void;
+  copying: boolean;
 }
 
 /** 单个绑定的验证码卡片，只订阅自己的验证码条目与倒计时时钟。 */
@@ -47,6 +57,8 @@ export const AccountCard = memo(function AccountCard({
   onEdit,
   onDelete,
   onToggleReveal,
+  onCopyMasked,
+  copying,
 }: AccountCardProps) {
   const { t, i18n } = useTranslation();
   const entry = useUserPlatformsStore((state) => state.otpData.get(item.id));
@@ -58,37 +70,63 @@ export const AccountCard = memo(function AccountCard({
   );
   const now = useOtpClock((state) => state.now);
   const revealed = usePrivacyStore((state) => state.revealed.has(item.id));
+  const plain = usePrivacyStore((state) => state.plain.get(item.id));
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
   const [copied, setCopied] = useState(false);
+  const [slow, setSlow] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const tokenRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  useEffect(() => {
+    if (!copying) return;
+    const timer = setTimeout(() => setSlow(true), SPINNER_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [copying]);
   const { seconds, fraction, token, visible } = codeView(
     entry,
+    plain,
     unavailable,
     Math.max(now, monotonicNow()),
     wallNow(),
   );
-  const copy = async () => {
-    if (!otpRemainingSeconds(entry, Math.max(now, monotonicNow()), wallNow()))
-      return;
+  const platformName = item.platform?.name || t("dashboard.unknownPlatform");
+  const cardName = revealed && plain ? plain.accountName : platformName;
+  const copyable = visible && (!revealed || token !== undefined);
+  const markCopied = useCallback(() => {
+    setCopied(true);
+    clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
+  }, []);
+  const copyShown = async (code: string, account: string | undefined) => {
     try {
-      await copyCode(entry?.token || "");
+      await copyCode(code);
       announce({
         key: "dashboard.copiedAccount",
         maskedKey: "dashboard.copiedCode",
-        account: item.accountName,
+        account,
         bindingId: item.id,
       });
-      setCopied(true);
-      clearTimeout(copiedTimer.current);
-      copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
+      markCopied();
     } catch {
       announce(t("dashboard.copyFailed"));
     }
   };
+  const requestCopy = () => {
+    if (copying) return;
+    if (!otpRemainingSeconds(entry, Math.max(now, monotonicNow()), wallNow()))
+      return;
+    if (!revealed) {
+      onCopyMasked(item, copyButtonRef.current, markCopied);
+      return;
+    }
+    if (token !== undefined) void copyShown(token, plain?.accountName);
+  };
   const onBoxClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!visible) return;
+    if (!copyable || copying) return;
     if (event.target instanceof Element && event.target.closest("button"))
       return;
     const selection = window.getSelection();
@@ -102,7 +140,7 @@ export const AccountCard = memo(function AccountCard({
         (selection.focusNode && root.contains(selection.focusNode)))
     )
       return;
-    void copy();
+    requestCopy();
   };
 
   return (
@@ -116,11 +154,9 @@ export const AccountCard = memo(function AccountCard({
             {avatarInitial(item.platform?.name)}
           </div>
           <div className="min-w-0">
-            <h3 className="break-words font-semibold">
-              {item.platform?.name || t("dashboard.unknownPlatform")}
-            </h3>
+            <h3 className="break-words font-semibold">{platformName}</h3>
             <p className="mt-1 break-all text-sm text-gray-600 dark:text-gray-300">
-              {displayAccount(item.accountName, revealed)}
+              {displayAccount(plain?.accountName, revealed)}
             </p>
           </div>
         </div>
@@ -134,7 +170,7 @@ export const AccountCard = memo(function AccountCard({
               className={`icon-button${revealed ? " bg-primary-50 text-primary-700 ring-1 ring-inset ring-primary-600 hover:bg-primary-100 dark:bg-primary-950 dark:text-primary-200 dark:ring-primary-400 dark:hover:bg-primary-900" : ""}`}
               aria-label={t(
                 revealed ? "privacy.hideCardFor" : "privacy.showCardFor",
-                { account: item.accountName },
+                { name: cardName },
               )}
               onClick={(event) => onToggleReveal(item, event.currentTarget)}
             >
@@ -150,9 +186,7 @@ export const AccountCard = memo(function AccountCard({
               ref={menuButtonRef}
               data-binding-actions={item.id}
               className="icon-button"
-              aria-label={t("dashboard.accountActions", {
-                account: item.accountName,
-              })}
+              aria-label={t("dashboard.accountActions", { name: cardName })}
             >
               <EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />
             </Menu.Button>
@@ -187,36 +221,45 @@ export const AccountCard = memo(function AccountCard({
         </div>
       </div>
       <div
-        className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-gray-50 p-3 dark:bg-gray-900 ${visible ? "cursor-pointer" : ""}`}
+        className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-lg bg-gray-50 p-3 dark:bg-gray-900 ${copyable && !copying ? "cursor-pointer" : ""}`}
         onClick={onBoxClick}
       >
         <p
           ref={tokenRef}
           className={`select-text whitespace-nowrap font-mono text-3xl font-semibold tabular-nums tracking-wider ${unavailable ? "text-gray-400 dark:text-gray-500" : visible && !revealed ? "text-gray-600 dark:text-gray-300" : "text-primary-700 dark:text-primary-300"}`}
-          role={visible ? "img" : undefined}
-          aria-label={visible ? token : undefined}
+          role={revealed && token !== undefined ? "img" : undefined}
+          aria-label={revealed ? token : undefined}
         >
-          {visible && token ? (
+          {revealed && token !== undefined ? (
             <>
-              <span>{revealed ? splitCode(token)[0] : MASKED_CODE[0]}</span>
-              <span className="ml-[0.35em]">
-                {revealed ? splitCode(token)[1] : MASKED_CODE[1]}
-              </span>
+              <span>{splitCode(token)[0]}</span>
+              <span className="ml-[0.35em]">{splitCode(token)[1]}</span>
+            </>
+          ) : visible && !revealed ? (
+            <>
+              <span>{MASKED_CODE[0]}</span>
+              <span className="ml-[0.35em]">{MASKED_CODE[1]}</span>
             </>
           ) : (
             "— — —"
           )}
         </p>
         <button
+          ref={copyButtonRef}
           type="button"
-          className="icon-button text-primary-700 dark:text-primary-300"
-          disabled={!visible}
-          onClick={() => void copy()}
-          aria-label={t("dashboard.copyAccount", {
-            account: item.accountName,
-          })}
+          className={`icon-button text-primary-700 dark:text-primary-300${copying || (visible && !copyable) ? " cursor-not-allowed opacity-40" : ""}`}
+          disabled={!visible && !copying}
+          aria-disabled={copying || (visible && !copyable) ? "true" : undefined}
+          aria-busy={copying ? "true" : undefined}
+          onClick={requestCopy}
+          aria-label={t("dashboard.copyAccount", { name: cardName })}
         >
-          {copied ? (
+          {copying && slow ? (
+            <ArrowPathIcon
+              className="h-5 w-5 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
+          ) : copied ? (
             <CheckIcon className="h-5 w-5" aria-hidden="true" />
           ) : (
             <DocumentDuplicateIcon className="h-5 w-5" aria-hidden="true" />
@@ -228,7 +271,7 @@ export const AccountCard = memo(function AccountCard({
         >
           {fraction > 0 && (
             <div
-              key={token}
+              key={entry?.expiresAt}
               className={`h-full origin-left transition-transform duration-1000 ease-linear ${isExpiring(seconds) ? "bg-amber-800 dark:bg-amber-300" : "bg-primary-600 dark:bg-primary-400"}`}
               style={{ transform: `scaleX(${fraction})` }}
             />

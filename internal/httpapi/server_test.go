@@ -137,7 +137,11 @@ func TestTrailingSlashReachesRoute(t *testing.T) {
 	if name := resp.object(t)["name"]; name != "GitHub" {
 		t.Fatalf("name = %v", name)
 	}
-	wantStatus(t, env.do("POST", "/api/user-platforms/"+adminOctocatID+"/otp/", nil, bearer(tok)...), http.StatusOK)
+	grant, _, err := env.tokens.IssueReveal(adminID, env.tokenVersion(adminID), env.storeSecondaryPassword(adminID, revealSecondaryValue))
+	if err != nil {
+		t.Fatalf("IssueReveal: %v", err)
+	}
+	wantStatus(t, env.do("POST", revealPath(adminOctocatID)+"/", revealBody(grant, revealPurposeCopy), bearer(tok)...), http.StatusOK)
 	wantStatus(t, env.do("GET", "/api/users/profile/", nil, bearer(tok)...), http.StatusOK)
 }
 

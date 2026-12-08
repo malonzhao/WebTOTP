@@ -128,6 +128,8 @@ var stableForLegacyRecords = map[string]bool{"createdAt": true}
 // removedKeys 是相对 v1.1.0 有意从响应对象中移除的键及其原因。
 var removedKeys = map[string]string{
 	"encryptedSecret": "totp-bindings “Create binding” and “List own bindings with search and pagination”: binding responses no longer contain encryptedSecret, which no client reads and which helps an offline attack on a weak ENCRYPTION_KEY",
+	"accountName":     "totp-bindings “Binding responses omit account names”: the list, a created binding, and an updated binding no longer contain accountName; only a reveal with a grant returns it",
+	"token":           "totp-bindings “Generate codes in batch”: batch items keep only the id of each available binding and no longer carry the code; only a reveal with a grant returns a code",
 }
 
 // addedKey 是相对 v1.1.0 有意在响应对象中新增的键：录制对象中必须同时出现的键、新增值的 JSON 类型与原因。
@@ -400,9 +402,9 @@ const bitbucketPlatformBody = `{"id":"` + bitbucketPlatformID + `","name":"Bitbu
 
 // retainedBindings 是 Bitbucket 上录制中没有响应对象的两条 legacy.db 绑定。
 var retainedBindings = map[string]string{
-	adminBitbucketID: `{"id":"` + adminBitbucketID + `","userId":"` + adminID + `","platformId":"` + bitbucketPlatformID + `","accountName":"octocat",` +
+	adminBitbucketID: `{"id":"` + adminBitbucketID + `","userId":"` + adminID + `","platformId":"` + bitbucketPlatformID + `",` +
 		`"createdAt":"2026-12-02T15:04:14.726Z","updatedAt":"2026-12-02T15:04:14.726Z","platform":` + bitbucketPlatformBody + `}`,
-	aliceBitbucketID: `{"id":"` + aliceBitbucketID + `","userId":"` + aliceID + `","platformId":"` + bitbucketPlatformID + `","accountName":"alice-bb",` +
+	aliceBitbucketID: `{"id":"` + aliceBitbucketID + `","userId":"` + aliceID + `","platformId":"` + bitbucketPlatformID + `",` +
 		`"createdAt":"2026-12-02T15:04:14.766Z","updatedAt":"2026-12-02T15:04:14.766Z","platform":` + bitbucketPlatformBody + `}`,
 }
 
@@ -476,9 +478,14 @@ const (
 	keptBindings   = "consequence of platform-delete-with-bindings: the refused deletion keeps the Bitbucket bindings of admin (octocat) and alice (alice-bb), so they are still listed and counted"
 	literalSearch  = "totp-bindings “Search characters are literal”: % and _ in search match only themselves instead of acting as LIKE wildcards"
 	secretTooShort = "totp-bindings “Secret input is validated”: the empty secret has fewer than 16 Base32 characters after normalization and is rejected with 400"
-	notCreated     = "consequence of binding-create-empty-secret: no binding was created, so the code request for its id answers 404"
-	batchPartial   = "totp-bindings “Generate codes in batch”: the batch always answers 200 with items for the available bindings and an unavailable list of the other ids in request order, not_found for unknown and foreign ids alike and undecryptable for secrets that do not decrypt, so one bad binding no longer hides the other codes; the single-code endpoint keeps 404, 403, and 500"
+	batchPartial   = "totp-bindings “Generate codes in batch”: the batch always answers 200 with items for the available bindings and an unavailable list of the other ids in request order, not_found for unknown and foreign ids alike and undecryptable for secrets that do not decrypt, so one bad binding no longer hides the others"
+	singleCodeGone = "totp-bindings removes “Generate a single code”: POST /api/user-platforms/{id}/otp returned a code without the secondary password, so it falls through to the 404 for unknown routes for every id; POST /api/user-platforms/{id}/reveal with a grant replaces it"
 )
+
+// singleCodeGoneBody 返回已删除的单码路由对绑定 id 的 404 响应体文本，id 可以是占位符。
+func singleCodeGoneBody(id string) string {
+	return `{"message":"Cannot POST /user-platforms/` + id + `/otp","error":"Not Found","statusCode":404}`
+}
 
 // platformInUseBody 是删除仍被绑定引用的平台时的 409 响应体文本。
 const platformInUseBody = `{"message":"Platform is in use by one or more accounts","error":"Conflict","statusCode":409}`
@@ -587,7 +594,11 @@ var expectedDiffs = map[string]expectedDiff{
 	"bindings-search-my-underscore-name":   {200, bindingPageBody, literalSearch},
 	"bindings-search-my-percent-name":      {200, bindingPageBody, literalSearch},
 	"binding-create-empty-secret":          {400, validationBody(secretLengthMessage), secretTooShort},
-	"binding-otp-empty-secret":             {404, `{"message":"User platform not found","error":"Not Found","statusCode":404}`, notCreated},
+	"binding-otp-empty-secret":             {404, singleCodeGoneBody("{{emptySecretBindingId}}"), singleCodeGone},
+	"binding-otp-own":                      {404, singleCodeGoneBody(adminOctocatID), singleCodeGone},
+	"binding-otp-unknown":                  {404, singleCodeGoneBody(unknownID), singleCodeGone},
+	"binding-otp-other-user":               {404, singleCodeGoneBody(aliceSlackBindingID), singleCodeGone},
+	"binding-otp-undecryptable":            {404, singleCodeGoneBody(bobUndecryptableID), singleCodeGone},
 	"batch-own-three":                      {200, batchCodesBody([]string{adminOctocatID, adminGoogleID, adminAWSID}), batchPartial},
 	"batch-with-unknown":                   {200, batchCodesBody([]string{adminOctocatID}, unknownID, unavailableNotFound), batchPartial},
 	"batch-with-other-user":                {200, batchCodesBody([]string{adminOctocatID}, aliceSlackBindingID, unavailableNotFound), batchPartial},
@@ -1090,7 +1101,7 @@ func TestContractComparer(t *testing.T) {
 		{"value", `{"a":"x"}`, `{"a":"y"}`, 1},
 		{"array length", `{"a":[1,2]}`, `{"a":[1]}`, 1},
 		{"volatile new id", `{"id":"new-1","createdAt":"t1"}`, `{"id":"new-2","createdAt":"t2"}`, 0},
-		{"volatile type", `{"token":"123456"}`, `{"token":123456}`, 1},
+		{"volatile type", `{"serverTime":"1700000000000"}`, `{"serverTime":1700000000000}`, 1},
 		{"legacy id kept", `{"id":"legacy-1"}`, `{"id":"legacy-2"}`, 1},
 		{"legacy createdAt kept", `{"id":"legacy-1","createdAt":"t1","updatedAt":"u1"}`, `{"id":"legacy-1","createdAt":"t2","updatedAt":"u2"}`, 1},
 		{"any string", `{"message":"` + anyString + `"}`, `{"message":"whatever"}`, 0},

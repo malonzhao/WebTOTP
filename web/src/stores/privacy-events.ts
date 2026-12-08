@@ -1,7 +1,7 @@
 import { tokenSubject } from '../services/api/token-storage';
 import type { AuthTokens } from '../types';
 import { useAuthStore } from './auth.store';
-import { PRIVACY_MASK_KEY, usePrivacyStore } from './privacy.store';
+import { PRIVACY_MASK_KEY, usePrivacyStore, type RevealGrant } from './privacy.store';
 
 /** 有明文卡片或验证窗口开着时检查到期的间隔毫秒数。 */
 export const EXPIRY_CHECK_INTERVAL_MS = 1000;
@@ -55,8 +55,8 @@ export function registerPrivacyEvents(): () => void {
       expiryCheck = null;
     }
   };
-  const updateExpiryCheck = ({ revealed, windowEndsAt }: { revealed: ReadonlySet<string>; windowEndsAt: number | null }) => {
-    if (revealed.size === 0 && windowEndsAt === null) {
+  const updateExpiryCheck = ({ revealed, grant }: { revealed: ReadonlySet<string>; grant: RevealGrant | null }) => {
+    if (revealed.size === 0 && grant === null) {
       stopExpiryCheck();
     } else if (expiryCheck === null) {
       expiryCheck = setInterval(expireDue, EXPIRY_CHECK_INTERVAL_MS);
