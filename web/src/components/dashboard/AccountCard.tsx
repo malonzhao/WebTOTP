@@ -23,6 +23,7 @@ import { MASKED_CODE, displayAccount } from "../../utils/privacy";
 import type { Notice } from "../../utils/privacy";
 import {
   codeView,
+  copyButtonState,
   countdownKey,
   isExpiring,
   otpRemainingSeconds,
@@ -96,6 +97,7 @@ export const AccountCard = memo(function AccountCard({
   const platformName = item.platform?.name || t("dashboard.unknownPlatform");
   const cardName = revealed && plain ? plain.accountName : platformName;
   const copyable = visible && (!revealed || token !== undefined);
+  const copyButton = copyButtonState({ unavailable, copyable, copying });
   const markCopied = useCallback(() => {
     setCopied(true);
     clearTimeout(copiedTimer.current);
@@ -247,10 +249,10 @@ export const AccountCard = memo(function AccountCard({
         <button
           ref={copyButtonRef}
           type="button"
-          className={`icon-button text-primary-700 dark:text-primary-300${copying || (visible && !copyable) ? " cursor-not-allowed opacity-40" : ""}`}
-          disabled={!visible && !copying}
-          aria-disabled={copying || (visible && !copyable) ? "true" : undefined}
-          aria-busy={copying ? "true" : undefined}
+          className={`icon-button text-primary-700 dark:text-primary-300${copyButton.ariaDisabled ? " cursor-not-allowed hover:bg-transparent dark:hover:bg-transparent [&>svg]:opacity-40" : ""}`}
+          disabled={copyButton.disabled}
+          aria-disabled={copyButton.ariaDisabled ? "true" : undefined}
+          aria-busy={copyButton.busy ? "true" : undefined}
           onClick={requestCopy}
           aria-label={t("dashboard.copyAccount", { name: cardName })}
         >

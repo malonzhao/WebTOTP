@@ -95,3 +95,30 @@ test('the countdown switches to the expiring text at five seconds and to refresh
   assert.equal(isExpiring(1), true);
   assert.equal(isExpiring(0), false);
 });
+
+test('an unavailable card disables the copy button natively without aria-disabled', t => {
+  const { copyButtonState } = load(t);
+  assert.deepEqual({ ...copyButtonState({ unavailable: true, copyable: false, copying: false }) }, { disabled: true, ariaDisabled: false, busy: false });
+});
+
+test('the copy button stays enabled but aria-disabled in the gap between periods', t => {
+  const { copyButtonState } = load(t);
+  assert.deepEqual({ ...copyButtonState({ unavailable: false, copyable: false, copying: false }) }, { disabled: false, ariaDisabled: true, busy: false });
+});
+
+test('a revealed card pending refresh keeps the copy button enabled but aria-disabled', t => {
+  const { copyButtonState } = load(t);
+  const state = copyButtonState({ unavailable: false, copyable: false, copying: false });
+  assert.equal(state.disabled, false);
+  assert.equal(state.ariaDisabled, true);
+});
+
+test('a copying button is busy and aria-disabled without being natively disabled', t => {
+  const { copyButtonState } = load(t);
+  assert.deepEqual({ ...copyButtonState({ unavailable: false, copyable: true, copying: true }) }, { disabled: false, ariaDisabled: true, busy: true });
+});
+
+test('a ready copy button has no disabled, aria-disabled or busy state', t => {
+  const { copyButtonState } = load(t);
+  assert.deepEqual({ ...copyButtonState({ unavailable: false, copyable: true, copying: false }) }, { disabled: false, ariaDisabled: false, busy: false });
+});
