@@ -10,8 +10,12 @@ While a card's code is temporarily not valid, its copy button SHALL look disable
 - **THEN** focus stays on that copy button through the change of code, and Enter copies the new code once it is valid
 
 #### Scenario: Activation while the code is not ready
-- **WHEN** a card's code is not valid because codes cannot be refreshed, and the user presses Enter on its focused copy button or clicks its code area
+- **WHEN** a card's code is not valid because codes cannot be refreshed, and the user presses Enter on its focused copy button
 - **THEN** nothing is copied, no notice is shown, and focus stays on the copy button
+
+#### Scenario: Code area click while the code is not ready
+- **WHEN** a card's code is not valid because codes cannot be refreshed, and the user clicks its code area
+- **THEN** nothing is copied and no notice is shown
 
 #### Scenario: Disabled look without hover
 - **WHEN** the pointer is over the copy button of a card whose code is not ready, in the light or the dark theme

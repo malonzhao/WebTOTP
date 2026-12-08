@@ -11,10 +11,10 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 Run `make lint`, `make test`, and `make build` on the implementation head.
-- [ ] 2.2 In an isolated environment (separate SQLite file, existing `.env` untouched), verify every scenario of "The copy button keeps focus while a code is not ready" and "An unavailable code's copy button is not focusable".
+- [x] 2.1 Run `make lint`, `make test`, and `make build` on the implementation head.
+- [x] 2.2 In an isolated environment (separate SQLite file, existing `.env` untouched), verify every scenario of "The copy button keeps focus while a code is not ready" and "An unavailable code's copy button is not focusable".
   - Record a focus and `disabled`/`aria-disabled` timeline across a step boundary with the copy button focused, and confirm focus never leaves it and Enter copies the new code afterwards.
-  - Delay the shown card's refresh and fail the batch request with request routing, and confirm focus stays, Enter and a code-area click copy nothing, and no notice appears.
+  - Delay the shown card's refresh and fail the batch request with request routing, and confirm that Enter on the focused copy button copies nothing, shows no notice, and keeps focus, and that a code-area click copies nothing and shows no notice.
   - Corrupt one binding's encrypted secret in the isolated database and confirm Tab skips its copy button.
   - Check the not-ready look and the absence of a hover background in both themes, at 375 px and 1280 px, in all three languages.
   - Confirm the focus outline of a focused not-ready copy button keeps its full color in both themes.
